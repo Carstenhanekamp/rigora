@@ -1,0 +1,121 @@
+import type { Issue, IssueArea, Project } from "@rigora/protocol";
+import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { useState } from "react";
+
+export type IssuesLoad = { state: "loading" } | { state: "ready"; issues: Issue[] } | { state: "error"; message: string };
+
+const mono = "font-(family-name:--font-mono)";
+export const areaLabel: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", git: "Git" };
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const placeOf = (i: Issue) => [i.place.file && (i.place.line ? `${i.place.file}:${i.place.line}` : i.place.file), i.place.branch].filter(Boolean).join(" · ");
+
+export function SeverityIcon({ severity }: { severity: Issue["severity"] }) {
+  return severity === "error" ? (
+    <svg aria-label="Fout" role="img" width="16" height="16" viewBox="0 0 16 16" className="shrink-0">
+      <circle cx="8" cy="8" r="7" fill="#D7263D" />
+      <path d="M8 4.6v4.1" stroke="#FFFFFF" strokeWidth="1.7" strokeLinecap="round" />
+      <circle cx="8" cy="11.2" r="1" fill="#FFFFFF" />
+    </svg>
+  ) : (
+    <svg aria-label="Waarschuwing" role="img" width="16" height="16" viewBox="0 0 16 16" className="shrink-0">
+      <path d="M8 1.6c.45 0 .86.24 1.08.63l5.7 10.1c.45.8-.13 1.77-1.05 1.77H2.27c-.92 0-1.5-.98-1.05-1.77l5.7-10.1C7.14 1.84 7.55 1.6 8 1.6z" fill="#E8A33D" />
+      <path d="M8 5.6v3.3" stroke="#FFFFFF" strokeWidth="1.7" strokeLinecap="round" />
+      <circle cx="8" cy="11.4" r="1" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
+// Issues board: open issues in Fouten and Waarschuwingen, ignored ones on their own tab.
+export function IssuesPage({
+  project,
+  load,
+  onRetry,
+  onIgnore,
+  onOpenArea,
+}: {
+  project: Project;
+  load: IssuesLoad;
+  onRetry: () => void;
+  onIgnore: (key: string, ignored: boolean) => Promise<void>;
+  onOpenArea: (area: IssueArea) => void;
+}) {
+  const [tab, setTab] = useState<"open" | "ignored">("open");
+  const [busy, setBusy] = useState<string>();
+  const all = load.state === "ready" ? load.issues : [];
+  const open = all.filter((i) => !i.ignored);
+  const ignored = all.filter((i) => i.ignored);
+  const errors = open.filter((i) => i.severity === "error");
+  const groups = tab === "open" ? ([["Fouten", errors], ["Waarschuwingen", open.filter((i) => i.severity === "warning")]] as const) : ([["Genegeerd", ignored]] as const);
+
+  const toggle = async (i: Issue) => {
+    setBusy(i.key);
+    await onIgnore(i.key, !i.ignored).finally(() => setBusy(undefined));
+  };
+
+  return (
+    <>
+      <TopBar crumbs={[project.name, "Issues"]} detail={load.state === "ready" ? `${count(errors.length, "fout", "fouten")} · ${count(open.length - errors.length, "waarschuwing", "waarschuwingen")}` : undefined}>
+        {load.state === "ready" && (
+          <Segmented
+            label="Weergave"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { id: "open", label: `Open ${open.length}` },
+              { id: "ignored", label: `Genegeerd ${ignored.length}` },
+            ]}
+          />
+        )}
+      </TopBar>
+      {load.state === "loading" ? (
+        <Panel title="Issues">
+          <PanelSkeleton />
+        </Panel>
+      ) : load.state === "error" ? (
+        <Panel title="Issues">
+          <PanelState error title="Issues konden niet worden gelezen" text={load.message}>
+            <Button onPress={onRetry}>Opnieuw</Button>
+          </PanelState>
+        </Panel>
+      ) : groups.every(([, rows]) => rows.length === 0) ? (
+        <Panel title="Issues">
+          {tab === "open" ? (
+            <PanelState title="Geen open issues" text="Fouten en waarschuwingen uit Git, de componenten en later scans en het geheugen komen hier samen." />
+          ) : (
+            <PanelState title="Niets genegeerd" text="Issues die je negeert komen hier te staan, zodat je ze later kunt terugzetten." />
+          )}
+        </Panel>
+      ) : (
+        <div className="flex min-h-0 max-w-260 flex-1 flex-col gap-5 overflow-y-auto">
+          {groups
+            .filter(([, rows]) => rows.length)
+            .map(([label, rows]) => (
+              <section key={label} aria-label={label}>
+                <div className="flex items-baseline gap-2 px-0.5 pb-2.5">
+                  <h2 className="m-0 text-(length:--text-ui) font-semibold">{label}</h2>
+                  <span className="text-(length:--text-sm) text-fg-3 tabular-nums">{rows.length}</span>
+                </div>
+                <ul className="m-0 list-none overflow-hidden rounded-(--radius-md) border border-line bg-bg p-0">
+                  {rows.map((i) => (
+                    <li key={i.key} className="flex items-center gap-3.5 border-b border-line py-3 pr-3.5 pl-4.5 last:border-0">
+                      <SeverityIcon severity={i.severity} />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium">{i.title}</div>
+                        {placeOf(i) && <div className={`mt-0.5 truncate text-(length:--text-xs) text-fg-2 ${mono}`}>{placeOf(i)}</div>}
+                      </div>
+                      <Button variant="ghost" onPress={() => onOpenArea(i.area)}>
+                        {areaLabel[i.area]}
+                      </Button>
+                      <Button variant="ghost" isDisabled={busy === i.key} onPress={() => toggle(i)}>
+                        {i.ignored ? "Terugzetten" : "Negeren"}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+        </div>
+      )}
+    </>
+  );
+}

@@ -2,9 +2,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
 import { readGitOverview } from "@rigora/adapters";
-import { readProject, type Project } from "@rigora/core";
+import { buildIssues, readIgnored, readProject, withIgnored, type Project } from "@rigora/core";
 import { ProjectIndex } from "@rigora/index";
-import type { Ci, ComponentInfo, GitOverview, IndexSummary, Structure, Who } from "@rigora/protocol";
+import type { Ci, ComponentInfo, GitOverview, IndexSummary, Issue, Structure, Who } from "@rigora/protocol";
 import { z } from "zod";
 
 const frameworkLabel = { nextjs: "Next.js", unknown: "Unknown framework" } as const;
@@ -144,8 +144,23 @@ export function formatGit(o: GitOverview, branch?: string, now = Date.now()): st
   return lines.join("\n");
 }
 
+const areaText = { structure: "Structuur", components: "Componenten", git: "Git" } as const;
+
+// Counts, then one line per issue: severity, title, place, the screen it belongs to.
+export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored = false): string {
+  const open = all.filter((i) => !i.ignored);
+  const errors = open.filter((i) => i.severity === "error").length;
+  const head = `${plural(errors, "error")} · ${plural(open.length - errors, "warning")} · ${all.length - open.length} ignored`;
+  const list = all.filter((i) => !!i.ignored === ignored && (!severity || i.severity === severity));
+  const place = (i: Issue) => [i.place.file && (i.place.line ? `${i.place.file}:${i.place.line}` : i.place.file), i.place.branch, i.place.url].filter(Boolean).join("  ");
+  const lines = list.slice(0, PAGE).map((i) => `${i.severity.padEnd(7)}  ${i.title}  ${place(i)}  → ${areaText[i.area]}`);
+  if (list.length > PAGE) lines.push(`… ${list.length - PAGE} more; narrow with severity`);
+  return [head, ...(lines.length ? lines : [ignored ? "Nothing ignored." : "No open issues."])].join("\n");
+}
+
 // cwd: the folder a relative or missing path is read from (the user's project, not this repo).
-export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd()): McpServer {
+// readGit: replaced in tests, where the fixture sits inside this repo.
+export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), readGit = readGitOverview): McpServer {
   const server = new McpServer({ name: "rigora", version: "0.0.0" });
 
   server.registerTool(
@@ -205,6 +220,28 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd()): Mc
   );
 
   server.registerTool(
+    "rigora_list_issues",
+    {
+      description:
+        "Everything in the project that needs attention, in one list: failing CI, components that copy another, and more as checks are added. Errors first. Ignored issues are left out unless asked for.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        severity: z.enum(["error", "warning"]).optional().describe("Only errors or only warnings"),
+        ignored: z.boolean().optional().describe("List the ignored issues instead"),
+      },
+    },
+    async ({ path, severity, ignored }) => {
+      try {
+        const [project, components] = await withIndex(cwd, path, (project, index) => [project, index.componentInfo()] as const); // the index closes when this returns
+        const overview = await readGit(project.path).catch(() => undefined);
+        return text(formatIssues(withIgnored(buildIssues(components, overview), await readIgnored(project.path)), severity, ignored));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
     "rigora_git",
     {
       description:
@@ -217,7 +254,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd()): Mc
     async ({ path, branch }) => {
       try {
         const project = await readProject(resolve(cwd, path ?? "."));
-        const overview = await readGitOverview(project.path);
+        const overview = await readGit(project.path);
         if (!overview) return failure(new Error(`${project.path} is not a Git repository with commits`));
         return text(formatGit(overview, branch));
       } catch (error) {

@@ -1,5 +1,5 @@
 import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
-import { readGitUser, readProject } from "@rigora/core";
+import { buildIssues, readGitUser, readIgnored, readProject, setIgnored, withIgnored } from "@rigora/core";
 import { ProjectIndex } from "@rigora/index";
 import type { IndexStatus } from "@rigora/protocol";
 
@@ -60,6 +60,18 @@ const methods: Record<string, Handler> = {
     if (!root) return null;
     if (params?.fresh) gh.clear();
     return (await readGitOverview(root, gh)) ?? null;
+  },
+  "issues.get": async () => {
+    if (!root || !index) return null;
+    const components = index.componentInfo();
+    const overview = await readGitOverview(root, gh).catch(() => undefined); // issues from the index still show
+    return withIgnored(buildIssues(components, overview), await readIgnored(root));
+  },
+  "issues.ignore": async (params) => {
+    const key = String(params?.key ?? "");
+    if (!root || !key) throw new Error("No project or no issue key");
+    await setIgnored(root, key, params?.ignored !== false);
+    return true;
   },
   "git.files": async (params) => (root ? readCommitFiles(root, String(params?.hash ?? "")) : []),
   "git.fetch": async () => {

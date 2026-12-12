@@ -153,3 +153,16 @@ export interface GitFile {
   removed: number;
 }
 
+export type IssueArea = "structure" | "components" | "git";
+
+export interface Issue {
+  key: string; // source + rule + place, stable across scans
+  source: "index" | "git";
+  severity: "error" | "warning";
+  title: string;
+  place: { file?: string; line?: number; branch?: string; url?: string };
+  area: IssueArea; // the screen it belongs to
+  at?: number; // ms, when known
+  ignored?: boolean;
+}
+

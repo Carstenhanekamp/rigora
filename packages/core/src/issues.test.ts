@@ -1,0 +1,53 @@
+import type { ComponentInfo, GitOverview } from "@rigora/protocol";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { buildIssues, readIgnored, setIgnored, withIgnored } from "./issues.ts";
+
+const comp = (name: string, usedIn: string[], similar: string[] = [], duplicate = false): ComponentInfo => ({
+  name,
+  file: `components/${name}.tsx`,
+  exported: true,
+  props: [],
+  propTypes: [],
+  variants: [],
+  shape: "",
+  screen: false,
+  usedIn,
+  similar: similar.map((k) => ({ key: `components/${k}.tsx#${k}`, reason: "name" as const })),
+  duplicate,
+});
+
+const git = {
+  defaultBranch: "main",
+  github: { state: "ok" },
+  commits: [],
+  branches: [
+    { name: "main", head: "a", subject: "", author: "", who: "you", date: 1, current: true, ahead: 0, behind: 0, ci: "passed" },
+    { name: "feature/blog", head: "b", subject: "", author: "", who: "claude", date: 2, current: false, ahead: 1, behind: 0, ci: "failed" },
+  ],
+} satisfies GitOverview;
+
+describe("issues", () => {
+  it("lists failing CI as errors and copies as warnings", () => {
+    const issues = buildIssues([comp("Button", ["/", "/shop"], ["PrimaryButton"]), comp("PrimaryButton", ["/"], ["Button"], true)], git);
+    expect(issues.map((i) => [i.severity, i.title, i.area, i.key])).toEqual([
+      ["error", "CI mislukt op feature/blog", "git", "git:ci-failed:feature/blog"],
+      ["warning", "PrimaryButton lijkt op Button", "components", "index:near-duplicate:components/PrimaryButton.tsx#PrimaryButton"],
+    ]);
+    expect(buildIssues(undefined, null)).toEqual([]);
+  });
+
+  it("keeps ignores in the repo and survives a broken file", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rigora-issues-"));
+    expect(await readIgnored(root)).toEqual([]);
+    await setIgnored(root, "git:ci-failed:x", true);
+    await setIgnored(root, "git:ci-failed:x", true); // twice stays once
+    expect((await readIgnored(root)).map((x) => x.key)).toEqual(["git:ci-failed:x"]);
+    const marked = withIgnored(buildIssues([], { ...git, branches: [{ ...git.branches[1], name: "x" }] }), await readIgnored(root));
+    expect(marked[0].ignored).toBe(true);
+    await setIgnored(root, "git:ci-failed:x", false);
+    expect(JSON.parse(readFileSync(join(root, ".rigora", "ignored.json"), "utf8"))).toEqual([]);
+  });
+});

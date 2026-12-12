@@ -5,6 +5,8 @@ import type { GitLoad } from "./Git.tsx";
 import { call } from "./sidecar.ts";
 
 export type MemoryLoad = { state: "loading" } | { state: "ready"; memory: Memory } | { state: "error"; message: string };
+// An unsaved edit and the text it started from, so a save never overwrites a newer file. Kept in App, per project and item.
+export type Drafts = Record<string, { text: string; base: string }>;
 
 const card = "rounded-(--radius-md) border border-line bg-bg";
 const mono = "font-(family-name:--font-mono)";
@@ -21,11 +23,26 @@ const done = (i: MemoryItem) => i.status === "done";
 type Mode = "read" | "split" | "edit";
 
 // Geheugen board: AGENTS.md, decisions and the inbox; or the plans. The document opens on the right.
-export function MemoryPage({ project, load, git, onRetry, onChange }: { project: Project; load: MemoryLoad; git: GitLoad; onRetry: () => void; onChange: (m: Memory) => void }) {
+export function MemoryPage({
+  project,
+  load,
+  git,
+  drafts: allDrafts,
+  setDrafts: setAllDrafts,
+  onRetry,
+  onChange,
+}: {
+  project: Project;
+  load: MemoryLoad;
+  git: GitLoad;
+  drafts: Drafts;
+  setDrafts: (change: (d: Drafts) => Drafts) => void;
+  onRetry: () => void;
+  onChange: (m: Memory) => void;
+}) {
   const [tab, setTab] = useState<"memory" | "plans">("memory");
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [texts, setTexts] = useState<Record<string, string>>({});
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [mode, setMode] = useState<Mode>("read");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
@@ -45,17 +62,23 @@ export function MemoryPage({ project, load, git, onRetry, onChange }: { project:
         ];
   const shown = groups.flatMap(([, list]) => list);
   const current = shown.find((i) => i.id === selected[tab]) ?? shown[0];
+  const key = (id: string) => `${project.path}\0${id}`;
   const text = current && texts[current.id];
-  const draft = current && (drafts[current.id] ?? text);
-  const dirty = current !== undefined && text !== undefined && draft !== text;
+  const edit = current && allDrafts[key(current.id)];
+  const draft = edit ? edit.text : text;
+  const dirty = edit !== undefined && edit.text !== edit.base;
+  const setDraft = (id: string, value: string | undefined) =>
+    setAllDrafts(({ [key(id)]: old, ...rest }) => (value === undefined ? rest : { ...rest, [key(id)]: { text: value, base: old?.base ?? texts[id] ?? value } }));
 
+  // The list is read again after every index update; the open file's text then too, so the reader shows what is on disk.
+  useEffect(() => setTexts({}), [load]);
   useEffect(() => {
     if (!current || texts[current.id] !== undefined) return;
     call<string>("memory.read", { id: current.id }).then(
       (t) => setTexts((all) => ({ ...all, [current.id]: t })),
       (e) => setFailed((e as Error).message),
     );
-  }, [current?.id]);
+  }, [current?.id, texts]);
 
   // Every change answers with the new list; the file's text is read again.
   const act = async (method: string, params: object, after?: () => void) => {
@@ -69,7 +92,14 @@ export function MemoryPage({ project, load, git, onRetry, onChange }: { project:
       }, (e) => setFailed((e as Error).message))
       .finally(() => setBusy(false));
   };
-  const save = () => current && act("memory.save", { id: current.id, text: draft }, () => setDrafts(({ [current.id]: _, ...rest }) => rest));
+  // Typing during the save stays: the draft goes only when it still equals what was saved.
+  const save = () => {
+    if (!current || !edit || busy) return;
+    const saved = edit.text;
+    act("memory.save", { id: current.id, text: saved, base: edit.base }, () =>
+      setAllDrafts(({ [key(current.id)]: now, ...rest }) => (!now || now.text === saved ? rest : { ...rest, [key(current.id)]: { text: now.text, base: saved } })),
+    );
+  };
   const plans = items.filter((i) => i.kind === "plan" && !done(i)).length;
   const branch = current?.branch && git.state === "ready" ? git.git?.branches.find((b) => b.name === current.branch) : undefined;
 
@@ -141,13 +171,13 @@ export function MemoryPage({ project, load, git, onRetry, onChange }: { project:
                       </>
                     ) : (
                       <>
-                        {(current.kind === "decision" || current.kind === "plan") && (
+                        {(current.kind === "decision" || current.kind === "plan") && !dirty && (
                           <Segmented label="Laden" value={current.load} onChange={(l) => act("memory.load", { id: current.id, load: l })} options={[{ id: "always", label: "Altijd" }, { id: "request", label: "Op aanvraag" }]} />
                         )}
                         <Segmented label="Modus" value={mode} onChange={setMode} options={[{ id: "read", label: "Lezen" }, { id: "split", label: "Naast elkaar" }, { id: "edit", label: "Bewerken" }]} />
                         {dirty && (
                           <>
-                            <Button onPress={() => setDrafts(({ [current.id]: _, ...rest }) => rest)}>Herstellen</Button>
+                            <Button onPress={() => (setDraft(current.id, undefined), setTexts(({ [current.id]: _, ...rest }) => rest))}>Herstellen</Button>
                             <Button variant="primary" isDisabled={busy} onPress={save}>
                               Opslaan
                             </Button>
@@ -184,7 +214,9 @@ export function MemoryPage({ project, load, git, onRetry, onChange }: { project:
                   </div>
                 )}
                 <div className="flex min-h-0 flex-1">
-                  {draft === undefined ? (
+                  {draft === undefined && failed ? (
+                    <PanelState error title="Dit bestand kon niet worden gelezen" text={failed} />
+                  ) : draft === undefined ? (
                     <div className="flex-1 p-6">
                       <PanelSkeleton />
                     </div>
@@ -195,7 +227,7 @@ export function MemoryPage({ project, load, git, onRetry, onChange }: { project:
                           <span className="sr-only">Markdown van {current.title}</span>
                           <textarea
                             value={draft}
-                            onChange={(e) => setDrafts((d) => ({ ...d, [current.id]: e.target.value }))}
+                            onChange={(e) => setDraft(current.id, e.target.value)}
                             onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "s" && (e.preventDefault(), dirty && save())}
                             spellCheck={false}
                             className={`block w-full flex-1 resize-none border-0 bg-transparent px-8 py-6 text-(length:--text-ui) leading-relaxed outline-none ${mono}`}

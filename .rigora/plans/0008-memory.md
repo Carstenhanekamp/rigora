@@ -1,6 +1,6 @@
 ---
 status: approved
-step: check
+step: ship
 branch: feat/memory
 ---
 
@@ -44,4 +44,4 @@ Tabs Geheugen and Plannen in the top bar. Left: Altijd geladen (with the budget 
 - [x] MCP `rigora_read_memory`, `rigora_log_decision`, always items in the server instructions
 - [x] Screen with Geheugen and Plannen, reader, split view, editor, loading, empty and error states; Overzicht counts decisions from it
 - [x] Docs, browser preview with this repo's own memory
-- [ ] Review
+- [x] Review (subagent): saves only over the text the edit started from, drafts kept per project in App and safe while saving, Altijd hidden while editing, symlinks written through, CRLF kept, handled notes come back when Claude Code changes them, root read once per call, decisions never share a number, one unreadable file left out, read errors shown

@@ -8,7 +8,7 @@ import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { GitPage, type GitLoad } from "./Git.tsx";
 import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
 import { McpPage } from "./Mcp.tsx";
-import { MemoryPage, type MemoryLoad } from "./Memory.tsx";
+import { MemoryPage, type Drafts, type MemoryLoad } from "./Memory.tsx";
 import { OverviewPage } from "./Overview.tsx";
 import { StructurePage } from "./Structure.tsx";
 
@@ -68,7 +68,7 @@ const navItems: NavItem[] = [
   {
     id: "memory",
     label: "Geheugen",
-    countTone: "warning",
+    countTone: "neutral", // new notes in the inbox are not a problem
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M4 3.5h9.5a2 2 0 0 1 2 2V17H6a2 2 0 0 1-2-2z" />
@@ -129,6 +129,7 @@ export function App() {
   const [git, setGit] = useState<GitLoad>({ state: "loading" });
   const [issues, setIssues] = useState<IssuesLoad>({ state: "loading" });
   const [memory, setMemory] = useState<MemoryLoad>({ state: "loading" });
+  const [drafts, setDrafts] = useState<Drafts>({}); // unsaved edits survive a page or project switch
   const [focus, setFocus] = useState<{ route: string; component: string }>();
 
   async function openProject(path: string) {
@@ -268,7 +269,7 @@ export function App() {
             onOpenArea={navigate}
           />
         ) : project && page === "memory" ? (
-          <MemoryPage key={project.path} project={project} load={memory} git={git} onRetry={fetchMemory} onChange={(m) => setMemory({ state: "ready", memory: m })} />
+          <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} onRetry={fetchMemory} onChange={(m) => setMemory({ state: "ready", memory: m })} />
         ) : project && page === "mcp" ? (
           <McpPage key={project.path} project={project} />
         ) : project && page === "overview" ? (

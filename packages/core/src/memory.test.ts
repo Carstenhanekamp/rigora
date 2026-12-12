@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { addNote, frontmatter, inboxDir, logDecision, noteOf, readMemory, withLoad } from "./memory.ts";
+import { addNote, frontmatter, inboxDir, inboxKey, logDecision, noteOf, readMemory, withLoad } from "./memory.ts";
+import { writeText } from "./write.ts";
 
 function project() {
   const home = mkdtempSync(join(tmpdir(), "rigora-home-"));
@@ -31,13 +32,18 @@ describe("memory", () => {
     ]);
     expect(m.items[2]).toMatchObject({ step: "build", branch: "feat/blog" });
     expect(m.budget).toBe(m.items[0].size + m.items[1].size);
-    expect((await readMemory(root, ["inbox:pnpm.md"])).items.map((i) => i.kind)).not.toContain("inbox");
+    expect((await readMemory(root, [inboxKey(m.items[3])])).items.map((i) => i.kind)).not.toContain("inbox");
+    expect((await readMemory(root, ["inbox:pnpm.md@1"])).items.map((i) => i.kind)).toContain("inbox"); // changed since: back
+    mkdirSync(join(root, ".rigora", "memory", "folder.md"));
+    expect((await readMemory(root)).items).toHaveLength(4); // a folder named .md is left out
   });
 
   it("switches load in the frontmatter only", () => {
     expect(withLoad("# A\n", "always")).toBe("---\nload: always\n---\n\n# A\n");
     expect(withLoad("---\nstatus: x\nload: always\n---\n\n# A\n", "request")).toBe("---\nstatus: x\n---\n\n# A\n");
     expect(frontmatter(withLoad("---\nstatus: x\n---\n# A", "always"))).toEqual({ status: "x", load: "always" });
+    expect(withLoad("---\r\nstatus: x\r\n---\r\n# A\r\n", "always")).toBe("---\r\nstatus: x\r\nload: always\r\n---\r\n# A\r\n");
+    expect(addNote("# Shop\r\n", "Use pnpm")).toBe("# Shop\r\n\r\n## Notities\r\n\r\n- Use pnpm\r\n");
   });
 
   it("adds a note under Notities in AGENTS.md", () => {
@@ -51,6 +57,17 @@ describe("memory", () => {
     const root = project();
     const path = await logDecision(root, { title: "Payload for invoices", context: "Invoices in the CMS.", decision: "A collection." }, new Date(2026, 11, 12));
     expect(path).toBe(".rigora/memory/0002-payload-for-invoices.md");
+    const both = await Promise.all(["One", "Two"].map((title) => logDecision(root, { title, context: "c", decision: "d" })));
+    expect(both.map((p) => p.slice(15, 19)).sort()).toEqual(["0003", "0004"]);
     expect(readFileSync(join(root, path), "utf8")).toBe("---\nstatus: accepted\ndate: 2026-12-12\n---\n\n# 0002: Payload for invoices\n\n**Context.** Invoices in the CMS.\n\n**Decision.** A collection.\n");
+  });
+
+  it("writes through a symlink", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rigora-link-"));
+    writeFileSync(join(root, "CLAUDE.md"), "# Old\n");
+    symlinkSync("CLAUDE.md", join(root, "AGENTS.md"));
+    await writeText(join(root, "AGENTS.md"), "# New\n");
+    expect(lstatSync(join(root, "AGENTS.md")).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(root, "CLAUDE.md"), "utf8")).toBe("# New\n");
   });
 });

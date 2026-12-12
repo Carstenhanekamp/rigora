@@ -1,5 +1,5 @@
 import type { Memory, MemoryItem } from "@rigora/protocol";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { writeText } from "./write.ts";
@@ -21,10 +21,13 @@ export const inboxDir = (root: string) => join(homedir(), ".claude", "projects",
 
 async function readItems(dir: string, kind: MemoryItem["kind"], prefix: string): Promise<{ item: MemoryItem; text: string }[]> {
   const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith(".md") && f !== "MEMORY.md").sort();
-  return Promise.all(
+  const read = await Promise.all(
     files.map(async (f) => {
       const file = join(dir, f);
-      const [text, info] = await Promise.all([readFile(file, "utf8"), stat(file)]);
+      // One file that cannot be read (a folder named x.md, no permission) is left out, not the whole memory.
+      const got = await Promise.all([readFile(file, "utf8"), stat(file)]).catch(() => undefined);
+      if (!got) return undefined;
+      const [text, info] = got;
       const fm = frontmatter(text);
       const id = kind === "inbox" ? `inbox:${f}` : `${prefix}/${f}`;
       const title = (kind === "inbox" ? fm.description || fm.name : heading(text)) ?? f.replace(/\.md$/, "");
@@ -33,7 +36,11 @@ async function readItems(dir: string, kind: MemoryItem["kind"], prefix: string):
       return { item, text };
     }),
   );
+  return read.filter((x) => x !== undefined);
 }
+
+// An inbox note with its version: handled notes stay hidden until Claude Code changes them.
+export const inboxKey = (item: MemoryItem) => `${item.id}@${Math.round(item.date)}`;
 
 // handled: inbox files already moved to AGENTS.md or ignored on this computer.
 export async function readMemory(root: string, handled: string[] = []): Promise<Memory & { texts: Map<string, string> }> {
@@ -48,7 +55,7 @@ export async function readMemory(root: string, handled: string[] = []): Promise<
     ...(agents ? [{ item: { id: "AGENTS.md", kind: "agents", title: "AGENTS.md", path: "AGENTS.md", load: "always", size: Buffer.byteLength(agents[0]), date: agents[1].mtimeMs } as MemoryItem, text: agents[0] }] : []),
     ...decisions,
     ...plans,
-    ...inbox.filter((i) => !handled.includes(i.item.id)),
+    ...inbox.filter((i) => !handled.includes(inboxKey(i.item))),
   ];
   const budget = all.filter((x) => x.item.load === "always" && x.item.kind !== "inbox").reduce((n, x) => n + x.item.size, 0);
   return { items: all.map((x) => x.item), budget, advised: ADVISED_BUDGET, texts: new Map(all.map((x) => [x.item.id, x.text])) };
@@ -59,8 +66,15 @@ export function fileOf(root: string, item: MemoryItem): string {
   return item.kind === "inbox" ? join(inboxDir(root), item.id.slice("inbox:".length)) : join(root, ...item.id.split("/"));
 }
 
+// Edits work on LF text and give the file its own line endings back, so a CRLF file stays CRLF.
+const keepEol = (text: string, change: (lf: string) => string) => {
+  const out = change(text.replace(/\r\n/g, "\n"));
+  return text.includes("\r\n") ? out.replace(/\n/g, "\r\n") : out;
+};
+
 // Only the load line changes; the rest of the file stays as written.
-export function withLoad(text: string, load: MemoryItem["load"]): string {
+export const withLoad = (text: string, load: MemoryItem["load"]) => keepEol(text, (t) => withLoadLf(t, load));
+function withLoadLf(text: string, load: MemoryItem["load"]): string {
   const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
   if (!m) return load === "always" ? `---\nload: always\n---\n\n${text}` : text;
   const lines = m[1].split(/\r?\n/).filter((l) => !/^load:/.test(l));
@@ -69,7 +83,8 @@ export function withLoad(text: string, load: MemoryItem["load"]): string {
 }
 
 // A note goes under "## Notities" in AGENTS.md, at the end of that section; the section is added when missing.
-export function addNote(agents: string, note: string): string {
+export const addNote = (agents: string, note: string) => keepEol(agents, (t) => addNoteLf(t, note));
+function addNoteLf(agents: string, note: string): string {
   const line = `- ${note.replace(/\s+/g, " ").trim()}`;
   const lines = agents.split("\n");
   const start = lines.findIndex((l) => /^##\s+Notities\s*$/.test(l));
@@ -89,13 +104,24 @@ export const noteOf = (text: string) => {
 // Next decision: .rigora/memory/NNNN-<slug>.md with a number one higher than the highest.
 export async function logDecision(root: string, d: { title: string; context: string; decision: string; consequences?: string }, today = new Date()): Promise<string> {
   const dir = join(root, ".rigora", "memory");
-  const numbers = (await readdir(dir).catch(() => [] as string[])).map((f) => Number(/^(\d+)-/.exec(f)?.[1] ?? 0));
-  const n = String(Math.max(0, ...numbers) + 1).padStart(4, "0");
   const slug = d.title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "decision";
-  const file = `${n}-${slug}.md`;
   const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  const body = [`---`, `status: accepted`, `date: ${date}`, `---`, ``, `# ${n}: ${d.title.trim()}`, ``, `**Context.** ${d.context.trim()}`, ``, `**Decision.** ${d.decision.trim()}`, ...(d.consequences?.trim() ? [``, `**Consequences.** ${d.consequences.trim()}`] : []), ``].join("\n");
-  await writeText(join(dir, file), body, true);
-  return `.rigora/memory/${file}`;
+  // Two clients logging at once: the number is taken by whoever writes first, the other tries the next one.
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const numbers = (await readdir(dir).catch(() => [] as string[])).map((f) => Number(/^(\d+)-/.exec(f)?.[1] ?? 0));
+    const n = String(Math.max(0, ...numbers) + 1).padStart(4, "0");
+    const file = `${n}-${slug}.md`;
+    const body = [`---`, `status: accepted`, `date: ${date}`, `---`, ``, `# ${n}: ${d.title.trim()}`, ``, `**Context.** ${d.context.trim()}`, ``, `**Decision.** ${d.decision.trim()}`, ...(d.consequences?.trim() ? [``, `**Consequences.** ${d.consequences.trim()}`] : []), ``].join("\n");
+    try {
+      await writeText(join(dir, file), body, true);
+      // Another writer took the same number with another title: the first name in order keeps it, the other moves on.
+      const same = (await readdir(dir)).filter((f) => f.startsWith(`${n}-`)).sort();
+      if (same[0] === file) return `.rigora/memory/${file}`;
+      await rm(join(dir, file));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+  throw new Error("No free decision number found");
 }
 

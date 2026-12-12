@@ -1,5 +1,5 @@
 import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
-import { addNote, buildIssues, fileOf, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
+import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { connectClient, mcpTools, PROFILES, readMcpOverview, setTool, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus } from "@rigora/protocol";
@@ -46,26 +46,29 @@ export function closeIndex() {
   index = undefined;
 }
 
-// Inbox notes moved to AGENTS.md or ignored, per project, on this computer only.
+// Inbox notes moved to AGENTS.md or ignored, per project, on this computer only. Each is kept with its
+// version, so a note Claude Code changes later comes back.
 const handledFile = () => join(cacheDir(), "inbox.json");
 const readHandled = (): Promise<Record<string, string[]>> => readFile(handledFile(), "utf8").then(JSON.parse).catch(() => ({}));
-async function handle(id: string) {
+async function handle(dir: string, key: string) {
   const all = await readHandled();
-  await writeJson(handledFile(), { ...all, [root!]: [...(all[root!] ?? []), id] });
+  await writeJson(handledFile(), { ...all, [dir]: [...(all[dir] ?? []), key] });
 }
-async function memory() {
+// Every handler takes the project folder once, at its start, so a project switch halfway never writes elsewhere.
+function projectRoot(): string {
   if (!root) throw new Error("No project open");
-  return readMemory(root, (await readHandled())[root] ?? []);
+  return root;
 }
+const memory = async (dir: string) => readMemory(dir, (await readHandled())[dir] ?? []);
 // Only items in the list can be read or written, so an id never reaches outside the project or the inbox.
-async function memoryItem(id: unknown) {
-  const m = await memory();
+async function memoryItem(dir: string, id: unknown) {
+  const m = await memory(dir);
   const item = m.items.find((i) => i.id === id);
   if (!item) throw new Error(`No memory item ${String(id)}`);
   return { m, item, text: m.texts.get(item.id)! };
 }
-const listed = async () => {
-  const { texts: _, ...m } = await memory();
+const listed = async (dir: string) => {
+  const { texts: _, ...m } = await memory(dir);
   return m;
 };
 
@@ -108,28 +111,33 @@ const methods: Record<string, Handler> = {
     return true;
   },
   "user.get": async () => ({ name: await readGitUser() }),
-  "memory.get": async () => (root ? listed() : null),
-  "memory.read": async (params) => (await memoryItem(params?.id)).text,
+  "memory.get": async () => (root ? listed(root) : null),
+  "memory.read": async (params) => (await memoryItem(projectRoot(), params?.id)).text,
+  // base: the text the edit started from. When the file changed since (Claude Code moved a plan on), nothing is written.
   "memory.save": async (params) => {
-    const { item } = await memoryItem(params?.id);
+    const dir = projectRoot();
+    const { item, text } = await memoryItem(dir, params?.id);
     if (item.kind === "inbox") throw new Error("Notes in the inbox are Claude Code's; move them to AGENTS.md instead");
-    if (typeof params?.text !== "string") throw new Error("No text");
-    await writeText(fileOf(root!, item), params.text);
-    return listed();
+    if (typeof params?.text !== "string" || typeof params?.base !== "string") throw new Error("No text");
+    if (text !== params.base) throw new Error("Het bestand is intussen gewijzigd. Kopieer je wijziging, kies Herstellen en voeg hem opnieuw toe.");
+    await writeText(fileOf(dir, item), params.text);
+    return listed(dir);
   },
   "memory.load": async (params) => {
-    const { item, text } = await memoryItem(params?.id);
+    const dir = projectRoot();
+    const { item, text } = await memoryItem(dir, params?.id);
     if (item.kind !== "decision" && item.kind !== "plan") throw new Error(`${item.title} is always loaded`);
-    await writeText(fileOf(root!, item), withLoad(text, params?.load === "always" ? "always" : "request"));
-    return listed();
+    await writeText(fileOf(dir, item), withLoad(text, params?.load === "always" ? "always" : "request"));
+    return listed(dir);
   },
   // { action: "agents" } adds the note to AGENTS.md; "dismiss" only hides it here.
   "memory.inbox": async (params) => {
-    const { m, item, text } = await memoryItem(params?.id);
+    const dir = projectRoot();
+    const { m, item, text } = await memoryItem(dir, params?.id);
     if (item.kind !== "inbox") throw new Error("Not an inbox note");
-    if (params?.action === "agents") await writeText(join(root!, "AGENTS.md"), addNote(m.texts.get("AGENTS.md") ?? "", noteOf(text)));
-    await handle(item.id);
-    return listed();
+    if (params?.action === "agents") await writeText(join(dir, "AGENTS.md"), addNote(m.texts.get("AGENTS.md") ?? "", noteOf(text)));
+    await handle(dir, inboxKey(item));
+    return listed(dir);
   },
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.

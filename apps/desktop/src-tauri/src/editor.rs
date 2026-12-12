@@ -43,7 +43,7 @@ pub async fn open_in_editor(root: String, file: String) -> Result<(), String> {
         PathBuf::from(match (s.strip_prefix(r"\\?\UNC\"), s.strip_prefix(r"\\?\")) {
             (Some(share), _) => format!(r"\\{share}"),
             (None, Some(local)) => local.to_string(),
-            _ => s.into_owned(),
+            _ => s.to_string(),
         })
     };
     let p = path.as_os_str();

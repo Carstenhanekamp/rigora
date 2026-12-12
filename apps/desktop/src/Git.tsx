@@ -19,9 +19,9 @@ const TOP = 30;
 export const ago = (ms: number, now = Date.now()) => {
   const m = Math.max(0, Math.round((now - ms) / 60_000));
   if (m < 1) return "zojuist";
-  if (m < 60) return `${m} min`;
-  if (m < 48 * 60) return `${Math.round(m / 60)} uur`;
-  return `${Math.round(m / 1440)} dagen`;
+  if (m < 60) return `${m} min geleden`;
+  if (m < 48 * 60) return `${Math.round(m / 60)} uur geleden`;
+  return `${Math.round(m / 1440)} dagen geleden`;
 };
 const when = (ms: number) => new Date(ms).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const day = (ms: number) => new Date(ms).toLocaleDateString("nl-NL", { weekday: "short", day: "numeric" });
@@ -271,7 +271,7 @@ function Graph({ git }: { git: GitOverview }) {
 function laneState(b: GitBranch, git: GitOverview) {
   const n = git.commits.filter((c) => c.lane === b.name).length;
   const state = b.pr ? `#${b.pr.number} · ${b.pr.draft ? "concept" : b.pr.ready ? "klaar om te mergen" : b.ci ? `CI ${ciLabel[b.ci].toLowerCase()}` : "open"}` : b.ci ? `CI ${ciLabel[b.ci].toLowerCase()}` : "";
-  return [state, `${n} ${n === 1 ? "commit" : "commits"} · ${ago(b.date)} geleden`].filter(Boolean).join(" · ");
+  return [state, `${n} ${n === 1 ? "commit" : "commits"} · ${ago(b.date)}`].filter(Boolean).join(" · ");
 }
 
 function Tip({ c, ci, x, y, flip }: { c: GitCommit; ci?: Ci; x: number; y: number; flip: boolean }) {

@@ -7,6 +7,7 @@ export interface NavItem {
   label: string;
   icon: ReactNode;
   count?: number;
+  countTone?: "error" | "warning"; // default error
 }
 
 export interface SidebarProps {
@@ -105,7 +106,7 @@ export function Sidebar(props: SidebarProps) {
                 {item.icon}
                 {item.label}
               </span>
-              {item.count ? <Badge tone="error">{item.count}</Badge> : null}
+              {item.count ? <Badge tone={item.countTone ?? "error"}>{item.count}</Badge> : null}
             </button>
           );
         })}

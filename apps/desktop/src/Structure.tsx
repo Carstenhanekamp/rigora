@@ -1,7 +1,7 @@
 import type { IndexStatus, Project, Structure, StructureComponent, StructureRoute } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
-import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState, type ReactNode } from "react";
+import { openFile } from "./editor.ts";
 import { call } from "./sidecar.ts";
 
 type Load = { state: "loading" } | { state: "ready"; structure: Structure } | { state: "error"; message: string };
@@ -22,11 +22,11 @@ const counts = (s: Structure, pages: number, apis: number) => {
 const listed = (s: Structure) => s.routes.filter((r) => r.kind !== "layout");
 
 // Structuur board: routes, a graph of one route, and details of the selected node.
-export function StructurePage({ project, index }: { project: Project; index: IndexStatus | undefined }) {
+export function StructurePage({ project, index, focus }: { project: Project; index: IndexStatus | undefined; focus?: { route: string; component: string } }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [view, setView] = useState<View>("graph");
-  const [route, setRoute] = useState<string>();
-  const [node, setNode] = useState<string>();
+  const [route, setRoute] = useState(focus && `page:${focus.route}`);
+  const [node, setNode] = useState(focus && `c:${focus.component}`);
 
   async function fetchStructure() {
     try {
@@ -375,5 +375,3 @@ const withCollections = (s: Structure, path: string) => {
   return api?.collections.length ? `${path} → ${api.collections.join(", ")}` : path;
 };
 
-// The Rust side checks that the file is inside the project and never runs it (decision 0010).
-const openFile = (projectPath: string, file: string) => invoke("open_in_editor", { root: projectPath, file });

@@ -4,9 +4,17 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "scripts": {
-    "guard": "node scripts/guard.mjs"
+    "guard": "node scripts/guard.mjs",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "vitest run"
+  },
+  "packageManager": "pnpm@11.6.0",
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   }
 }

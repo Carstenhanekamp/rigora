@@ -114,10 +114,10 @@ export async function logDecision(root: string, d: { title: string; context: str
     const body = [`---`, `status: accepted`, `date: ${date}`, `---`, ``, `# ${n}: ${d.title.trim()}`, ``, `**Context.** ${d.context.trim()}`, ``, `**Decision.** ${d.decision.trim()}`, ...(d.consequences?.trim() ? [``, `**Consequences.** ${d.consequences.trim()}`] : []), ``].join("\n");
     try {
       await writeText(join(dir, file), body, true);
-      // Another writer took the same number with another title: the first name in order keeps it, the other moves on.
-      const same = (await readdir(dir)).filter((f) => f.startsWith(`${n}-`)).sort();
-      if (same[0] === file) return `.rigora/memory/${file}`;
+      // Another writer took the same number: give way and try again after a short random wait.
+      if ((await readdir(dir)).filter((f) => f.startsWith(`${n}-`)).length === 1) return `.rigora/memory/${file}`;
       await rm(join(dir, file));
+      await new Promise((r) => setTimeout(r, Math.random() * 30));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }

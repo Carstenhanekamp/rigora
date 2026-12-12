@@ -63,6 +63,13 @@ describe("memory", () => {
   });
 
   it("writes through a symlink", async () => {
+    const outside = mkdtempSync(join(tmpdir(), "rigora-out-"));
+    writeFileSync(join(outside, "rc"), "keep\n");
+    const repo = mkdtempSync(join(tmpdir(), "rigora-repo-"));
+    symlinkSync(join(outside, "rc"), join(repo, "plan.md"));
+    await writeText(join(repo, "plan.md"), "# Plan\n");
+    expect(readFileSync(join(outside, "rc"), "utf8")).toBe("keep\n"); // a link out of the folder is not followed
+
     const root = mkdtempSync(join(tmpdir(), "rigora-link-"));
     writeFileSync(join(root, "CLAUDE.md"), "# Old\n");
     symlinkSync("CLAUDE.md", join(root, "AGENTS.md"));

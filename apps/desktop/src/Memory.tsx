@@ -65,13 +65,17 @@ export function MemoryPage({
   const key = (id: string) => `${project.path}\0${id}`;
   const text = current && texts[current.id];
   const edit = current && allDrafts[key(current.id)];
-  const draft = edit ? edit.text : text;
   const dirty = edit !== undefined && edit.text !== edit.base;
+  const draft = dirty ? edit.text : text; // an edit typed and undone shows the file as it is on disk
   const setDraft = (id: string, value: string | undefined) =>
-    setAllDrafts(({ [key(id)]: old, ...rest }) => (value === undefined ? rest : { ...rest, [key(id)]: { text: value, base: old?.base ?? texts[id] ?? value } }));
+    setAllDrafts(({ [key(id)]: old, ...rest }) => {
+      const base = old?.base ?? texts[id] ?? value;
+      return value === undefined || value === base ? rest : { ...rest, [key(id)]: { text: value!, base: base! } }; // back to the start: no edit
+    });
 
   // The list is read again after every index update; the open file's text then too, so the reader shows what is on disk.
   useEffect(() => setTexts({}), [load]);
+  useEffect(() => setFailed(undefined), [current?.id]);
   useEffect(() => {
     if (!current || texts[current.id] !== undefined) return;
     call<string>("memory.read", { id: current.id }).then(
@@ -177,7 +181,7 @@ export function MemoryPage({
                         <Segmented label="Modus" value={mode} onChange={setMode} options={[{ id: "read", label: "Lezen" }, { id: "split", label: "Naast elkaar" }, { id: "edit", label: "Bewerken" }]} />
                         {dirty && (
                           <>
-                            <Button onPress={() => (setDraft(current.id, undefined), setTexts(({ [current.id]: _, ...rest }) => rest))}>Herstellen</Button>
+                            <Button onPress={() => (setDraft(current.id, undefined), setFailed(undefined), setTexts(({ [current.id]: _, ...rest }) => rest))}>Herstellen</Button>
                             <Button variant="primary" isDisabled={busy} onPress={save}>
                               Opslaan
                             </Button>

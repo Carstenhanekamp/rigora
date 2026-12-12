@@ -111,7 +111,7 @@ function Environments({ git }: { git: GitOverview }) {
             <div className="min-w-0 flex-1">
               <div className="font-medium">{name}</div>
               <div className="truncate text-(length:--text-sm) text-fg-2">
-                {b.name} · {b.head.slice(0, 7)} · {name === "Staging" ? `${b.ahead} ${b.ahead === 1 ? "commit" : "commits"} voor` : `${ago(b.date)} geleden`}
+                {b.name} · {b.head.slice(0, 7)} · {name === "Staging" ? `${b.ahead} ${b.ahead === 1 ? "commit" : "commits"} voor` : ago(b.date)}
               </div>
             </div>
             {b.ci && <Badge tone={tone[b.ci]}>{label[b.ci]}</Badge>}

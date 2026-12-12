@@ -1,7 +1,7 @@
 import type { IndexStatus, Project } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { addRecent, loadRecent } from "./recent.ts";
 import { call, on } from "./sidecar.ts";
 import { StructurePage } from "./Structure.tsx";
@@ -60,18 +60,21 @@ export function App() {
   const [state, setState] = useState<State>({ status: "none" });
   const [user, setUser] = useState<string>();
   const [index, setIndex] = useState<IndexStatus>();
+  const opening = useRef(0);
   const [now, setNow] = useState(Date.now);
   const [page, setPage] = useState("issues");
 
   async function openProject(path: string) {
+    const ticket = ++opening.current;
     setState({ status: "loading", path });
     setIndex(undefined);
     try {
       const project = await call<Project>("project.open", { path });
+      if (ticket !== opening.current) return; // a newer open won the race
       setRecent((list) => addRecent(list, { path: project.path, name: project.name }));
       setState({ status: "ready", project });
     } catch (error) {
-      setState({ status: "error", path, message: (error as Error).message });
+      if (ticket === opening.current) setState({ status: "error", path, message: (error as Error).message });
     }
   }
 

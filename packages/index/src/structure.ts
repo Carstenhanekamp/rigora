@@ -55,12 +55,20 @@ export function matchesRoute(url: string, route: string): boolean {
 export function buildStructure(list: IndexedFile[], tsconfigText?: string): Structure {
   const files = new Map(list.map((f) => [f.path, f]));
   const aliases = aliasesOf(tsconfigText);
-  const deps = (path: string) => (files.get(path)?.imports ?? []).flatMap((spec) => resolveImport(path, spec, files, aliases) ?? []);
+  // Everything below is cached per file: pages share layouts and components, and this runs after every save.
+  const memo = <T,>(fn: (key: string) => T) => {
+    const cache = new Map<string, T>();
+    return (key: string) => {
+      if (!cache.has(key)) cache.set(key, fn(key));
+      return cache.get(key)!;
+    };
+  };
+  const deps = memo((path) => (files.get(path)?.imports ?? []).flatMap((spec) => resolveImport(path, spec, files, aliases) ?? []));
   const routes = list.flatMap((f) => routeOf(f) ?? []).sort((a, b) => a.path.localeCompare(b.path) || a.kind.localeCompare(b.kind));
   const apiPaths = routes.filter((r) => r.kind === "api").map((r) => r.path);
   // Data comes from the file itself and from helper files it imports that hold no components (lib/, utils/).
   // From a helper, only the imported functions count when we know them; otherwise all of its data.
-  const dataOf = (path: string) => {
+  const dataOf = memo((path) => {
     const file = files.get(path)!;
     const parts = [{ fetches: file.fetches, collectionRefs: file.collectionRefs }];
     for (const spec of file.imports) {
@@ -72,11 +80,15 @@ export function buildStructure(list: IndexedFile[], tsconfigText?: string): Stru
       if (precise) parts.push(...names.flatMap((n) => helper.byExport?.[n] ?? []));
       else parts.push({ fetches: helper.fetches, collectionRefs: helper.collectionRefs });
     }
-    return parts;
-  };
-  const apisOf = (paths: string[]) =>
-    unique(paths.flatMap(dataOf).flatMap((d) => d.fetches).flatMap((url) => apiPaths.filter((api) => matchesRoute(url, api))));
-  const refsOf = (paths: string[]) => unique(paths.flatMap(dataOf).flatMap((d) => d.collectionRefs));
+    return {
+      fetches: unique(parts.flatMap((d) => d.fetches)),
+      collectionRefs: unique(parts.flatMap((d) => d.collectionRefs)),
+    };
+  });
+  const apisForUrl = memo((url) => apiPaths.filter((api) => matchesRoute(url, api)));
+  const apisOf = (paths: string[]) => unique(paths.flatMap((p) => dataOf(p).fetches).flatMap(apisForUrl));
+  const refsOf = (paths: string[]) => unique(paths.flatMap((p) => dataOf(p).collectionRefs));
+  const apiFile = new Map(routes.filter((r) => r.kind === "api").map((r) => [r.path, r.file]));
   const layoutFiles = routes.filter((r) => r.kind === "layout").map((r) => r.file);
 
   const usedIn = new Map<string, string[]>();
@@ -90,13 +102,17 @@ export function buildStructure(list: IndexedFile[], tsconfigText?: string): Stru
     const components = componentFiles.flatMap((dep) => files.get(dep)!.components.map((c) => `${c.file}#${c.name}`));
     if (route.kind === "page") for (const key of components) usedIn.set(key, [...(usedIn.get(key) ?? []), route.path]);
     const apis = apisOf([...sources, ...componentFiles]);
-    const apiFiles = routes.filter((r) => r.kind === "api" && apis.includes(r.path)).map((r) => r.file);
+    const apiFiles = apis.map((path) => apiFile.get(path)!);
     const collections = refsOf([...sources, ...componentFiles, ...apiFiles]);
     return { ...route, client: own.client, layouts, components, apis, collections };
   });
 
   const components: StructureComponent[] = list
-    .flatMap((f) => f.components.map((c) => ({ ...c, client: f.client, usedIn: unique(usedIn.get(`${c.file}#${c.name}`) ?? []), apis: apisOf([f.path]), collections: refsOf([f.path]) })))
+    .flatMap((f) => {
+      const apis = apisOf([f.path]);
+      const collections = refsOf([f.path]);
+      return f.components.map((c) => ({ ...c, client: f.client, usedIn: unique(usedIn.get(`${c.file}#${c.name}`) ?? []), apis, collections }));
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
   const collections: Collection[] = list.flatMap((f) => f.collections).sort((a, b) => a.slug.localeCompare(b.slug));
   return { routes: structureRoutes, components, collections };

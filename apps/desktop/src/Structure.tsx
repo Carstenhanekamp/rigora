@@ -1,7 +1,6 @@
 import type { IndexStatus, Project, Structure, StructureComponent, StructureRoute } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
-import { join } from "@tauri-apps/api/path";
-import { openPath } from "@tauri-apps/plugin-opener";
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState, type ReactNode } from "react";
 import { call } from "./sidecar.ts";
 
@@ -376,8 +375,5 @@ const withCollections = (s: Structure, path: string) => {
   return api?.collections.length ? `${path} → ${api.collections.join(", ")}` : path;
 };
 
-// Index paths are relative with `/` and never leave the project; refuse anything else.
-async function openFile(projectPath: string, file: string) {
-  if (file.split("/").some((part) => part === ".." || part === "") || file.startsWith("/")) return;
-  await openPath(await join(projectPath, ...file.split("/")));
-}
+// The Rust side checks that the file is inside the project and never runs it (decision 0010).
+const openFile = (projectPath: string, file: string) => invoke("open_in_editor", { root: projectPath, file });

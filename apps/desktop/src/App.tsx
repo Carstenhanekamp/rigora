@@ -1,9 +1,10 @@
-import type { IndexStatus, Project } from "@rigora/protocol";
+import type { ComponentInfo, IndexStatus, Project } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { addRecent, loadRecent } from "./recent.ts";
 import { call, on } from "./sidecar.ts";
+import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { StructurePage } from "./Structure.tsx";
 
 type State =
@@ -12,7 +13,7 @@ type State =
   | { status: "ready"; project: Project }
   | { status: "error"; path: string; message: string };
 
-const nav: NavItem[] = [
+const navItems: NavItem[] = [
   {
     id: "issues",
     label: "Issues",
@@ -32,6 +33,18 @@ const nav: NavItem[] = [
         <circle cx="15" cy="5" r="2" />
         <circle cx="15" cy="15" r="2" />
         <path d="m6.8 9 6.4-3M6.8 11l6.4 3" />
+      </svg>
+    ),
+  },
+  {
+    id: "components",
+    label: "Componenten",
+    countTone: "warning",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10 2.5 17.5 6.5 10 10.5 2.5 6.5z" />
+        <path d="m2.5 10 7.5 4 7.5-4" />
+        <path d="m2.5 13.5 7.5 4 7.5-4" />
       </svg>
     ),
   },
@@ -63,6 +76,8 @@ export function App() {
   const opening = useRef(0);
   const [now, setNow] = useState(Date.now);
   const [page, setPage] = useState("issues");
+  const [components, setComponents] = useState<ComponentsLoad>({ state: "loading" });
+  const [focus, setFocus] = useState<{ route: string; component: string }>();
 
   async function openProject(path: string) {
     const ticket = ++opening.current;
@@ -95,7 +110,25 @@ export function App() {
     call<{ name?: string }>("user.get").then((u) => setUser(u.name), () => {});
   }, []);
 
+  // The nav shows the number of near-duplicates, so components are read after every index update.
+  async function fetchComponents() {
+    try {
+      const list = await call<ComponentInfo[] | null>("components.get");
+      if (list) setComponents({ state: "ready", components: list });
+    } catch (error) {
+      setComponents({ state: "error", message: (error as Error).message });
+    }
+  }
+  useEffect(() => {
+    if (index?.state === "ready") fetchComponents();
+    else if (index?.state === "error") setComponents({ state: "error", message: index.message });
+    else if (!index) setComponents({ state: "loading" });
+  }, [index]);
+
   const project = state.status === "ready" ? state.project : undefined;
+  const duplicates = components.state === "ready" ? components.components.filter((c) => c.duplicate).length : 0;
+  const nav = navItems.map((item) => (item.id === "components" ? { ...item, count: duplicates } : item));
+  const navigate = (id: string) => (setFocus(undefined), setPage(id));
 
   return (
     <div className="flex h-full gap-4 p-3">
@@ -106,13 +139,21 @@ export function App() {
         onSwitchProject={openProject}
         nav={nav}
         active={page}
-        onNavigate={setPage}
+        onNavigate={navigate}
         user={user}
         status={project ? indexLine(index, now) : undefined}
       />
       <main className="flex min-w-0 flex-1 flex-col gap-4 pr-2 pb-2">
         {project && page === "structure" ? (
-          <StructurePage key={project.path} project={project} index={index} />
+          <StructurePage key={project.path} project={project} index={index} focus={focus} />
+        ) : project && page === "components" ? (
+          <ComponentsPage
+            key={project.path}
+            project={project}
+            load={components}
+            onRetry={fetchComponents}
+            onShowInGraph={(route, component) => (setFocus({ route, component }), setPage("structure"))}
+          />
         ) : (
           <>
           <TopBar crumbs={project ? [project.name, "Issues"] : ["Issues"]} />

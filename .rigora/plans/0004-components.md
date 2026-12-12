@@ -1,6 +1,6 @@
 ---
 status: approved
-step: build
+step: check
 branch: feat/components
 ---
 
@@ -47,3 +47,16 @@ Matches the board, has loading, empty and error states, the MCP tool, tests, a d
 - Live previews in a sandbox (decision 0009): cards show a sketch from the JSX.
 - "Naar Claude" (comes with the MCP profiles in slice 6).
 - Props across files (types imported from another file show only names).
+
+## Progress
+
+- [x] 1. Index: prop types, variants, JSX shape, root tag and text
+- [x] 2. Components model: usage through imports, look-alikes, duplicates
+- [x] 3. Sidecar `components.get`
+- [x] 4. MCP `rigora_list_components`
+- [x] 5. Screen with nav count and Toon in graaf
+- [x] 6. Tests
+- [x] 7. Docs
+- [ ] Manual check in the real window on macOS and Windows (maintainer)
+
+Found on a real project: shadcn-style wrappers (`className`, `...props`) made every component look alike, so generic props and rest props are ignored and the props rule needs the same outer tag. Mockup apps with their own `package.json` inside the repo filled the list; the index now skips them unless the project is a monorepo.

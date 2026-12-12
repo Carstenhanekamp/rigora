@@ -3,7 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { resolve } from "node:path";
 import { readProject, type Project } from "@rigora/core";
 import { ProjectIndex } from "@rigora/index";
-import type { IndexSummary, Structure } from "@rigora/protocol";
+import type { ComponentInfo, IndexSummary, Structure } from "@rigora/protocol";
 import { z } from "zod";
 
 const frameworkLabel = { nextjs: "Next.js", unknown: "Unknown framework" } as const;
@@ -72,6 +72,36 @@ async function withIndex<T>(cwd: string, path: string | undefined, use: (project
 const text = (body: string) => ({ content: [{ type: "text" as const, text: body }] });
 const failure = (error: unknown) => ({ isError: true, content: [{ type: "text" as const, text: (error as Error).message }] });
 
+const reasons = { props: "same props", shape: "same JSX", name: "similar name" } as const;
+
+// Without a name: counts and one line per component, PAGE at a time. With a name: its props, use and look-alikes.
+export function formatComponents(list: ComponentInfo[], name?: string, duplicates = false, cursor = 0): string {
+  const key = (c: ComponentInfo) => `${c.file}#${c.name}`;
+  if (name) {
+    const matches = list.filter((c) => c.name === name || key(c) === name);
+    if (matches.length === 0) throw new Error(`No component ${name}. Call without a name for the list.`);
+    return matches
+      .map((c) =>
+        [
+          `${c.name} · ${c.screen ? "screen" : "component"} · ${c.file}`,
+          `Props: ${c.propTypes.join("; ") || "none"}`,
+          ...(c.variants.length ? [`Variants: ${c.variants.join(", ")}`] : []),
+          `Used in: ${c.usedIn.join(", ") || "no page"}`,
+          ...(c.similar.length ? [`Looks like: ${c.similar.map((s) => `${s.key.split("#")[1]} (${s.key.split("#")[0]}, ${reasons[s.reason]})`).join(", ")}`] : []),
+        ].join("\n"),
+      )
+      .join("\n\n");
+  }
+  const screens = list.filter((c) => c.screen).length;
+  const dupes = list.filter((c) => c.duplicate).length;
+  const listed = duplicates ? list.filter((c) => c.duplicate) : list;
+  const page = listed.slice(cursor, cursor + PAGE);
+  const width = Math.max(0, ...page.map((c) => c.name.length));
+  const lines = page.map((c) => `${c.name.padEnd(width)}  ${c.file}  ${c.screen ? "screen " + c.usedIn[0] : `used in ${c.usedIn.length}`}${c.duplicate ? "  near-duplicate" : ""}`);
+  const more = cursor + PAGE < listed.length ? [`More: cursor ${cursor + PAGE}`] : [];
+  return [`${plural(list.length - screens, "component")} · ${plural(screens, "screen")} · ${plural(dupes, "near-duplicate")}`, ...lines, ...more].join("\n");
+}
+
 // cwd: the folder a relative or missing path is read from (the user's project, not this repo).
 export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd()): McpServer {
   const server = new McpServer({ name: "rigora", version: "0.0.0" });
@@ -105,6 +135,27 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd()): Mc
     async ({ path, route, cursor }) => {
       try {
         return text(await withIndex(cwd, path, (_project, index) => formatStructure(index.structure(), route, cursor)));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "rigora_list_components",
+    {
+      description:
+        "React components and screens of the app, to reuse what exists: without a name, the list with where each is used and which look like copies; with a name, its props with types, variants, the pages that use it and its look-alikes.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        name: z.string().optional().describe('Component name, or "file#Name" when the name is not unique'),
+        duplicates: z.boolean().optional().describe("Only near-duplicates"),
+        cursor: z.number().int().min(0).optional().describe("Where the list continues, from a previous answer"),
+      },
+    },
+    async ({ path, name, duplicates, cursor }) => {
+      try {
+        return text(await withIndex(cwd, path, (_project, index) => formatComponents(index.componentInfo(), name, duplicates, cursor)));
       } catch (error) {
         return failure(error);
       }

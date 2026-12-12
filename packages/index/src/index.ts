@@ -1,4 +1,4 @@
-import type { Collection, Component, IndexedFile, IndexSummary, Route, Structure } from "@rigora/protocol";
+import type { Collection, Component, ComponentInfo, IndexedFile, IndexSummary, Route, Structure } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -7,18 +7,24 @@ import { join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import ignore, { type Ignore } from "ignore";
 import { parseFile, routeOf } from "./parse.ts";
+import { buildComponents } from "./components.ts";
 import { buildStructure } from "./structure.ts";
 
 export { parseFile, routeOf };
 export { buildStructure, matchesRoute, resolveImport } from "./structure.ts";
+export { buildComponents } from "./components.ts";
 
 // Bump when parseFile's output changes, so old cache rows are thrown away.
-const SCHEMA = 5;
+const SCHEMA = 6;
 const sourceFile = /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/;
 const skipDirs = new Set(["node_modules", "dist", "build", "out", "coverage", "target"]);
 // Hidden folders (.git, .next, .claude/worktrees, ...) and the folders above are never app source.
 // Folders with their own .git (nested repos, git worktrees) are skipped in walk().
 const skipped = (name: string) => name.startsWith(".") || skipDirs.has(name);
+// A folder that is an app of its own (a sandbox, an example site), not a plugin or a package.json with "type" only.
+// shortcut: decided per full walk; adding or removing these files is seen at the next walk, not by the watcher.
+const appMarkers = ["next.config.js", "next.config.mjs", "next.config.ts", "vite.config.ts", "vite.config.js", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"];
+const standaloneApp = (dir: string) => existsSync(join(dir, "package.json")) && appMarkers.some((m) => existsSync(join(dir, m)));
 
 // Decision 0006: the OS cache folder, not the user's repo.
 export function cacheDir(): string {
@@ -35,6 +41,8 @@ export class ProjectIndex {
   private files = new Map<string, IndexedFile>();
   private db: DatabaseSync;
   private ig: Ignore;
+  // Folders with their own package.json in a project that is not a monorepo: separate apps (sandboxes, examples).
+  private nested: string[] = [];
   private running?: Promise<void>;
   private again = false;
   private watchers = new Map<string, FSWatcher>(); // by folder, "" is the root
@@ -91,6 +99,7 @@ export class ProjectIndex {
     const changed: [string, number, number, string][] = [];
     const cached = this.db.prepare("SELECT data FROM files WHERE path = ?");
     this.dirs = new Set([""]);
+    this.nested = [];
     for (const abs of await this.walk(this.root)) {
       const path = relative(this.root, abs).split(sep).join("/");
       let st;
@@ -147,7 +156,9 @@ export class ProjectIndex {
       const abs = join(dir, e.name);
       const rel = relative(this.root, abs).split(sep).join("/");
       if (e.isDirectory()) {
-        if (!skipped(e.name) && !this.ig.ignores(rel + "/") && !existsSync(join(abs, ".git"))) {
+        if (skipped(e.name) || this.ig.ignores(rel + "/") || existsSync(join(abs, ".git"))) continue;
+        if (!this.monorepo() && standaloneApp(abs)) this.nested.push(rel + "/");
+        else {
           this.dirs.add(rel);
           await this.walk(abs, out);
         }
@@ -162,7 +173,7 @@ export class ProjectIndex {
     const listener = (base: string) => (_event: string, filename: string | Buffer | null) => {
       const rel = [base, String(filename ?? "").split(sep).join("/")].filter(Boolean).join("/");
       if (rel === ".gitignore") this.ig = this.readIgnore();
-      if (rel.split("/").slice(0, -1).some(skipped) || (rel && this.ig.ignores(rel))) return;
+      if (rel.split("/").slice(0, -1).some(skipped) || (rel && this.ig.ignores(rel)) || this.nested.some((n) => rel.startsWith(n))) return;
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.update().then(() => (this.watchDirs(listener, onError), onChange()), onError), 50);
     };
@@ -201,11 +212,35 @@ export class ProjectIndex {
   }
 
   structure(): Structure {
-    let tsconfig: string | undefined;
+    return buildStructure([...this.files.values()], this.tsconfig());
+  }
+
+  componentInfo(): ComponentInfo[] {
+    const tsconfig = this.tsconfig();
+    return buildComponents([...this.files.values()], buildStructure([...this.files.values()], tsconfig), tsconfig);
+  }
+
+  private monorepo(): boolean {
+    return (this.isMonorepo ??= this.readMonorepo());
+  }
+
+  private isMonorepo?: boolean;
+
+  private readMonorepo(): boolean {
+    if (existsSync(join(this.root, "pnpm-workspace.yaml"))) return true;
     try {
-      tsconfig = readFileSync(join(this.root, "tsconfig.json"), "utf8");
-    } catch {}
-    return buildStructure([...this.files.values()], tsconfig);
+      return "workspaces" in JSON.parse(readFileSync(join(this.root, "package.json"), "utf8"));
+    } catch {
+      return false;
+    }
+  }
+
+  private tsconfig(): string | undefined {
+    try {
+      return readFileSync(join(this.root, "tsconfig.json"), "utf8");
+    } catch {
+      return undefined;
+    }
   }
 
   summary(): IndexSummary {

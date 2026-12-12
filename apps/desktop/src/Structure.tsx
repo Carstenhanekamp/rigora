@@ -1,7 +1,7 @@
 import type { IndexStatus, Project, Structure, StructureComponent, StructureRoute } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
-import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState, type ReactNode } from "react";
+import { openFile } from "./editor.ts";
 import { call } from "./sidecar.ts";
 
 type Load = { state: "loading" } | { state: "ready"; structure: Structure } | { state: "error"; message: string };
@@ -22,16 +22,22 @@ const counts = (s: Structure, pages: number, apis: number) => {
 const listed = (s: Structure) => s.routes.filter((r) => r.kind !== "layout");
 
 // Structuur board: routes, a graph of one route, and details of the selected node.
-export function StructurePage({ project, index }: { project: Project; index: IndexStatus | undefined }) {
+export function StructurePage({ project, index, focus }: { project: Project; index: IndexStatus | undefined; focus?: { route: string; component: string } }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [view, setView] = useState<View>("graph");
-  const [route, setRoute] = useState<string>();
-  const [node, setNode] = useState<string>();
+  const [route, setRoute] = useState(focus && `page:${focus.route}`);
+  const [node, setNode] = useState(focus && `c:${focus.component}`);
 
   async function fetchStructure() {
     try {
       const structure = await call<Structure | null>("structure.get");
-      if (structure) setLoad({ state: "ready", structure });
+      if (!structure) return;
+      setLoad({ state: "ready", structure });
+      // Componenten counts use through any chain of imports, the graph only direct ones: open a page that shows the component.
+      const direct = focus && structure.components.find((c) => `${c.file}#${c.name}` === focus.component)?.usedIn;
+      if (focus && direct?.length && !direct.includes(focus.route)) setRoute((r) => (r === `page:${focus.route}` ? `page:${direct[0]}` : r));
+      // Reached only through another component: the graph has no node for it, so show the page itself.
+      if (focus && !direct?.length) setNode((n) => (n === `c:${focus.component}` ? undefined : n));
     } catch (error) {
       setLoad({ state: "error", message: (error as Error).message });
     }
@@ -46,6 +52,14 @@ export function StructurePage({ project, index }: { project: Project; index: Ind
   const structure = load.state === "ready" ? load.structure : undefined;
   const routes = structure ? listed(structure) : [];
   const selected = routes.find((r) => routeKey(r) === route) ?? routes.find((r) => r.path === "/" && r.kind === "page") ?? routes[0];
+  // A node that no longer exists (renamed or deleted after a save) falls back to the route.
+  const exists = (key: string) =>
+    key.startsWith("c:")
+      ? !!structure?.components.some((c) => `c:${c.file}#${c.name}` === key)
+      : key.startsWith("api:")
+        ? !!structure?.routes.some((r) => r.kind === "api" && `api:${r.path}` === key)
+        : true;
+  const current = node && exists(node) ? node : selected && routeKey(selected);
   const pages = routes.filter((r) => r.kind === "page").length;
 
   const select = (r: StructureRoute) => {
@@ -87,8 +101,8 @@ export function StructurePage({ project, index }: { project: Project; index: Ind
       ) : (
         <div className="flex min-h-0 flex-1 gap-3">
           <RouteTree routes={routes} selected={selected} onSelect={select} />
-          <Graph structure={structure!} route={selected} selected={node ?? routeKey(selected)} onSelect={setNode} />
-          <Details structure={structure!} route={selected} selected={node ?? routeKey(selected)} projectPath={project.path} />
+          <Graph structure={structure!} route={selected} selected={current} onSelect={setNode} />
+          <Details structure={structure!} route={selected} selected={current} projectPath={project.path} />
         </div>
       )}
     </>
@@ -375,5 +389,3 @@ const withCollections = (s: Structure, path: string) => {
   return api?.collections.length ? `${path} → ${api.collections.join(", ")}` : path;
 };
 
-// The Rust side checks that the file is inside the project and never runs it (decision 0010).
-const openFile = (projectPath: string, file: string) => invoke("open_in_editor", { root: projectPath, file });

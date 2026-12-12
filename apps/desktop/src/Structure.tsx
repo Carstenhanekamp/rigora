@@ -36,6 +36,8 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
       // Componenten counts use through any chain of imports, the graph only direct ones: open a page that shows the component.
       const direct = focus && structure.components.find((c) => `${c.file}#${c.name}` === focus.component)?.usedIn;
       if (focus && direct?.length && !direct.includes(focus.route)) setRoute((r) => (r === `page:${focus.route}` ? `page:${direct[0]}` : r));
+      // Reached only through another component: the graph has no node for it, so show the page itself.
+      if (focus && !direct?.length) setNode((n) => (n === `c:${focus.component}` ? undefined : n));
     } catch (error) {
       setLoad({ state: "error", message: (error as Error).message });
     }
@@ -50,6 +52,14 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
   const structure = load.state === "ready" ? load.structure : undefined;
   const routes = structure ? listed(structure) : [];
   const selected = routes.find((r) => routeKey(r) === route) ?? routes.find((r) => r.path === "/" && r.kind === "page") ?? routes[0];
+  // A node that no longer exists (renamed or deleted after a save) falls back to the route.
+  const exists = (key: string) =>
+    key.startsWith("c:")
+      ? !!structure?.components.some((c) => `c:${c.file}#${c.name}` === key)
+      : key.startsWith("api:")
+        ? !!structure?.routes.some((r) => r.kind === "api" && `api:${r.path}` === key)
+        : true;
+  const current = node && exists(node) ? node : selected && routeKey(selected);
   const pages = routes.filter((r) => r.kind === "page").length;
 
   const select = (r: StructureRoute) => {
@@ -91,8 +101,8 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
       ) : (
         <div className="flex min-h-0 flex-1 gap-3">
           <RouteTree routes={routes} selected={selected} onSelect={select} />
-          <Graph structure={structure!} route={selected} selected={node ?? routeKey(selected)} onSelect={setNode} />
-          <Details structure={structure!} route={selected} selected={node ?? routeKey(selected)} projectPath={project.path} />
+          <Graph structure={structure!} route={selected} selected={current} onSelect={setNode} />
+          <Details structure={structure!} route={selected} selected={current} projectPath={project.path} />
         </div>
       )}
     </>

@@ -17,8 +17,20 @@ fn resolve(root: &str, file: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn run(program: &str, args: &[&std::ffi::OsStr]) -> bool {
-    Command::new(program).args(args).status().map(|s| s.success()).unwrap_or(false)
+// Waits for launchers that hand off and return (open, code); `wait: false` for an editor that stays open (Notepad).
+fn run(program: &str, args: &[&std::ffi::OsStr], wait: bool) -> bool {
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flash for code.cmd
+    }
+    if wait {
+        cmd.status().map(|s| s.success()).unwrap_or(false)
+    } else {
+        cmd.spawn().is_ok()
+    }
 }
 
 #[tauri::command]
@@ -26,14 +38,21 @@ pub async fn open_in_editor(root: String, file: String) -> Result<(), String> {
     let path = resolve(&root, &file)?;
     // canonicalize gives `\\?\C:\...` on Windows, which editors do not all accept.
     #[cfg(target_os = "windows")]
-    let path = PathBuf::from(path.to_string_lossy().strip_prefix(r"\\?\").map(String::from).unwrap_or_else(|| path.to_string_lossy().into_owned()));
+    let path = {
+        let s = path.to_string_lossy();
+        PathBuf::from(match (s.strip_prefix(r"\\?\UNC\"), s.strip_prefix(r"\\?\")) {
+            (Some(share), _) => format!(r"\\{share}"),
+            (None, Some(local)) => local.to_string(),
+            _ => s.into_owned(),
+        })
+    };
     let p = path.as_os_str();
     #[cfg(target_os = "macos")]
-    let opened = run("open", &["-b".as_ref(), "com.microsoft.VSCode".as_ref(), p]) || run("open", &["-t".as_ref(), p]);
+    let opened = run("open", &["-b".as_ref(), "com.microsoft.VSCode".as_ref(), p], true) || run("open", &["-t".as_ref(), p], true);
     #[cfg(target_os = "windows")]
-    let opened = run("code.cmd", &["-g".as_ref(), p]) || run("notepad.exe", &[p]);
+    let opened = run("code.cmd", &["-g".as_ref(), p], true) || run("notepad.exe", &[p], false);
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let opened = run("code", &["-g".as_ref(), p]);
+    let opened = run("code", &["-g".as_ref(), p], true);
     if opened {
         return Ok(());
     }

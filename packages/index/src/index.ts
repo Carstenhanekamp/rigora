@@ -114,20 +114,25 @@ export class ProjectIndex {
       this.files.set(path, data);
       changed.push([path, st.mtimeMs, st.size, JSON.stringify(data)]);
     }
-    // One short write at the end: no lock held across the awaits above.
+    // One short write at the end: no lock held across the awaits above, none when nothing changed.
+    const removed = [...rows.keys()].filter((path) => !seen.has(path));
+    if (changed.length || removed.length) this.write(changed, removed);
+    for (const path of this.files.keys()) if (!seen.has(path)) this.files.delete(path);
+    this.indexedAt = Date.now();
+  }
+
+  private write(changed: [string, number, number, string][], removed: string[]): void {
     const upsert = this.db.prepare("INSERT OR REPLACE INTO files VALUES (?, ?, ?, ?)");
     const remove = this.db.prepare("DELETE FROM files WHERE path = ?");
     this.db.exec("BEGIN IMMEDIATE");
     try {
       for (const row of changed) upsert.run(...row);
-      for (const path of rows.keys()) if (!seen.has(path)) remove.run(path);
+      for (const path of removed) remove.run(path);
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
     }
-    for (const path of this.files.keys()) if (!seen.has(path)) this.files.delete(path);
-    this.indexedAt = Date.now();
   }
 
   private async walk(dir: string, out: string[] = []): Promise<string[]> {

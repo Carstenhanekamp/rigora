@@ -5,6 +5,8 @@ import { promisify } from "node:util";
 import type { Project } from "@rigora/protocol";
 
 export type { Framework, Project } from "@rigora/protocol";
+export { buildIssues, readIgnored, setIgnored, withIgnored } from "./issues.ts";
+export { writeJson } from "./write.ts";
 
 // Folders that are generated or installed, not written by the user.
 const skipDirs = new Set([

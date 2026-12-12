@@ -1,4 +1,4 @@
-import type { ComponentInfo, GitOverview, IndexStatus, Project } from "@rigora/protocol";
+import type { ComponentInfo, GitOverview, IndexStatus, Issue, Project } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
@@ -6,6 +6,8 @@ import { addRecent, loadRecent } from "./recent.ts";
 import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { GitPage, type GitLoad } from "./Git.tsx";
+import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
+import { OverviewPage } from "./Overview.tsx";
 import { StructurePage } from "./Structure.tsx";
 
 type State =
@@ -15,6 +17,18 @@ type State =
   | { status: "error"; path: string; message: string };
 
 const navItems: NavItem[] = [
+  {
+    id: "overview",
+    label: "Overzicht",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="3" width="5.5" height="5.5" rx="1.5" />
+        <rect x="11.5" y="3" width="5.5" height="5.5" rx="1.5" />
+        <rect x="3" y="11.5" width="5.5" height="5.5" rx="1.5" />
+        <rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.5" />
+      </svg>
+    ),
+  },
   {
     id: "issues",
     label: "Issues",
@@ -88,9 +102,11 @@ export function App() {
   const [index, setIndex] = useState<IndexStatus>();
   const opening = useRef(0);
   const [now, setNow] = useState(Date.now);
-  const [page, setPage] = useState("issues");
+  const [page, setPage] = useState("overview");
   const [components, setComponents] = useState<ComponentsLoad>({ state: "loading" });
   const [git, setGit] = useState<GitLoad>({ state: "loading" });
+  const [issues, setIssues] = useState<IssuesLoad>({ state: "loading" });
+  const [decisions, setDecisions] = useState<number>();
   const [focus, setFocus] = useState<{ route: string; component: string }>();
 
   async function openProject(path: string) {
@@ -144,9 +160,23 @@ export function App() {
       if (ticket === opening.current) setGit({ state: "error", message: (error as Error).message });
     }
   }
+  async function fetchIssues() {
+    const ticket = opening.current;
+    try {
+      const list = await call<Issue[] | null>("issues.get");
+      if (list && ticket === opening.current) setIssues({ state: "ready", issues: list });
+    } catch (error) {
+      if (ticket === opening.current) setIssues({ state: "error", message: (error as Error).message });
+    }
+  }
   useEffect(() => {
-    if (index?.state === "ready") fetchGit();
-    else if (!index) setGit({ state: "loading" });
+    const ticket = opening.current;
+    if (index?.state === "ready") {
+      fetchGit();
+      fetchIssues();
+      call<number | null>("memory.count").then((n) => ticket === opening.current && setDecisions(n ?? undefined), () => {});
+    } else if (index?.state === "error") setIssues({ state: "error", message: index.message });
+    else if (!index) (setGit({ state: "loading" }), setIssues({ state: "loading" }), setDecisions(undefined));
   }, [index]);
 
   useEffect(() => {
@@ -158,7 +188,13 @@ export function App() {
   const project = state.status === "ready" ? state.project : undefined;
   const duplicates = components.state === "ready" ? components.components.filter((c) => c.duplicate).length : 0;
   const failing = git.state === "ready" ? (git.git?.branches.filter((b) => b.ci === "failed").length ?? 0) : 0;
-  const nav = navItems.map((item) => (item.id === "components" ? { ...item, count: duplicates } : item.id === "git" ? { ...item, count: failing } : item));
+  const openIssues = issues.state === "ready" ? issues.issues.filter((i) => !i.ignored) : [];
+  const counts: Record<string, Partial<NavItem>> = {
+    issues: { count: openIssues.length, countTone: openIssues.some((i) => i.severity === "error") ? "error" : "warning" },
+    components: { count: duplicates },
+    git: { count: failing },
+  };
+  const nav = navItems.map((item) => ({ ...item, ...counts[item.id] }));
   const navigate = (id: string) => (setFocus(undefined), setPage(id));
 
   return (
@@ -185,9 +221,23 @@ export function App() {
             onRetry={() => fetchGit(true)}
             onFetch={async () => {
               await call("git.fetch").catch(() => {}); // offline: show what is known locally
-              await fetchGit(true);
+              await Promise.all([fetchGit(true), fetchIssues()]);
             }}
           />
+        ) : project && page === "issues" ? (
+          <IssuesPage
+            key={project.path}
+            project={project}
+            load={issues}
+            onRetry={fetchIssues}
+            onIgnore={async (key, ignored) => {
+              await call("issues.ignore", { key, ignored });
+              await fetchIssues();
+            }}
+            onOpenArea={navigate}
+          />
+        ) : project && page === "overview" ? (
+          <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={decisions} onOpenIssues={() => navigate("issues")} />
         ) : project && page === "components" ? (
           <ComponentsPage
             key={project.path}
@@ -198,8 +248,8 @@ export function App() {
           />
         ) : (
           <>
-          <TopBar crumbs={project ? [project.name, "Issues"] : ["Issues"]} />
-          <Panel title="Issues">
+          <TopBar crumbs={["Overzicht"]} />
+          <Panel title="Project">
             {state.status === "none" && (
               <PanelState title="Nog geen project geopend" text="Open de map van je web-app om te beginnen.">
                 <Button variant="primary" onPress={pickFolder}>
@@ -216,7 +266,6 @@ export function App() {
                 </Button>
               </PanelState>
             )}
-            {state.status === "ready" && <PanelState title="Nog geen issues" text={`Na de eerste controle staan hier de problemen van ${state.project.name}.`} />}
           </Panel>
           </>
         )}

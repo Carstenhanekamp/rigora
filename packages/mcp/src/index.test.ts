@@ -12,7 +12,7 @@ process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-mcp-"));
 
 async function call(args: Record<string, unknown>, name = "rigora_project_info") {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await createMcpServer(fixtures).connect(serverSide);
+  await createMcpServer(fixtures, async () => undefined).connect(serverSide);
   const client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(clientSide);
   const result = await client.callTool({ name, arguments: args });
@@ -129,4 +129,14 @@ it("formats rigora_git as one line per branch, and a branch with its commits", (
     ["feature/blog · 2 ahead, 1 behind main · CI failed", "PR #18 Blog overview  https://github.com/example/shop/pull/18", "c2d9b17  Blog filters  Claude Code  18 min"].join("\n"),
   );
   expect(() => formatGit(o, "nope")).toThrow('No branch "nope"');
+});
+
+it("answers rigora_list_issues with counts and one line per issue", async () => {
+  const answer = (await call({ path: "example-shop" }, "rigora_list_issues")).content[0].text;
+  expect(answer.split("\n")).toEqual([
+    "0 errors · 2 warnings · 0 ignored",
+    "warning  CtaButton lijkt op Button  components/CtaButton.tsx  → Componenten",
+    "warning  PrimaryButton lijkt op Button  components/PrimaryButton.tsx  → Componenten",
+  ]);
+  expect((await call({ path: "example-shop", ignored: true }, "rigora_list_issues")).content[0].text).toBe("0 errors · 2 warnings · 0 ignored\nNothing ignored.");
 });

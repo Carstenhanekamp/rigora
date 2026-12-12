@@ -192,3 +192,24 @@ export interface McpOverview {
   github: "ok" | "missing" | "login"; // the gh CLI as a service
   config: string; // the launch config as JSON, for "Kopieer MCP-config"
 }
+
+export type MemoryKind = "agents" | "decision" | "plan" | "inbox";
+
+export interface MemoryItem {
+  id: string; // the path in the project ("AGENTS.md", ".rigora/memory/0001-x.md"), or "inbox:<file>"
+  kind: MemoryKind;
+  title: string;
+  path: string; // as shown: relative to the project, or ~ for the inbox
+  load: "always" | "request";
+  size: number; // bytes
+  date: number; // last change, ms
+  status?: string; // plans and decisions, from the frontmatter
+  step?: string; // plans: design, build, check, test, ship
+  branch?: string; // plans
+}
+
+export interface Memory {
+  items: MemoryItem[];
+  budget: number; // bytes that every AI session loads: AGENTS.md and the always items
+  advised: number; // bytes
+}

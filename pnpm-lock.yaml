@@ -20,6 +20,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@rigora/adapters':
+        specifier: workspace:*
+        version: link:../../packages/adapters
       '@rigora/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -79,6 +82,12 @@ importers:
         specifier: 8.4.2
         version: 8.4.2(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)
 
+  packages/adapters:
+    dependencies:
+      '@rigora/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+
   packages/core:
     dependencies:
       '@rigora/protocol':
@@ -102,6 +111,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
+      '@rigora/adapters':
+        specifier: workspace:*
+        version: link:../adapters
       '@rigora/core':
         specifier: workspace:*
         version: link:../core

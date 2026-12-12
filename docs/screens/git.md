@@ -1,0 +1,29 @@
+# Git en omgevingen
+
+Which branches exist, what happened on each one in the last two weeks, who made each commit, and whether CI passed, in one place.
+
+## The screen
+
+- **Top bar**: the remote, whether the default branch is protected, and why GitHub data is missing when it is. *Ophalen* runs `git fetch --prune` and reads everything again.
+- **Environments**: *Productie* is the default branch with its newest version. *Staging* shows when a `staging` branch exists, with how far it is ahead.
+- **Branchgraaf**: one lane per branch with commits in the last 14 days, oldest left. Your commits are filled, commits by Claude Code are rings, and the newest commit of a branch has a ring in its CI colour. A merged branch keeps its own lane and curves back into the default branch. Hover a commit for a summary, click it for the details below the graph: the message, the body as *Uitleg* (without co-author lines), and the changed files with lines added and removed.
+- **Branches**: every branch with its last commit, CI and pull request.
+
+The sidebar shows the number of branches whose CI failed.
+
+## What Rigora reads
+
+| What | How |
+|---|---|
+| Branches and commits | The local repository with `git`. The default branch is the remote's `HEAD`, else `main` or `master`. It is compared with `origin/<default>` when that exists, so a merge on GitHub shows before you pull; commits you have not pushed yet stay on it. Git never waits for a password prompt: a fetch that needs one fails. |
+| Lanes | Each branch takes its own first-parent chain until it meets a commit already on a lane or the head of another branch: the default branch first, then `staging`, then the longest chains (the older branch on a tie). Commits are placed by committer date, so a rebased commit sits after its parent. |
+| Who | *Claude Code* when the message has a `Co-Authored-By: Claude` trailer or the Claude Code footer; *Jij* when the author email is your `user.email`; otherwise the author's name. |
+| Pull requests and CI | The GitHub CLI (`gh pr list`, `gh run list`, `gh api`) with your own `gh` login. CI of a branch with a pull request comes from its checks, the latest run of each; the default branch and `staging` use their latest workflow run. GitHub answers are kept for a minute. |
+
+Without `gh`, without a GitHub remote, or when you are not signed in to `gh`, the screen shows local Git only and says why in the top bar. Rigora never pushes, merges or changes branches here.
+
+Not shown yet: deploys and previews per host (Vercel, Coolify), *Nieuwe branch*, the diff of a commit, CI logs.
+
+## For AI tools
+
+`rigora_git` gives the same view in a few lines: the remote, the default branch, counts of branches, open pull requests and failing CI, then one line per branch with its last commit, who made it, CI and pull request. With `branch`, it gives that branch's pull request and its last 20 commits.

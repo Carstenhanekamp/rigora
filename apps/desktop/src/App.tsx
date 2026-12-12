@@ -1,10 +1,11 @@
-import type { ComponentInfo, IndexStatus, Project } from "@rigora/protocol";
+import type { ComponentInfo, GitOverview, IndexStatus, Project } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { addRecent, loadRecent } from "./recent.ts";
 import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
+import { GitPage, type GitLoad } from "./Git.tsx";
 import { StructurePage } from "./Structure.tsx";
 
 type State =
@@ -48,6 +49,18 @@ const navItems: NavItem[] = [
       </svg>
     ),
   },
+  {
+    id: "git",
+    label: "Git en omgevingen",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="5.5" cy="4.5" r="2" />
+        <circle cx="5.5" cy="15.5" r="2" />
+        <circle cx="14.5" cy="7.5" r="2" />
+        <path d="M5.5 6.5v7M14.5 9.5c0 3-3 3.5-8 4.4" />
+      </svg>
+    ),
+  },
 ];
 
 const ago = (ms: number) => {
@@ -77,6 +90,7 @@ export function App() {
   const [now, setNow] = useState(Date.now);
   const [page, setPage] = useState("issues");
   const [components, setComponents] = useState<ComponentsLoad>({ state: "loading" });
+  const [git, setGit] = useState<GitLoad>({ state: "loading" });
   const [focus, setFocus] = useState<{ route: string; component: string }>();
 
   async function openProject(path: string) {
@@ -120,6 +134,21 @@ export function App() {
       if (ticket === opening.current) setComponents({ state: "error", message: (error as Error).message });
     }
   }
+  // Also after every index update, for the number of failing branches; the sidecar keeps GitHub answers a minute.
+  async function fetchGit(fresh = false) {
+    const ticket = opening.current;
+    try {
+      const overview = await call<GitOverview | null>("git.get", { fresh });
+      if (ticket === opening.current) setGit({ state: "ready", git: overview });
+    } catch (error) {
+      if (ticket === opening.current) setGit({ state: "error", message: (error as Error).message });
+    }
+  }
+  useEffect(() => {
+    if (index?.state === "ready") fetchGit();
+    else if (!index) setGit({ state: "loading" });
+  }, [index]);
+
   useEffect(() => {
     if (index?.state === "ready") fetchComponents();
     else if (index?.state === "error") setComponents({ state: "error", message: index.message });
@@ -128,7 +157,8 @@ export function App() {
 
   const project = state.status === "ready" ? state.project : undefined;
   const duplicates = components.state === "ready" ? components.components.filter((c) => c.duplicate).length : 0;
-  const nav = navItems.map((item) => (item.id === "components" ? { ...item, count: duplicates } : item));
+  const failing = git.state === "ready" ? (git.git?.branches.filter((b) => b.ci === "failed").length ?? 0) : 0;
+  const nav = navItems.map((item) => (item.id === "components" ? { ...item, count: duplicates } : item.id === "git" ? { ...item, count: failing } : item));
   const navigate = (id: string) => (setFocus(undefined), setPage(id));
 
   return (
@@ -147,6 +177,17 @@ export function App() {
       <main className="flex min-w-0 flex-1 flex-col gap-4 pr-2 pb-2">
         {project && page === "structure" ? (
           <StructurePage key={project.path} project={project} index={index} focus={focus} />
+        ) : project && page === "git" ? (
+          <GitPage
+            key={project.path}
+            project={project}
+            load={git}
+            onRetry={() => fetchGit(true)}
+            onFetch={async () => {
+              await call("git.fetch").catch(() => {}); // offline: show what is known locally
+              await fetchGit(true);
+            }}
+          />
         ) : project && page === "components" ? (
           <ComponentsPage
             key={project.path}

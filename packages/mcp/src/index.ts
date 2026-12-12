@@ -1,9 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
+import { readGitOverview } from "@rigora/adapters";
 import { readProject, type Project } from "@rigora/core";
 import { ProjectIndex } from "@rigora/index";
-import type { ComponentInfo, IndexSummary, Structure } from "@rigora/protocol";
+import type { Ci, ComponentInfo, GitOverview, IndexSummary, Structure, Who } from "@rigora/protocol";
 import { z } from "zod";
 
 const frameworkLabel = { nextjs: "Next.js", unknown: "Unknown framework" } as const;
@@ -102,6 +103,47 @@ export function formatComponents(list: ComponentInfo[], name?: string, duplicate
   return [`${plural(list.length - screens, "component")} · ${plural(screens, "screen")} · ${plural(dupes, "near-duplicate")}`, ...lines, ...more].join("\n");
 }
 
+const ciText: Record<Ci, string> = { passed: "CI passed", failed: "CI failed", running: "CI running" };
+const whoText: Record<Who, string> = { you: "you", claude: "Claude Code", other: "" };
+export function age(ms: number, now = Date.now()): string {
+  const m = Math.max(0, Math.round((now - ms) / 60_000));
+  return m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
+}
+
+// Without a branch: counts and one line per branch. With a branch: its pull request and recent commits.
+export function formatGit(o: GitOverview, branch?: string, now = Date.now()): string {
+  const by = (who: Who, author: string) => whoText[who] || author;
+  if (branch) {
+    const b = o.branches.find((x) => x.name === branch);
+    if (!b) throw new Error(`No branch "${branch}". Branches: ${o.branches.map((x) => x.name).join(", ")}`);
+    const lines = [`${b.name} · ${b.ahead} ahead, ${b.behind} behind ${o.defaultBranch}${b.ci ? ` · ${ciText[b.ci]}` : ""}`];
+    if (b.pr) lines.push(`PR #${b.pr.number} ${b.pr.title}${b.pr.draft ? " (draft)" : b.pr.ready ? " (ready to merge)" : ""}  ${b.pr.url}`);
+    const commits = o.commits.filter((c) => c.lane === b.name).slice(0, 20);
+    if (!commits.length) lines.push(`Last commit: ${b.head.slice(0, 7)}  ${b.subject}  ${by(b.who, b.author)}  ${age(b.date, now)}`);
+    for (const c of commits) lines.push(`${c.hash.slice(0, 7)}  ${c.subject}  ${by(c.who, c.author)}  ${age(c.date, now)}`);
+    return lines.join("\n");
+  }
+  const prs = o.branches.filter((b) => b.pr).length;
+  const failing = o.branches.filter((b) => b.ci === "failed").length;
+  const head = [
+    `${o.defaultBranch}${o.protected ? " (protected)" : ""}`,
+    `${o.branches.length} ${o.branches.length === 1 ? "branch" : "branches"}`,
+    plural(prs, "open PR"),
+    o.github.state === "ok" && `${failing} failing`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const lines = [o.remote ? `${o.remote} · ${head}` : head];
+  if (o.github.state === "off") lines.push(`GitHub: ${o.github.reason}`);
+  const MAX = 10;
+  for (const b of o.branches.slice(0, MAX))
+    lines.push(
+      [b.name, `${b.subject} (${age(b.date, now)}, ${by(b.who, b.author)})`, b.ci && ciText[b.ci], b.pr && `PR #${b.pr.number}${b.pr.ready ? " ready" : ""}`].filter(Boolean).join("  "),
+    );
+  if (o.branches.length > MAX) lines.push(`… ${o.branches.length - MAX} more, newest first; ask for one with branch`);
+  return lines.join("\n");
+}
+
 // cwd: the folder a relative or missing path is read from (the user's project, not this repo).
 export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd()): McpServer {
   const server = new McpServer({ name: "rigora", version: "0.0.0" });
@@ -156,6 +198,28 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd()): Mc
     async ({ path, name, duplicates, cursor }) => {
       try {
         return text(await withIndex(cwd, path, (_project, index) => formatComponents(index.componentInfo(), name, duplicates, cursor)));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "rigora_git",
+    {
+      description:
+        "Branches, open pull requests and CI of the project's Git repository: without a branch, one line per branch with its last commit, CI and pull request; with a branch, its pull request and last 20 commits.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        branch: z.string().optional().describe("Branch name for its commits"),
+      },
+    },
+    async ({ path, branch }) => {
+      try {
+        const project = await readProject(resolve(cwd, path ?? "."));
+        const overview = await readGitOverview(project.path);
+        if (!overview) return failure(new Error(`${project.path} is not a Git repository with commits`));
+        return text(formatGit(overview, branch));
       } catch (error) {
         return failure(error);
       }

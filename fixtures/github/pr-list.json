@@ -1,0 +1,36 @@
+[
+  {
+    "number": 18,
+    "title": "Blog overview with filters",
+    "url": "https://github.com/example/shop/pull/18",
+    "isDraft": false,
+    "headRefName": "feature/blog",
+    "baseRefName": "main",
+    "mergeStateStatus": "UNSTABLE",
+    "statusCheckRollup": [
+      { "__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": "2026-12-10T10:00:00Z" },
+      { "__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "FAILURE", "startedAt": "2026-12-11T16:24:00Z" },
+      { "__typename": "StatusContext", "context": "vercel", "state": "SUCCESS", "startedAt": "2026-12-11T16:24:00Z" }
+    ]
+  },
+  {
+    "number": 17,
+    "title": "Validate VAT numbers",
+    "url": "https://github.com/example/shop/pull/17",
+    "isDraft": false,
+    "headRefName": "feature/import",
+    "baseRefName": "main",
+    "mergeStateStatus": "CLEAN",
+    "statusCheckRollup": [{ "__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": "2026-12-11T15:40:00Z" }]
+  },
+  {
+    "number": 19,
+    "title": "Round VAT per line",
+    "url": "https://github.com/example/shop/pull/19",
+    "isDraft": true,
+    "headRefName": "fix/vat",
+    "baseRefName": "main",
+    "mergeStateStatus": "DRAFT",
+    "statusCheckRollup": [{ "__typename": "CheckRun", "name": "build", "status": "IN_PROGRESS", "conclusion": "", "startedAt": "2026-12-11T16:39:00Z" }]
+  }
+]

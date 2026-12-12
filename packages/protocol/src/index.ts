@@ -99,3 +99,57 @@ export interface ComponentInfo extends Component {
   similar: SimilarComponent[];
   duplicate: boolean; // looks like a component that is used more: probably a copy
 }
+
+export type Ci = "passed" | "failed" | "running";
+export type Who = "you" | "claude" | "other";
+
+export interface GitCommit {
+  hash: string;
+  parents: string[];
+  subject: string;
+  body: string;
+  author: string;
+  who: Who;
+  date: number; // ms
+  lane: string; // branch it is drawn on
+}
+
+export interface PullRequest {
+  number: number;
+  title: string;
+  url: string;
+  draft: boolean;
+  base: string;
+  ci?: Ci;
+  ready: boolean; // checks green and mergeable
+}
+
+export interface GitBranch {
+  name: string;
+  head: string;
+  subject: string;
+  author: string;
+  who: Who;
+  date: number;
+  current: boolean;
+  ahead: number; // commits not on the default branch
+  behind: number;
+  pr?: PullRequest;
+  ci?: Ci;
+}
+
+export interface GitOverview {
+  remote?: string; // "github.com/owner/repo"
+  defaultBranch: string;
+  protected?: boolean;
+  branches: GitBranch[]; // default first, then staging, then most recent
+  commits: GitCommit[]; // last 14 days, newest first
+  github: { state: "ok" } | { state: "off"; reason: string };
+}
+
+export interface GitFile {
+  path: string;
+  added: number; // -1 for binary files
+  removed: number;
+}
+

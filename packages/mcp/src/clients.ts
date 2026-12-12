@@ -9,12 +9,21 @@ import { join } from "node:path";
 import { isSea } from "node:sea";
 import { promisify } from "node:util";
 import { readCalls } from "./index.ts";
-import { ADVISED_MAX, isActive, readMcpConfig, TOOLS } from "./tools.ts";
+import { ADVISED_MAX, isActive, readMcpConfig, TOOLS, type McpConfig } from "./tools.ts";
 
-// How a client starts `rigora mcp`: the app's own binary, or node with this script while developing.
-export const rigoraCommand = (): string[] => (isSea() ? [process.execPath] : [process.execPath, process.argv[1]]);
+// How a client starts `rigora mcp`: the app's own binary (on Linux the AppImage, not its temporary mount),
+// or node with this script while developing.
+export const rigoraCommand = (): string[] => (isSea() ? [process.env.APPIMAGE || process.execPath] : [process.execPath, process.argv[1]]);
 
-const run = (bin: string, args: string[], cwd: string) => promisify(execFile)(bin, args, { cwd, timeout: 20_000 });
+// macOS runs an app opened from Downloads or a disk image from a temporary copy; a client could not start that later.
+const temporary = (path: string) => process.platform === "darwin" && (path.includes("/AppTranslocation/") || path.startsWith("/Volumes/"));
+
+// stdin is closed, so a CLI that would ask a question fails at once instead of waiting.
+const run = (bin: string, args: string[], cwd: string) => {
+  const p = promisify(execFile)(bin, args, { cwd, timeout: 10_000 });
+  p.child.stdin?.end();
+  return p;
+};
 const cursorFile = () => join(homedir(), ".cursor", "mcp.json");
 const NAMES: Record<McpClientId, string> = { claude: "Claude Code", codex: "Codex", cursor: "Cursor" };
 
@@ -32,12 +41,22 @@ async function stateOf(id: McpClientId, root: string): Promise<McpClient["state"
   }
   const bin = findBin(id);
   if (!bin) return "missing";
-  // `claude mcp get` looks in the project's local scope too, so it runs in the project folder.
-  return run(bin, ["mcp", "get", "rigora"], root).then(() => "connected" as const, () => "off" as const);
+  // `mcp get` looks in the project's local scope too, so it runs in the project folder. An entry that starts
+  // another Rigora (moved or reinstalled) counts as off, so Verbinden can fix it.
+  return run(bin, ["mcp", "get", "rigora"], root).then(
+    ({ stdout }) => (stdout.includes(rigoraCommand()[0]) ? ("connected" as const) : ("off" as const)),
+    () => "off" as const,
+  );
 }
 
 // The client names its own MCP connection; match on the product.
 const clientOf = (name: string): McpClientId | undefined => (["claude", "codex", "cursor"] as const).find((id) => name.toLowerCase().includes(id));
+
+// The tools part of the overview, quick to answer after a switch.
+export const mcpTools = (config: McpConfig): Pick<McpOverview, "profile" | "tools"> => ({
+  profile: config.profile,
+  tools: TOOLS.map((t) => ({ name: t.name, module: t.module, answer: t.answer, active: isActive(config, t) })),
+});
 
 export async function readMcpOverview(root: string): Promise<McpOverview> {
   const [config, calls] = await Promise.all([readMcpConfig(root), readCalls()]);
@@ -53,8 +72,7 @@ export async function readMcpOverview(root: string): Promise<McpOverview> {
   ]);
   const [command, ...args] = rigoraCommand();
   return {
-    profile: config.profile,
-    tools: TOOLS.map((t) => ({ name: t.name, module: t.module, answer: t.answer, active: isActive(config, t) })),
+    ...mcpTools(config),
     advisedMax: ADVISED_MAX,
     clients: ids.map((id, i) => ({ id, name: NAMES[id], state: states[i], lastCall: last.get(id) })),
     github,
@@ -65,6 +83,7 @@ export async function readMcpOverview(root: string): Promise<McpOverview> {
 // Each client writes its own config through its CLI (decision 0012); Cursor has none, so one entry is merged into its file.
 export async function connectClient(id: McpClientId, root: string): Promise<void> {
   const [command, ...args] = rigoraCommand();
+  if (temporary(command)) throw new Error("Zet Rigora eerst in de map Programma's en open het daar; van hier kan een AI-tool het later niet starten");
   if (id === "cursor") {
     const json = await cursorServers().catch(() => {
       throw new Error(`${cursorFile()} kan niet worden gelezen; los het eerst op`);
@@ -79,5 +98,6 @@ export async function connectClient(id: McpClientId, root: string): Promise<void
   if (!bin) throw new Error(`${NAMES[id]} is niet gevonden`);
   // Claude Code: local scope, per user and per project, never in Git. Codex keeps one global list and starts in the project folder.
   const add = id === "claude" ? ["mcp", "add", "--scope", "local", "rigora", "--", command, ...args, "mcp", root] : ["mcp", "add", "rigora", "--", command, ...args, "mcp"];
+  await run(bin, ["mcp", "remove", ...(id === "claude" ? ["--scope", "local"] : []), "rigora"], root).catch(() => {}); // an old entry, for example after a move
   await run(bin, add, root);
 }

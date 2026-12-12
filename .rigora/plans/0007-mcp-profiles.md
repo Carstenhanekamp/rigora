@@ -1,6 +1,6 @@
 ---
 status: approved
-step: check
+step: ship
 branch: feat/mcp
 ---
 
@@ -56,4 +56,4 @@ No new tool: this screen manages the tools, and a client already sees which tool
 - [x] `rigora mcp [folder]`; connecting Claude Code and Codex through their CLI, Cursor through its file
 - [x] Sidecar `mcp.get`, `mcp.set`, `mcp.connect`; screen with loading and error states; `Switch` in `packages/ui`
 - [x] Tests, docs, browser preview
-- [ ] Review
+- [x] Review (subagent): a broken config.json left alone, quick switches queued and answered without asking the clients again, closed stdin and 10 s timeout for the CLIs, no launch from a temporary app copy, an entry for another Rigora counts as off and is replaced, a missing folder fails; Sidebar pressed state

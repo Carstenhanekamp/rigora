@@ -20,11 +20,11 @@ The screen follows the project index, so a saved file shows up by itself.
 | Props | From the inline type, or an interface or type alias in the same file; otherwise the destructured names. |
 | Variants | String literals of a `variant` prop: `variant: "primary" \| "secondary"`. |
 | Used in | Pages that reach the file through any chain of imports, including their layouts. |
-| Lijkt op | *zelfde props*: the same two or more props (ignoring `className`, `children` and the like) and the same outer tag. *zelfde opbouw*: the same tree of HTML tags (three or more). *andere vorm*: the same outer tag and one name ends in the other, such as `CtaButton` and `Button`. |
+| Lijkt op | *zelfde props*: the same two or more props (ignoring `className`, `children` and the like) and the same outer tag. *zelfde opbouw*: the same sequence of HTML tags (five or more, not an `svg`). *andere vorm*: the same outer tag and one name ends in the other, such as `CtaButton` and `Button`. |
 
-The most used component of a look-alike pair counts as the original; the other is marked *dubbel*.
+The more used component of a look-alike pair counts as the original; the other is marked *dubbel*. Two that are used equally are both shown as look-alikes, but neither is marked. A group of more than twelve components with the same props or outline is a common pattern (icons, wrappers), not a copy, and is left out.
 
-Skipped: folders with their own `package.json` inside a project that is not a monorepo (sandboxes, example apps), hidden folders and nested git checkouts.
+Skipped: folders that are an app of their own inside a project that is not a monorepo (a `package.json` plus a lockfile, `next.config.*` or `vite.config.*`: sandboxes, example apps), hidden folders and nested git checkouts. A plugin folder with only a `package.json` is read. Adding or removing such a folder's files is seen at the next full index.
 
 Not read yet: prop types imported from another file (only names show), live previews of components.
 

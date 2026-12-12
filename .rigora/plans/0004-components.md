@@ -1,6 +1,6 @@
 ---
-status: approved
-step: check
+status: done
+step: done
 branch: feat/components
 ---
 

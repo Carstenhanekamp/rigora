@@ -15,7 +15,7 @@ export function Button({ variant = "secondary", className = "", ...props }: Butt
   return (
     <AriaButton
       {...props}
-      className={`inline-flex h-(--size-button) items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-(length:--text-ui) font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent-4 pressed:scale-[.97] disabled:opacity-50 ${variants[variant]} ${className}`}
+      className={`inline-flex h-(--size-button) items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-(length:--text-ui) font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent-4 data-pressed:scale-[.97] disabled:opacity-50 ${variants[variant]} ${className}`}
     />
   );
 }

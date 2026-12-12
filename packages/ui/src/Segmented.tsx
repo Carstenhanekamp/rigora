@@ -25,7 +25,7 @@ export function Segmented<T extends string>({
         <ToggleButton
           key={o.id}
           id={o.id}
-          className="h-6 rounded-full px-3 text-(length:--text-sm) font-medium text-fg-2 outline-none focus-visible:ring-2 focus-visible:ring-accent-4 selected:bg-bg selected:text-fg selected:shadow-[0_0_0_1px_var(--line)]"
+          className="h-6 rounded-full px-3 text-(length:--text-sm) font-medium text-fg-2 outline-none focus-visible:ring-2 focus-visible:ring-accent-4 data-selected:bg-bg data-selected:text-fg data-selected:shadow-[0_0_0_1px_var(--line)]"
         >
           {o.label}
         </ToggleButton>

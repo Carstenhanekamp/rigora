@@ -7,6 +7,7 @@ import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { GitPage, type GitLoad } from "./Git.tsx";
 import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
+import { McpPage } from "./Mcp.tsx";
 import { OverviewPage } from "./Overview.tsx";
 import { StructurePage } from "./Structure.tsx";
 
@@ -72,6 +73,15 @@ const navItems: NavItem[] = [
         <circle cx="5.5" cy="15.5" r="2" />
         <circle cx="14.5" cy="7.5" r="2" />
         <path d="M5.5 6.5v7M14.5 9.5c0 3-3 3.5-8 4.4" />
+      </svg>
+    ),
+  },
+  {
+    id: "mcp",
+    label: "MCP en AI-tools",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M7.5 3v4M12.5 3v4M5.5 7h9v3a4.5 4.5 0 0 1-9 0zM10 14.5v3" />
       </svg>
     ),
   },
@@ -236,6 +246,8 @@ export function App() {
             }}
             onOpenArea={navigate}
           />
+        ) : project && page === "mcp" ? (
+          <McpPage key={project.path} project={project} />
         ) : project && page === "overview" ? (
           <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={decisions} onOpenIssues={() => navigate("issues")} />
         ) : project && page === "components" ? (

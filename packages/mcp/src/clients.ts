@@ -1,0 +1,83 @@
+import { findBin, ghRun, GhMissing } from "@rigora/adapters";
+import { writeJson } from "@rigora/core";
+import type { McpClient, McpClientId, McpOverview } from "@rigora/protocol";
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { isSea } from "node:sea";
+import { promisify } from "node:util";
+import { readCalls } from "./index.ts";
+import { ADVISED_MAX, isActive, readMcpConfig, TOOLS } from "./tools.ts";
+
+// How a client starts `rigora mcp`: the app's own binary, or node with this script while developing.
+export const rigoraCommand = (): string[] => (isSea() ? [process.execPath] : [process.execPath, process.argv[1]]);
+
+const run = (bin: string, args: string[], cwd: string) => promisify(execFile)(bin, args, { cwd, timeout: 20_000 });
+const cursorFile = () => join(homedir(), ".cursor", "mcp.json");
+const NAMES: Record<McpClientId, string> = { claude: "Claude Code", codex: "Codex", cursor: "Cursor" };
+
+async function cursorServers(): Promise<Record<string, unknown> | undefined> {
+  const text = await readFile(cursorFile(), "utf8").catch((e) => (e.code === "ENOENT" ? "{}" : Promise.reject(e)));
+  const json = JSON.parse(text);
+  return json && typeof json === "object" ? json : undefined;
+}
+
+async function stateOf(id: McpClientId, root: string): Promise<McpClient["state"]> {
+  if (id === "cursor") {
+    if (!existsSync(join(homedir(), ".cursor"))) return "missing";
+    const json = await cursorServers().catch(() => undefined);
+    return (json?.mcpServers as Record<string, unknown> | undefined)?.rigora ? "connected" : "off";
+  }
+  const bin = findBin(id);
+  if (!bin) return "missing";
+  // `claude mcp get` looks in the project's local scope too, so it runs in the project folder.
+  return run(bin, ["mcp", "get", "rigora"], root).then(() => "connected" as const, () => "off" as const);
+}
+
+// The client names its own MCP connection; match on the product.
+const clientOf = (name: string): McpClientId | undefined => (["claude", "codex", "cursor"] as const).find((id) => name.toLowerCase().includes(id));
+
+export async function readMcpOverview(root: string): Promise<McpOverview> {
+  const [config, calls] = await Promise.all([readMcpConfig(root), readCalls()]);
+  const last = new Map<McpClientId, number>();
+  for (const [name, call] of Object.entries(calls)) {
+    const id = clientOf(name);
+    if (id && call.at > (last.get(id) ?? 0)) last.set(id, call.at);
+  }
+  const ids: McpClientId[] = ["claude", "codex", "cursor"];
+  const [states, github] = await Promise.all([
+    Promise.all(ids.map((id) => stateOf(id, root))),
+    ghRun(["auth", "status"], root).then(() => "ok" as const, (e) => (e instanceof GhMissing ? ("missing" as const) : ("login" as const))),
+  ]);
+  const [command, ...args] = rigoraCommand();
+  return {
+    profile: config.profile,
+    tools: TOOLS.map((t) => ({ name: t.name, module: t.module, answer: t.answer, active: isActive(config, t) })),
+    advisedMax: ADVISED_MAX,
+    clients: ids.map((id, i) => ({ id, name: NAMES[id], state: states[i], lastCall: last.get(id) })),
+    github,
+    config: JSON.stringify({ mcpServers: { rigora: { command, args: [...args, "mcp", root] } } }, null, 2),
+  };
+}
+
+// Each client writes its own config through its CLI (decision 0012); Cursor has none, so one entry is merged into its file.
+export async function connectClient(id: McpClientId, root: string): Promise<void> {
+  const [command, ...args] = rigoraCommand();
+  if (id === "cursor") {
+    const json = await cursorServers().catch(() => {
+      throw new Error(`${cursorFile()} kan niet worden gelezen; los het eerst op`);
+    });
+    if (!json) throw new Error(`${cursorFile()} kan niet worden gelezen; los het eerst op`);
+    const servers = (json.mcpServers ?? {}) as Record<string, unknown>;
+    // ${workspaceFolder}: Cursor fills in the open project, so one entry serves every project.
+    await writeJson(cursorFile(), { ...json, mcpServers: { ...servers, rigora: { command, args: [...args, "mcp", "${workspaceFolder}"] } } });
+    return;
+  }
+  const bin = findBin(id);
+  if (!bin) throw new Error(`${NAMES[id]} is niet gevonden`);
+  // Claude Code: local scope, per user and per project, never in Git. Codex keeps one global list and starts in the project folder.
+  const add = id === "claude" ? ["mcp", "add", "--scope", "local", "rigora", "--", command, ...args, "mcp", root] : ["mcp", "add", "rigora", "--", command, ...args, "mcp"];
+  await run(bin, add, root);
+}

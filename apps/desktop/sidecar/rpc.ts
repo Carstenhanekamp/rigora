@@ -1,6 +1,7 @@
 import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
 import { buildIssues, readGitUser, readIgnored, readProject, setIgnored, withIgnored } from "@rigora/core";
 import { ProjectIndex } from "@rigora/index";
+import { connectClient, PROFILES, readMcpConfig, readMcpOverview, setTool, writeMcpConfig } from "@rigora/mcp";
 import type { IndexStatus } from "@rigora/protocol";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -85,6 +86,23 @@ const methods: Record<string, Handler> = {
     return true;
   },
   "user.get": async () => ({ name: await readGitUser() }),
+  "mcp.get": async () => (root ? readMcpOverview(root) : null),
+  // { profile } switches the profile; { tool, on } sets one tool in the current profile.
+  "mcp.set": async (params) => {
+    if (!root) throw new Error("No project open");
+    const config = await readMcpConfig(root);
+    if (params?.profile !== undefined) {
+      if (!PROFILES.includes(params.profile)) throw new Error(`Unknown profile: ${params.profile}`);
+      await writeMcpConfig(root, { ...config, profile: params.profile });
+    } else await writeMcpConfig(root, setTool(config, String(params?.tool ?? ""), params?.on === true));
+    return readMcpOverview(root);
+  },
+  "mcp.connect": async (params) => {
+    if (!root) throw new Error("No project open");
+    if (!["claude", "codex", "cursor"].includes(params?.client)) throw new Error(`Unknown client: ${params?.client}`);
+    await connectClient(params.client, root);
+    return readMcpOverview(root);
+  },
 };
 
 export async function handleLine(line: string, notify: Notify = () => {}): Promise<string | undefined> {

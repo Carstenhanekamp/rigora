@@ -1,17 +1,21 @@
 import type { Ci, PullRequest } from "@rigora/protocol";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 
 export type Run = (args: string[], cwd: string) => Promise<string>;
 
-// A GUI app on macOS does not get the shell's PATH, so also look where Homebrew and the installers put gh.
-const ghPath = () =>
-  [...(process.env.PATH ?? "").split(delimiter), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/snap/bin", join(process.env.ProgramFiles ?? "C:\\Program Files", "GitHub CLI")]
+// A GUI app on macOS does not get the shell's PATH, so also look where Homebrew and the installers put tools.
+// shortcut: on Windows only .exe is found; npm's .cmd shims need a shell, add that when Codex via npm must work there.
+export const findBin = (name: string, extra: string[] = []) =>
+  [...(process.env.PATH ?? "").split(delimiter), ...extra, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/snap/bin", join(homedir(), ".local", "bin")]
     .filter(Boolean) // an empty entry would mean the current folder
-    .map((dir) => join(dir, process.platform === "win32" ? "gh.exe" : "gh"))
+    .map((dir) => join(dir, process.platform === "win32" ? `${name}.exe` : name))
     .find((p) => existsSync(p));
+
+const ghPath = () => findBin("gh", [join(process.env.ProgramFiles ?? "C:\\Program Files", "GitHub CLI")]);
 
 export const ghRun: Run = async (args, cwd) => {
   const gh = ghPath();

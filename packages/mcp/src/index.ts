@@ -2,8 +2,12 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
 import { readGitOverview } from "@rigora/adapters";
-import { buildIssues, readIgnored, readProject, withIgnored, type Project } from "@rigora/core";
-import { ProjectIndex } from "@rigora/index";
+import { buildIssues, readIgnored, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { activeTools, readMcpConfig } from "./tools.ts";
+import { cacheDir, ProjectIndex } from "@rigora/index";
 import type { Ci, ComponentInfo, GitOverview, IndexSummary, Issue, Structure, Who } from "@rigora/protocol";
 import { z } from "zod";
 
@@ -159,11 +163,19 @@ export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored
 }
 
 // cwd: the folder a relative or missing path is read from (the user's project, not this repo).
-// readGit: replaced in tests, where the fixture sits inside this repo.
-export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), readGit = readGitOverview): McpServer {
+// readGit: replaced in tests, where the fixture sits inside this repo. active: the tools of the profile; all when left out.
+export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), readGit = readGitOverview, active?: Set<string>): McpServer {
   const server = new McpServer({ name: "rigora", version: "0.0.0" });
+  // Only the tools of the active profile are registered, and every call is noted for the MCP screen.
+  const register = ((name: string, config: unknown, handler: (...args: unknown[]) => unknown) => {
+    if (active && !active.has(name)) return;
+    return (server.registerTool as Function).call(server, name, config, (...args: unknown[]) => {
+      recordCall(server.server.getClientVersion()?.name ?? "onbekend", name);
+      return handler(...args);
+    });
+  }) as unknown as McpServer["registerTool"];
 
-  server.registerTool(
+  register(
     "rigora_project_info",
     {
       description: "Name, framework, file count and index counts (routes, components, collections) of a project folder. Defaults to the current folder.",
@@ -178,7 +190,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
   );
 
-  server.registerTool(
+  register(
     "rigora_get_structure",
     {
       description:
@@ -198,7 +210,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
   );
 
-  server.registerTool(
+  register(
     "rigora_list_components",
     {
       description:
@@ -219,7 +231,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
   );
 
-  server.registerTool(
+  register(
     "rigora_list_issues",
     {
       description:
@@ -241,7 +253,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
   );
 
-  server.registerTool(
+  register(
     "rigora_git",
     {
       description:
@@ -266,6 +278,22 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
   return server;
 }
 
-export async function startMcpServer(): Promise<void> {
-  await createMcpServer().connect(new StdioServerTransport());
+// `rigora mcp [folder]`: the folder comes from the client's launch config; without it, where the client started us.
+export async function startMcpServer(folder = process.argv[3]): Promise<void> {
+  const cwd = folder && existsSync(folder) ? folder : (process.env.INIT_CWD ?? process.cwd());
+  const active = activeTools(await readMcpConfig(cwd));
+  await createMcpServer(cwd, readGitOverview, active).connect(new StdioServerTransport());
 }
+
+export type Calls = Record<string, { tool: string; at: number }>; // by client name
+export const callsFile = () => join(cacheDir(), "mcp-calls.json");
+export const readCalls = (): Promise<Calls> => readFile(callsFile(), "utf8").then((t) => JSON.parse(t) as Calls).catch(() => ({}));
+
+// Best effort: a lost note only makes "last call" older on the MCP screen.
+let writing: Promise<unknown> = Promise.resolve();
+function recordCall(client: string, tool: string) {
+  writing = writing.then(async () => writeJson(callsFile(), { ...(await readCalls()), [client]: { tool, at: Date.now() } })).catch(() => {});
+}
+
+export { connectClient, readMcpOverview } from "./clients.ts";
+export { readMcpConfig, setTool, writeMcpConfig, PROFILES } from "./tools.ts";

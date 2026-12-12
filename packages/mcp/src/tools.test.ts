@@ -62,7 +62,7 @@ describe("profiles", () => {
     await createMcpServer(root, async () => undefined).connect(serverSide);
     const client = new Client({ name: "test", version: "0.0.0" });
     await client.connect(clientSide);
-    const say = async (name: string, args: object) => ((await client.callTool({ name, arguments: args })).content as { text: string }[])[0].text;
+    const say = async (name: string, args: Record<string, unknown>) => ((await client.callTool({ name, arguments: args })).content as { text: string }[])[0].text;
     expect(await say("rigora_log_decision", { title: "Use Payload", context: "A CMS was needed.", decision: "Payload, it runs inside Next.js." })).toBe("Saved .rigora/memory/0001-use-payload.md");
     expect((await say("rigora_read_memory", {})).split("\n")).toEqual([
       "1 decisions · 0 plans · always loaded 0.0 KB of 8.0 KB",

@@ -26,7 +26,7 @@ The private repo may use this repo's published packages and Docker image. This r
 ## 3. Licensing
 
 - Everything is AGPL-3.0-only, except `packages/protocol`, which is MIT so others can implement the API.
-- Only add dependencies with licenses compatible with AGPL-3.0 (MIT, BSD, Apache-2.0, ISC, MPL-2.0, LGPL, GPL-3.0, AGPL-3.0). Ask before adding anything else.
+- Only add dependencies with licenses compatible with AGPL-3.0 (MIT, BSD, Apache-2.0, ISC, BlueOak-1.0.0, MPL-2.0, LGPL, GPL-3.0, AGPL-3.0). Ask before adding anything else.
 - Do not copy code from sources with unknown or incompatible licenses. BoardUI Pro is not allowed; free BoardUI components (MIT) are fine with attribution.
 - External contributions need a signed CLA (see CONTRIBUTING.md).
 

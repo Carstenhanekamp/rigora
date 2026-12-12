@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -35,6 +35,19 @@ describe("readProject", () => {
     expect(project.name).toBe(basename(tmp));
     expect(project.framework).toBe("unknown");
     expect(project.fileCount).toBe(1);
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("skips subfolders it may not read", async () => {
+    tmp = await mkdtemp(join(tmpdir(), "rigora-"));
+    await writeFile(join(tmp, "a.txt"), "");
+    await mkdir(join(tmp, "locked"));
+    await writeFile(join(tmp, "locked", "b.txt"), "");
+    await chmod(join(tmp, "locked"), 0o000);
+    try {
+      expect((await readProject(tmp)).fileCount).toBe(1);
+    } finally {
+      await chmod(join(tmp, "locked"), 0o755);
+    }
   });
 
   it("fails on a path that is not a folder", async () => {

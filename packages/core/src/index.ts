@@ -20,11 +20,19 @@ const skipDirs = new Set([
   "target",
 ]);
 
-async function countFiles(dir: string): Promise<number> {
+async function countFiles(dir: string, top = true): Promise<number> {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch (error: any) {
+    // A subfolder we may not read (permissions) should not stop the whole project.
+    if (!top && (error?.code === "EACCES" || error?.code === "EPERM")) return 0;
+    throw error;
+  }
   let count = 0;
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
+  for (const entry of entries) {
     if (entry.isDirectory()) {
-      if (!skipDirs.has(entry.name)) count += await countFiles(join(dir, entry.name));
+      if (!skipDirs.has(entry.name)) count += await countFiles(join(dir, entry.name), false);
     } else if (entry.isFile()) {
       count++;
     }
@@ -49,7 +57,7 @@ export async function readProject(path: string): Promise<Project> {
   const pkg = await readPackageJson(dir);
   const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
   return {
-    name: typeof pkg?.name === "string" && pkg.name ? pkg.name : basename(dir),
+    name: typeof pkg?.name === "string" && pkg.name ? pkg.name : basename(dir) || dir,
     path: dir,
     framework: "next" in deps ? "nextjs" : "unknown",
     payload: "payload" in deps,

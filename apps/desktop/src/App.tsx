@@ -4,6 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { addRecent, loadRecent } from "./recent.ts";
 import { call, on } from "./sidecar.ts";
+import { StructurePage } from "./Structure.tsx";
 
 type State =
   | { status: "none" }
@@ -19,6 +20,18 @@ const nav: NavItem[] = [
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M10 3.2 17.4 16H2.6z" />
         <path d="M10 8v3.4M10 13.6v.1" />
+      </svg>
+    ),
+  },
+  {
+    id: "structure",
+    label: "Structuur",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="5" cy="10" r="2" />
+        <circle cx="15" cy="5" r="2" />
+        <circle cx="15" cy="15" r="2" />
+        <path d="m6.8 9 6.4-3M6.8 11l6.4 3" />
       </svg>
     ),
   },
@@ -48,6 +61,7 @@ export function App() {
   const [user, setUser] = useState<string>();
   const [index, setIndex] = useState<IndexStatus>();
   const [now, setNow] = useState(Date.now);
+  const [page, setPage] = useState("issues");
 
   async function openProject(path: string) {
     setState({ status: "loading", path });
@@ -88,32 +102,38 @@ export function App() {
         onOpenProject={pickFolder}
         onSwitchProject={openProject}
         nav={nav}
-        active="issues"
-        onNavigate={() => {}}
+        active={page}
+        onNavigate={setPage}
         user={user}
         status={project ? indexLine(index, now) : undefined}
       />
       <main className="flex min-w-0 flex-1 flex-col gap-4 pr-2 pb-2">
-        <TopBar crumbs={project ? [project.name, "Issues"] : ["Issues"]} />
-        <Panel title="Issues">
-          {state.status === "none" && (
-            <PanelState title="Nog geen project geopend" text="Open de map van je web-app om te beginnen.">
-              <Button variant="primary" onPress={pickFolder}>
-                Project openen
-              </Button>
-            </PanelState>
-          )}
-          {state.status === "loading" && <PanelSkeleton />}
-          {state.status === "error" && (
-            <PanelState error title="Project kon niet worden geopend" text={state.message}>
-              <Button onPress={() => openProject(state.path)}>Opnieuw</Button>
-              <Button variant="primary" onPress={pickFolder}>
-                Andere map kiezen
-              </Button>
-            </PanelState>
-          )}
-          {state.status === "ready" && <PanelState title="Nog geen issues" text={`Na de eerste controle staan hier de problemen van ${state.project.name}.`} />}
-        </Panel>
+        {project && page === "structure" ? (
+          <StructurePage key={project.path} project={project} index={index} />
+        ) : (
+          <>
+          <TopBar crumbs={project ? [project.name, "Issues"] : ["Issues"]} />
+          <Panel title="Issues">
+            {state.status === "none" && (
+              <PanelState title="Nog geen project geopend" text="Open de map van je web-app om te beginnen.">
+                <Button variant="primary" onPress={pickFolder}>
+                  Project openen
+                </Button>
+              </PanelState>
+            )}
+            {state.status === "loading" && <PanelSkeleton />}
+            {state.status === "error" && (
+              <PanelState error title="Project kon niet worden geopend" text={state.message}>
+                <Button onPress={() => openProject(state.path)}>Opnieuw</Button>
+                <Button variant="primary" onPress={pickFolder}>
+                  Andere map kiezen
+                </Button>
+              </PanelState>
+            )}
+            {state.status === "ready" && <PanelState title="Nog geen issues" text={`Na de eerste controle staan hier de problemen van ${state.project.name}.`} />}
+          </Panel>
+          </>
+        )}
       </main>
     </div>
   );

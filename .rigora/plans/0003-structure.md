@@ -1,6 +1,6 @@
 ---
 status: approved
-step: build
+step: check
 branch: feat/structure
 ---
 
@@ -40,10 +40,10 @@ Changed: `@rigora/protocol` (types), `@rigora/index`, `@rigora/mcp`, `apps/deskt
 
 In `@rigora/protocol`:
 
-- `IndexedFile` gains `deps: string[]`, `fetches: string[]`, `collectionRefs: string[]`, `client: boolean`
+- `IndexedFile` gains `fetches: string[]`, `collectionRefs: string[]`, `client: boolean`. Imports are resolved when the structure is built, not stored per file, so a new file is found without re-parsing its importers.
 - `Structure { routes: StructureRoute[]; components: StructureComponent[]; collections: Collection[] }`
-- `StructureRoute = Route & { client: boolean; layouts: string[]; components: string[]; collections: string[] }` (components by file and name, collections by slug; for API routes `collections` is what they touch)
-- `StructureComponent = Component & { usedIn: string[]; fetches: string[] }` (route paths)
+- `StructureRoute = Route & { client: boolean; layouts: string[]; components: string[]; apis: string[]; collections: string[] }` (components by `file#name`; for a page, `apis` and `collections` include what its components reach; for an API route, `collections` is what it touches)
+- `StructureComponent = Component & { client: boolean; usedIn: string[]; apis: string[]; collections: string[] }` (route paths, slugs)
 
 ## MCP tool
 
@@ -83,3 +83,11 @@ API: /api/orders (GET POST) → orders
 ## Out of scope
 
 "Alleen gewijzigd" (needs Git, slice 4); "Naar Claude" (MCP slice 6); "lijkt op Button" and other near-duplicates (slice 3); prop types (names only); zoom and pan, and free layout of the graph; imports deeper than one level; fetches built from variables or template strings with expressions; server actions; the pages router; parallel and intercepting routes.
+
+## Progress
+
+- [x] 1–3: fixture, index links (fetches, collection references, use client), structure model; cache schema 2
+- [x] 4–5: `structure.get` in the sidecar, `rigora_get_structure`
+- [x] 6–7: Structuur screen (graph, list, details, loading, empty and error states), "Open in editor" with `tauri-plugin-opener`. The API view reads left to right: callers → API route → collections
+- [x] 8: tests (19 in total) and `docs/screens/structure.md`
+- [ ] Check in the real window (macOS) and on the Windows PC

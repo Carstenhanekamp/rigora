@@ -7,6 +7,7 @@
     "core:window:allow-start-dragging",
     "dialog:allow-open",
     { "identifier": "shell:allow-spawn", "allow": [{ "name": "binaries/rigora", "sidecar": true }] },
-    "shell:allow-stdin-write"
+    "shell:allow-stdin-write",
+    { "identifier": "opener:allow-open-path", "allow": [{ "path": "**" }] }
   ]
 }

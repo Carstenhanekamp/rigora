@@ -11,6 +11,8 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "@rigora/core": "workspace:*",
+    "@rigora/index": "workspace:*",
+    "@rigora/protocol": "workspace:*",
     "zod": "4.6.7"
   }
 }

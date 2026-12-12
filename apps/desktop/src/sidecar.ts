@@ -6,6 +6,14 @@ type Pending = { resolve: (value: any) => void; reject: (error: Error) => void }
 let child: Promise<Child> | undefined;
 let nextId = 1;
 const pending = new Map<number, Pending>();
+const listeners = new Map<string, Set<(params: any) => void>>();
+
+// Notifications from the sidecar, such as `index.changed`. Returns the unsubscribe function.
+export function on<T>(method: string, listener: (params: T) => void): () => void {
+  if (!listeners.has(method)) listeners.set(method, new Set());
+  listeners.get(method)!.add(listener);
+  return () => listeners.get(method)!.delete(listener);
+}
 
 function failAll(message: string) {
   for (const p of pending.values()) p.reject(new Error(message));
@@ -22,6 +30,7 @@ function start(): Promise<Child> {
     } catch {
       return;
     }
+    if (msg.id === undefined) return listeners.get(msg.method)?.forEach((listener) => listener(msg.params));
     const p = pending.get(msg.id);
     if (!p) return;
     pending.delete(msg.id);

@@ -17,6 +17,7 @@ const skipDirs = new Set(["node_modules", ".git", ".next", ".turbo", ".vercel", 
 
 // Decision 0006: the OS cache folder, not the user's repo.
 export function cacheDir(): string {
+  if (process.env.RIGORA_CACHE_DIR) return process.env.RIGORA_CACHE_DIR; // tests and CI
   if (process.platform === "darwin") return join(homedir(), "Library", "Caches", "rigora");
   if (process.platform === "win32") return join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "rigora", "cache");
   return join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "rigora");

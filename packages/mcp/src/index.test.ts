@@ -1,10 +1,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { join } from "node:path";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
 import { createMcpServer } from "./index.ts";
 
 const fixtures = join(import.meta.dirname, "..", "..", "..", "fixtures");
+process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-mcp-"));
 
 async function call(args: Record<string, string>) {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -16,11 +19,16 @@ async function call(args: Record<string, string>) {
   return result as { isError?: boolean; content: { text: string }[] };
 }
 
-it("answers rigora_project_info in three lines", async () => {
+it("answers rigora_project_info in four lines", async () => {
   const result = await call({ path: "example-shop" });
   expect(result.isError).toBeFalsy();
   expect(result.content[0].text).toBe(
-    ["example-shop · Next.js + Payload", "3 files", join(fixtures, "example-shop")].join("\n"),
+    [
+      "example-shop · Next.js + Payload",
+      "12 files",
+      join(fixtures, "example-shop"),
+      "Index: 5 routes · 6 components · 2 collections",
+    ].join("\n"),
   );
 });
 

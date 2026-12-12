@@ -23,6 +23,9 @@ importers:
       '@rigora/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@rigora/index':
+        specifier: workspace:*
+        version: link:../../packages/index
       '@rigora/mcp':
         specifier: workspace:*
         version: link:../../packages/mcp
@@ -102,6 +105,12 @@ importers:
       '@rigora/core':
         specifier: workspace:*
         version: link:../core
+      '@rigora/index':
+        specifier: workspace:*
+        version: link:../index
+      '@rigora/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       zod:
         specifier: 4.6.7
         version: 4.6.7

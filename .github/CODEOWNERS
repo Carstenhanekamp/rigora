@@ -1,0 +1,10 @@
+# Every change needs a review from the maintainer.
+*                     @Carstenhanekamp
+
+# Extra care: licensing, the guard and CI.
+/LICENSE              @Carstenhanekamp
+/packages/protocol/   @Carstenhanekamp
+/scripts/guard.mjs    @Carstenhanekamp
+/.github/             @Carstenhanekamp
+/AGENTS.md            @Carstenhanekamp
+/CLAUDE.md            @Carstenhanekamp

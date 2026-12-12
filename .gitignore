@@ -1,0 +1,43 @@
+# Dependencies and builds
+node_modules/
+dist/
+build/
+out/
+.next/
+target/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Environment and secrets (commit .env.example instead)
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.p12
+*.key
+
+# Tauri updater signing key: keep it in a password manager, never in the repo
+*.key.pub.bak
+tauri-signing*
+
+# Local tool state
+.rigora/local/
+.claude/settings.local.json
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*

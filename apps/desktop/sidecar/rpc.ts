@@ -2,6 +2,8 @@ import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from 
 import { buildIssues, readGitUser, readIgnored, readProject, setIgnored, withIgnored } from "@rigora/core";
 import { ProjectIndex } from "@rigora/index";
 import type { IndexStatus } from "@rigora/protocol";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 
 // JSON-RPC 2.0 over stdio, one message per line. Notifications (no id) go out through `notify`.
 export type Notify = (method: string, params: unknown) => void;
@@ -73,6 +75,8 @@ const methods: Record<string, Handler> = {
     await setIgnored(root, key, params?.ignored !== false);
     return true;
   },
+  // Decisions are the Markdown files in .rigora/memory; the memory slice reads them in full.
+  "memory.count": async () => (root ? (await readdir(join(root, ".rigora", "memory")).catch(() => [])).filter((f) => f.endsWith(".md")).length : null),
   "git.files": async (params) => (root ? readCommitFiles(root, String(params?.hash ?? "")) : []),
   "git.fetch": async () => {
     if (!root) return null;

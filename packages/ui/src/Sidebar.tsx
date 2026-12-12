@@ -1,0 +1,124 @@
+import type { ReactNode } from "react";
+import { Button, Header, Menu, MenuItem, MenuSection, MenuTrigger, Popover, Separator } from "react-aria-components";
+import { Badge } from "./Badge.tsx";
+
+export interface NavItem {
+  id: string;
+  label: string;
+  icon: ReactNode;
+  count?: number;
+}
+
+export interface SidebarProps {
+  project?: { name: string; detail: string };
+  recent: { path: string; name: string }[];
+  onOpenProject: () => void;
+  onSwitchProject: (path: string) => void;
+  nav: NavItem[];
+  active: string;
+  onNavigate: (id: string) => void;
+  user?: string;
+}
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+const menuItem = "flex min-h-8 items-center gap-2.5 rounded-lg px-2 py-1 font-medium outline-none focus:bg-surface-hover";
+
+// Floating sidebar card from the Main board. The top strip leaves room for the
+// macOS traffic lights and drags the window.
+export function Sidebar(props: SidebarProps) {
+  const { project, user } = props;
+  return (
+    <aside
+      aria-label="Hoofdnavigatie"
+      className="flex w-(--size-sidebar) shrink-0 flex-col gap-3 rounded-(--radius-sidebar) bg-surface p-3 text-(length:--text-ui-shell) shadow-(--shadow-sidebar)"
+    >
+      <div data-tauri-drag-region className="h-3.5" />
+
+      <MenuTrigger>
+        <Button aria-label="Project wisselen" className="flex items-center gap-2.5 rounded-(--radius-card) p-1.5 text-left outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4 pressed:bg-surface-hover">
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-linear-to-b from-accent-6 to-black font-semibold text-white">
+            {(project?.name ?? "?")[0].toLowerCase()}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-semibold">{project?.name ?? "Geen project"}</span>
+            <span className="block truncate text-(length:--text-sm) text-fg-2">{project?.detail ?? "Open een map"}</span>
+          </span>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="var(--text-3)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m6 8 4-4 4 4M6 12l4 4 4-4" />
+          </svg>
+        </Button>
+        <Popover placement="bottom start" offset={6} className="w-(--trigger-width) rounded-[14px] bg-bg p-1.5 shadow-[0_12px_32px_rgba(0,0,0,.12),0_0_0_1px_rgba(0,0,0,.06)]">
+          <Menu
+            className="flex flex-col gap-0.5 text-(length:--text-ui) outline-none"
+            onAction={(key) => (key === "open" ? props.onOpenProject() : props.onSwitchProject(String(key)))}
+          >
+            {props.recent.length > 0 && (
+              <MenuSection>
+                <Header className="px-2 pt-2 pb-0.5 text-(length:--text-sm) font-medium text-fg-3">Projecten</Header>
+                {props.recent.map((p) => (
+                  <MenuItem key={p.path} id={p.path} textValue={p.name} className={menuItem}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{p.name}</span>
+                      <small className="block truncate font-mono text-(length:--text-xs) font-normal text-fg-2">{p.path}</small>
+                    </span>
+                  </MenuItem>
+                ))}
+              </MenuSection>
+            )}
+            {props.recent.length > 0 && <Separator className="mx-1.5 my-1 h-px bg-line" />}
+            <MenuItem id="open" className={menuItem}>
+              <span className="grid size-6 place-items-center rounded-[7px] bg-surface-hover text-fg-2">
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                  <path d="M10 4.5v11M4.5 10h11" />
+                </svg>
+              </span>
+              Project openen…
+            </MenuItem>
+          </Menu>
+        </Popover>
+      </MenuTrigger>
+
+      <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto">
+        {props.nav.map((item) => {
+          const on = item.id === props.active;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-current={on ? "page" : undefined}
+              onClick={() => props.onNavigate(item.id)}
+              className={`flex items-center justify-between rounded-(--radius-md) px-2 py-[7px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${
+                on ? "bg-linear-to-b from-accent-5 to-accent-6 text-white shadow-[0_0_0_1px_var(--accent-6)]" : "text-fg-2 hover:bg-surface-hover hover:text-fg"
+              }`}
+            >
+              <span className={`flex items-center gap-2 ${on ? "" : "[&_svg]:text-fg-3"}`}>
+                {item.icon}
+                {item.label}
+              </span>
+              {item.count ? <Badge tone="error">{item.count}</Badge> : null}
+            </button>
+          );
+        })}
+      </nav>
+
+      {user && (
+        <div className="flex items-center gap-2.5 rounded-(--radius-md) bg-inner px-2.5 py-2">
+          <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-linear-to-b from-accent-5 to-accent-6 text-(length:--text-xs) font-semibold text-white">
+            {initials(user)}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-(length:--text-ui) font-medium">{user}</span>
+            <span className="block truncate text-(length:--text-sm) text-fg-2">Lokaal</span>
+          </span>
+        </div>
+      )}
+    </aside>
+  );
+}

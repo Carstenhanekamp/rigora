@@ -1,6 +1,6 @@
 ---
-status: approved
-step: ship
+status: done
+step: done
 branch: feat/skeleton
 ---
 
@@ -55,3 +55,10 @@ From "App manager – MVP-schermen": `Main` (sidebar, top bar), `Projectwisselaa
 ## Out of scope
 
 Login, server, updater, signing, any real index work.
+
+## Left over
+
+- Playwright setup and a first screen test (the repo has none yet).
+- Sidebar gear and search: come with the settings and search screens.
+- Inter is not bundled until OFL-1.1 is on the license list (AGENTS.md section 3); the same check is open for Unicode-3.0, Zlib, 0BSD and BlueOak-1.0.0, which come in through Tauri, React Aria and dev tools.
+- Manual test on the Windows PC (list in PR #1).

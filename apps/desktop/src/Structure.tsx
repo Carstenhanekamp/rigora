@@ -10,6 +10,16 @@ type View = "graph" | "list";
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString("nl-NL")} ${n === 1 ? one : many}`;
 const routeKey = (r: StructureRoute) => `${r.kind}:${r.path}`;
+const counts = (s: Structure, pages: number, apis: number) => {
+  const globals = s.collections.filter((c) => c.global).length;
+  return [
+    count(pages, "route", "routes"),
+    count(s.components.length, "component", "componenten"),
+    count(apis, "API-route", "API-routes"),
+    count(s.collections.length - globals, "Payload-collection", "Payload-collections"),
+    ...(globals ? [count(globals, "Payload-global", "Payload-globals")] : []),
+  ].join(" · ");
+};
 const listed = (s: Structure) => s.routes.filter((r) => r.kind !== "layout");
 
 // Structuur board: routes, a graph of one route, and details of the selected node.
@@ -48,15 +58,7 @@ export function StructurePage({ project, index }: { project: Project; index: Ind
     <>
       <TopBar
         crumbs={[project.name, "Structuur"]}
-        detail={
-          structure &&
-          [
-            count(pages, "route", "routes"),
-            count(structure.components.length, "component", "componenten"),
-            count(routes.length - pages, "API-route", "API-routes"),
-            count(structure.collections.length, "Payload-collection", "Payload-collections"),
-          ].join(" · ")
-        }
+        detail={structure && counts(structure, pages, routes.length - pages)}
       >
         {routes.length > 0 && (
           <Segmented
@@ -182,13 +184,9 @@ function graphOf(s: Structure, r: StructureRoute): { nodes: GraphNode[]; edges: 
   });
   const api = (path: string) => s.routes.find((x) => x.kind === "api" && x.path === path);
   const colNode = (slug: string): GraphNode => {
-    const fields = s.collections.find((c) => c.slug === slug)?.fields.length;
-    return {
-      key: `col:${slug}`,
-      col: 2,
-      label: `Payload · ${slug}`,
-      sub: fields === undefined ? "collection" : `collection · ${count(fields, "veld", "velden")}`,
-    };
+    const c = s.collections.find((x) => x.slug === slug);
+    const kind = c?.global ? "global" : "collection";
+    return { key: `col:${slug}`, col: 2, label: `Payload · ${slug}`, sub: c ? `${kind} · ${count(c.fields.length, "veld", "velden")}` : kind };
   };
   const self: GraphNode = {
     key: routeKey(r),
@@ -325,7 +323,7 @@ function Details({ structure: s, route, selected, projectPath }: { structure: St
   } else if (selected.startsWith("col:")) {
     const slug = selected.slice(4);
     const c = s.collections.find((x) => x.slug === slug);
-    kicker = "Payload-collection";
+    kicker = c?.global ? "Payload-global" : "Payload-collection";
     title = slug;
     file = c?.file;
     sections = [["Velden", c ? list(c.fields.map((f) => `${f.name}: ${f.type}`)) : "niet gevonden in de code"]];
@@ -344,7 +342,7 @@ function Details({ structure: s, route, selected, projectPath }: { structure: St
         : [
             ["Layouts", list(r.layouts)],
             ["Componenten", list(r.components.map((k) => k.split("#")[1]))],
-            ["Data en API", list(r.apis.map((p) => withCollections(s, p)))],
+            ["Data en API", list([...r.apis.map((p) => withCollections(s, p)), ...r.collections.filter((slug) => !viaApi(s, r.apis, slug))])],
           ];
   }
 
@@ -369,6 +367,9 @@ function Details({ structure: s, route, selected, projectPath }: { structure: St
     </aside>
   );
 }
+
+// Collections that are already shown behind one of these API routes.
+const viaApi = (s: Structure, apis: string[], slug: string) => apis.some((p) => s.routes.find((x) => x.kind === "api" && x.path === p)?.collections.includes(slug));
 
 const withCollections = (s: Structure, path: string) => {
   const api = s.routes.find((x) => x.kind === "api" && x.path === path);

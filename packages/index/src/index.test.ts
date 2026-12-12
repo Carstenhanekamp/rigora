@@ -40,8 +40,9 @@ describe("ProjectIndex", () => {
     expect(index.collections).toEqual([
       { slug: "orders", file: "collections/Orders.ts", fields: [{ name: "product", type: "relationship" }, { name: "quantity", type: "number" }] },
       { slug: "products", file: "collections/Products.ts", fields: [{ name: "title", type: "text" }, { name: "price", type: "number" }] },
+      { slug: "settings", file: "globals/Settings.ts", fields: [{ name: "shopName", type: "text" }], global: true },
     ]);
-    expect(index.summary()).toMatchObject({ files: 11, routes: 5, components: 7, collections: 2 });
+    expect(index.summary()).toMatchObject({ files: 13, routes: 5, components: 7, collections: 2 });
   });
 
   it("parses only changed files when a project is opened again", async () => {
@@ -52,7 +53,7 @@ describe("ProjectIndex", () => {
     const first = new ProjectIndex(project, cache);
     await first.update();
     first.close();
-    expect(first.parsed).toBe(11);
+    expect(first.parsed).toBe(13);
 
     writeFileSync(join(project, "components", "Badge.tsx"), "export const Badge = ({ tone }: { tone: string }) => <span>{tone}</span>;\n");
     const second = new ProjectIndex(project, cache);
@@ -62,17 +63,20 @@ describe("ProjectIndex", () => {
     expect(second.summary().components).toBe(8);
   });
 
-  it("skips ignored files and folders", async () => {
+  it("skips ignored, hidden and nested-repo folders", async () => {
     const project = temp();
     cpSync(fixture, project, { recursive: true });
     writeFileSync(join(project, ".gitignore"), "generated/\n");
     cpSync(join(project, "components"), join(project, "generated"), { recursive: true });
     cpSync(join(project, "components"), join(project, "node_modules", "lib"), { recursive: true });
+    cpSync(join(project, "components"), join(project, ".claude", "worktrees", "copy"), { recursive: true });
+    cpSync(join(project, "components"), join(project, "nested"), { recursive: true });
+    writeFileSync(join(project, "nested", ".git"), "gitdir: elsewhere\n");
 
     const index = new ProjectIndex(project, temp());
     await index.update();
     index.close();
-    expect(index.summary().files).toBe(11);
+    expect(index.summary().files).toBe(13);
   });
 
   it("updates after a file is saved", async () => {
@@ -102,7 +106,7 @@ describe("structure", () => {
       layouts: ["app/layout.tsx"],
       components: ["components/ProductCard.tsx#ProductCard", "components/Nav.tsx#Nav"],
       apis: ["/api/orders"],
-      collections: ["orders"],
+      collections: ["products", "orders"], // getSettings is not imported
     });
     expect(route("/docs/[...slug]").client).toBe(true);
     expect(route("/api/orders", "api").collections).toEqual(["orders"]);
@@ -128,14 +132,20 @@ describe("parseFile", () => {
     expect(file.components).toEqual([{ name: "Card", file: "x.tsx", exported: false, props: ["title", "body"] }]);
   });
 
+  it("knows which data each export reaches", () => {
+    const file = parseFile("lib/x.ts", `import a, { b as c } from "./a"; import * as ns from "./n";\nexport const getA = () => p.find({ collection: "a" });\nfunction getB() { return p.findGlobal({ slug: "b" }); }\nexport { getB as loadB };\nexport const plain = 1;\nexport const latest = async () => (await getA()).slice(0, 3);`);
+    expect(file.named).toEqual({ "./a": ["default", "b"], "./n": ["*"] });
+    expect(file.byExport).toEqual({ getA: { fetches: [], collectionRefs: ["a"] }, loadB: { fetches: [], collectionRefs: ["b"] }, latest: { fetches: [], collectionRefs: ["a"] } });
+  });
+
   it("reads fetches, collection references and use client", () => {
-    const file = parseFile("x.tsx", `"use client";\nfetch("/api/a"); fetch(\`/api/b\`); fetch("https://x.dev/api/c"); fetch(url);\npayload.find({ collection: "posts" });`);
-    expect(file).toMatchObject({ fetches: ["/api/a", "/api/b"], collectionRefs: ["posts"], client: true });
+    const file = parseFile("x.tsx", `"use client";\nfetch("/api/a"); fetch(\`/api/b\`); fetch("https://x.dev/api/c"); fetch(url);\npayload.find({ collection: "posts" }); payload.findGlobal({ slug: "nav" }); x({ slug: "no" });`);
+    expect(file).toMatchObject({ fetches: ["/api/a", "/api/b"], collectionRefs: ["posts", "nav"], client: true });
   });
 });
 
 describe("routeOf", () => {
-  const route = (path: string, exports: string[] = []) => routeOf({ path, imports: [], exports, components: [], collections: [], fetches: [], collectionRefs: [], client: false });
+  const route = (path: string, exports: string[] = []) => routeOf({ path, imports: [], exports, components: [], collections: [], fetches: [], collectionRefs: [], client: false, named: {}, byExport: {} });
 
   it("follows the app router conventions", () => {
     expect(route("src/app/(marketing)/blog/[[...slug]]/page.tsx")).toEqual({ path: "/blog/[[...slug]]", kind: "page", file: "src/app/(marketing)/blog/[[...slug]]/page.tsx" });

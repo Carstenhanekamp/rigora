@@ -33,7 +33,10 @@ export function formatStructure(s: Structure, route?: string, cursor = 0): strin
     const width = Math.max(0, ...listed.map((r) => r.path.length)) + 2;
     const lines = listed.slice(cursor, cursor + PAGE).map((r) => `${r.kind.padEnd(5)} ${r.path.padEnd(width)}${r.kind === "api" ? (r.methods ?? []).join(" ") : r.file}`);
     const more = cursor + PAGE < listed.length ? [`More: cursor ${cursor + PAGE}`] : [];
-    return [`${plural(pages, "route")} · ${plural(s.components.length, "component")} · ${plural(listed.length - pages, "API route")} · ${plural(s.collections.length, "collection")}`, ...lines, ...more].join("\n");
+    const globals = s.collections.filter((c) => c.global).length;
+    const counts = [plural(pages, "route"), plural(s.components.length, "component"), plural(listed.length - pages, "API route"), plural(s.collections.length - globals, "collection")];
+    if (globals) counts.push(plural(globals, "global"));
+    return [counts.join(" · "), ...lines, ...more].join("\n");
   }
   const r = s.routes.find((x) => x.path === route && x.kind === "page") ?? s.routes.find((x) => x.path === route);
   if (!r) throw new Error(`No route ${route}. Call without a route for the list.`);

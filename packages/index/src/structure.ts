@@ -58,14 +58,31 @@ export function buildStructure(list: IndexedFile[], tsconfigText?: string): Stru
   const deps = (path: string) => (files.get(path)?.imports ?? []).flatMap((spec) => resolveImport(path, spec, files, aliases) ?? []);
   const routes = list.flatMap((f) => routeOf(f) ?? []).sort((a, b) => a.path.localeCompare(b.path) || a.kind.localeCompare(b.kind));
   const apiPaths = routes.filter((r) => r.kind === "api").map((r) => r.path);
-  const apisOf = (paths: string[]) => unique(paths.flatMap((p) => files.get(p)?.fetches ?? []).flatMap((url) => apiPaths.filter((api) => matchesRoute(url, api))));
-  const refsOf = (paths: string[]) => unique(paths.flatMap((p) => files.get(p)?.collectionRefs ?? []));
+  // Data comes from the file itself and from helper files it imports that hold no components (lib/, utils/).
+  // From a helper, only the imported functions count when we know them; otherwise all of its data.
+  const dataOf = (path: string) => {
+    const file = files.get(path)!;
+    const parts = [{ fetches: file.fetches, collectionRefs: file.collectionRefs }];
+    for (const spec of file.imports) {
+      const target = resolveImport(path, spec, files, aliases);
+      const helper = target ? files.get(target)! : undefined;
+      if (!helper || helper.components.length > 0) continue;
+      const names = file.named?.[spec] ?? ["*"];
+      const precise = names.every((n) => n !== "*" && helper.exports.includes(n));
+      if (precise) parts.push(...names.flatMap((n) => helper.byExport?.[n] ?? []));
+      else parts.push({ fetches: helper.fetches, collectionRefs: helper.collectionRefs });
+    }
+    return parts;
+  };
+  const apisOf = (paths: string[]) =>
+    unique(paths.flatMap(dataOf).flatMap((d) => d.fetches).flatMap((url) => apiPaths.filter((api) => matchesRoute(url, api))));
+  const refsOf = (paths: string[]) => unique(paths.flatMap(dataOf).flatMap((d) => d.collectionRefs));
   const layoutFiles = routes.filter((r) => r.kind === "layout").map((r) => r.file);
 
   const usedIn = new Map<string, string[]>();
   const structureRoutes: StructureRoute[] = routes.map((route) => {
     const own = files.get(route.file)!;
-    if (route.kind === "api") return { ...route, client: own.client, layouts: [], components: [], apis: [], collections: refsOf([route.file, ...deps(route.file)]) };
+    if (route.kind === "api") return { ...route, client: own.client, layouts: [], components: [], apis: [], collections: refsOf([route.file]) };
     const dir = posix.dirname(route.file);
     const layouts = route.kind === "page" ? layoutFiles.filter((l) => dir === posix.dirname(l) || dir.startsWith(posix.dirname(l) + "/")).sort((a, b) => a.length - b.length) : [];
     const sources = [route.file, ...layouts];
@@ -74,7 +91,7 @@ export function buildStructure(list: IndexedFile[], tsconfigText?: string): Stru
     if (route.kind === "page") for (const key of components) usedIn.set(key, [...(usedIn.get(key) ?? []), route.path]);
     const apis = apisOf([...sources, ...componentFiles]);
     const apiFiles = routes.filter((r) => r.kind === "api" && apis.includes(r.path)).map((r) => r.file);
-    const collections = refsOf([...sources, ...componentFiles, ...apiFiles, ...apiFiles.flatMap(deps)]);
+    const collections = refsOf([...sources, ...componentFiles, ...apiFiles]);
     return { ...route, client: own.client, layouts, components, apis, collections };
   });
 

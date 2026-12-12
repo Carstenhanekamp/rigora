@@ -25,7 +25,7 @@ it("answers rigora_project_info in four lines", async () => {
   expect(result.content[0].text).toBe(
     [
       "example-shop · Next.js + Payload",
-      "14 files",
+      "16 files",
       join(fixtures, "example-shop"),
       "Index: 5 routes · 7 components · 2 collections",
     ].join("\n"),
@@ -42,7 +42,7 @@ it("answers rigora_get_structure with the route list", async () => {
   const result = await call({ path: "example-shop" }, "rigora_get_structure");
   expect(result.content[0].text).toBe(
     [
-      "3 routes · 7 components · 1 API route · 2 collections",
+      "3 routes · 7 components · 1 API route · 2 collections · 1 global",
       "page  /                 app/page.tsx",
       "api   /api/orders       GET POST",
       "page  /docs/[...slug]   app/docs/[...slug]/page.tsx",
@@ -59,7 +59,7 @@ it("answers rigora_get_structure for one route", async () => {
       "Layouts: app/layout.tsx",
       "Components: ProductCard (components/ProductCard.tsx), Nav (components/Nav.tsx)",
       "API: /api/orders (GET POST) → orders",
-      "Collections: orders",
+      "Collections: products, orders",
     ].join("\n"),
   );
   const api = await call({ path: "example-shop", route: "/api/orders" }, "rigora_get_structure");

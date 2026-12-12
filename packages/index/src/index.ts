@@ -1,6 +1,6 @@
 import type { Collection, Component, IndexedFile, IndexSummary, Route, Structure } from "@rigora/protocol";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
@@ -13,9 +13,12 @@ export { parseFile, routeOf };
 export { buildStructure, matchesRoute, resolveImport } from "./structure.ts";
 
 // Bump when parseFile's output changes, so old cache rows are thrown away.
-const SCHEMA = 2;
+const SCHEMA = 5;
 const sourceFile = /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/;
-const skipDirs = new Set(["node_modules", ".git", ".next", ".turbo", ".vercel", "dist", "build", "out", "coverage", "target"]);
+const skipDirs = new Set(["node_modules", "dist", "build", "out", "coverage", "target"]);
+// Hidden folders (.git, .next, .claude/worktrees, ...) and the folders above are never app source.
+// Folders with their own .git (nested repos, git worktrees) are skipped in walk().
+const skipped = (name: string) => name.startsWith(".") || skipDirs.has(name);
 
 // Decision 0006: the OS cache folder, not the user's repo.
 export function cacheDir(): string {
@@ -114,7 +117,7 @@ export class ProjectIndex {
       const abs = join(dir, e.name);
       const rel = relative(this.root, abs).split(sep).join("/");
       if (e.isDirectory()) {
-        if (!skipDirs.has(e.name) && !this.ig.ignores(rel + "/")) await this.walk(abs, out);
+        if (!skipped(e.name) && !this.ig.ignores(rel + "/") && !existsSync(join(abs, ".git"))) await this.walk(abs, out);
       } else if (e.isFile() && sourceFile.test(e.name) && !e.name.endsWith(".d.ts") && !this.ig.ignores(rel)) out.push(abs);
     }
     return out;
@@ -126,7 +129,7 @@ export class ProjectIndex {
     let timer: ReturnType<typeof setTimeout> | undefined;
     this.watcher = watch(this.root, { recursive: true }, (_event, filename) => {
       const rel = String(filename ?? "").split(sep).join("/");
-      if (rel.split("/").some((part) => skipDirs.has(part)) || (rel && this.ig.ignores(rel))) return;
+      if (rel.split("/").slice(0, -1).some(skipped) || (rel && this.ig.ignores(rel))) return;
       clearTimeout(timer);
       timer = setTimeout(() => this.update().then(onChange, onError), 50);
     });
@@ -154,7 +157,8 @@ export class ProjectIndex {
   }
 
   summary(): IndexSummary {
-    return { files: this.files.size, routes: this.routes.length, components: this.components.length, collections: this.collections.length, indexedAt: this.indexedAt };
+    const collections = this.collections.filter((c) => !c.global).length;
+    return { files: this.files.size, routes: this.routes.length, components: this.components.length, collections, indexedAt: this.indexedAt };
   }
 
   close(): void {

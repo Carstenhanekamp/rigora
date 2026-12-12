@@ -18,6 +18,11 @@ export interface Component {
   file: string;
   exported: boolean;
   props: string[];
+  propTypes: string[]; // "variant?: 'primary' | 'link'", or just the name when the type is not in the file
+  variants: string[]; // literal values of a `variant` prop
+  shape: string; // intrinsic JSX tags in source order, "button>span"
+  root?: string; // outermost intrinsic tag
+  text?: string; // first literal text in the JSX
 }
 
 export interface Route {
@@ -82,3 +87,15 @@ export type IndexStatus =
   | { state: "indexing" }
   | { state: "ready"; summary: IndexSummary }
   | { state: "error"; message: string };
+
+export interface SimilarComponent {
+  key: string; // file#name
+  reason: "props" | "shape" | "name";
+}
+
+export interface ComponentInfo extends Component {
+  screen: boolean; // default export of a page file
+  usedIn: string[]; // page routes that reach it through any chain of imports
+  similar: SimilarComponent[];
+  duplicate: boolean; // looks like a component that is used more: probably a copy
+}

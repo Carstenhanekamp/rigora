@@ -1,5 +1,5 @@
 import type { Collection, Component, IndexedFile, Route } from "@rigora/protocol";
-import { Node, Project, SyntaxKind, type ObjectLiteralExpression, type ParameterDeclaration, type SourceFile } from "ts-morph";
+import { Node, Project, SyntaxKind, type JsxOpeningElement, type ObjectLiteralExpression, type ParameterDeclaration, type SourceFile, type TypeNode } from "ts-morph";
 
 // Syntax only: no type checker, no other files. One in-memory project is reused per process.
 const project = new Project({ useInMemoryFileSystem: true, compilerOptions: { allowJs: true, jsx: 4 /* preserve */ } });
@@ -55,26 +55,62 @@ function componentsOf(sf: SourceFile, file: string, exports: string[]): Componen
     if (pascal.test(d.getName()) && (Node.isArrowFunction(init) || Node.isFunctionExpression(init)) && hasJsx(init))
       found.push({ name: d.getName(), fn: init, isDefault: false, param: init.getParameters()[0] });
   }
-  return found.map(({ name, isDefault, param }) => ({
-    name,
-    file,
-    exported: isDefault || exports.includes(name),
-    props: param ? propsOf(sf, param) : [],
-  }));
+  return found.map(({ name, fn, isDefault, param }) => {
+    const props = param ? propsOf(sf, param) : [];
+    const tags = fn
+      .getDescendants()
+      .filter((d) => Node.isJsxOpeningElement(d) || Node.isJsxSelfClosingElement(d))
+      .map((d) => (d as JsxOpeningElement).getTagNameNode().getText())
+      .filter((tag) => /^[a-z]/.test(tag));
+    const text = fn
+      .getDescendantsOfKind(SyntaxKind.JsxText)
+      .map((t) => t.getText().replace(/\s+/g, " ").trim())
+      .find(Boolean);
+    return {
+      name,
+      file,
+      exported: isDefault || exports.includes(name),
+      props: props.map((p) => p.name),
+      propTypes: props.map((p) => (p.type ? `${p.name}${p.optional ? "?" : ""}: ${p.type}` : p.name)),
+      variants: variantsOf(props.find((p) => p.name === "variant")?.node),
+      shape: tags.slice(0, 40).join(">"),
+      ...(tags[0] ? { root: tags[0] } : {}),
+      ...(text ? { text: text.slice(0, 40) } : {}),
+    };
+  });
 }
 
-// Prop names from an inline type, an interface or type alias in the same file, or the destructuring.
-function propsOf(sf: SourceFile, param: ParameterDeclaration): string[] {
+type Prop = { name: string; optional: boolean; type?: string; node?: TypeNode };
+
+// Props from an inline type, an interface or type alias in the same file, or the destructuring.
+function propsOf(sf: SourceFile, param: ParameterDeclaration): Prop[] {
   let type = param.getTypeNode();
   if (Node.isTypeReference(type)) {
     const name = type.getTypeName().getText();
     const decl = sf.getInterface(name) ?? sf.getTypeAlias(name)?.getTypeNode();
     if (decl) type = decl as typeof type;
   }
-  if (Node.isTypeLiteral(type) || Node.isInterfaceDeclaration(type)) return type.getProperties().map((p) => p.getName());
+  if (Node.isTypeLiteral(type) || Node.isInterfaceDeclaration(type))
+    return type.getProperties().map((p) => {
+      const node = p.getTypeNode();
+      return { name: p.getName(), optional: p.hasQuestionToken(), type: node?.getText().replace(/\s+/g, " "), node };
+    });
   const binding = param.getNameNode();
-  if (Node.isObjectBindingPattern(binding)) return binding.getElements().map((e) => (e.getPropertyNameNode() ?? e.getNameNode()).getText());
+  if (Node.isObjectBindingPattern(binding))
+    return binding
+      .getElements()
+      .filter((e) => !e.getDotDotDotToken())
+      .map((e) => ({ name: (e.getPropertyNameNode() ?? e.getNameNode()).getText(), optional: false }));
   return [];
+}
+
+// 'primary' | 'secondary' → ["primary", "secondary"]
+function variantsOf(type?: TypeNode): string[] {
+  const parts = Node.isUnionTypeNode(type) ? type.getTypeNodes() : type ? [type] : [];
+  return parts.flatMap((t) => {
+    const lit = Node.isLiteralTypeNode(t) ? t.getLiteral() : undefined;
+    return Node.isStringLiteral(lit) ? [lit.getLiteralValue()] : [];
+  });
 }
 
 // Objects typed as, or checked with `satisfies`, Payload's CollectionConfig or GlobalConfig.

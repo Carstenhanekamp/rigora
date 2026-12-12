@@ -48,6 +48,7 @@ const methods: Record<string, Handler> = {
   },
   "index.status": async () => status,
   "structure.get": async () => index?.structure() ?? null,
+  "components.get": async () => index?.componentInfo() ?? null,
   "user.get": async () => ({ name: await readGitUser() }),
 };
 

@@ -25,9 +25,9 @@ it("answers rigora_project_info in four lines", async () => {
   expect(result.content[0].text).toBe(
     [
       "example-shop · Next.js + Payload",
-      "16 files",
+      "18 files",
       join(fixtures, "example-shop"),
-      "Index: 5 routes · 7 components · 2 collections",
+      "Index: 5 routes · 9 components · 2 collections",
     ].join("\n"),
   );
 });
@@ -42,7 +42,7 @@ it("answers rigora_get_structure with the route list", async () => {
   const result = await call({ path: "example-shop" }, "rigora_get_structure");
   expect(result.content[0].text).toBe(
     [
-      "3 routes · 7 components · 1 API route · 2 collections · 1 global",
+      "3 routes · 9 components · 1 API route · 2 collections · 1 global",
       "page  /                 app/page.tsx",
       "api   /api/orders       GET POST",
       "page  /docs/[...slug]   app/docs/[...slug]/page.tsx",
@@ -65,5 +65,28 @@ it("answers rigora_get_structure for one route", async () => {
   const api = await call({ path: "example-shop", route: "/api/orders" }, "rigora_get_structure");
   expect(api.content[0].text).toBe(["/api/orders · api · GET POST", "Collections: orders", "Fetched by: ProductCard (components/ProductCard.tsx)"].join("\n"));
   const missing = await call({ path: "example-shop", route: "/nope" }, "rigora_get_structure");
+  expect(missing.isError).toBe(true);
+});
+
+it("answers rigora_list_components with the list, the duplicates and one component", async () => {
+  const list = await call({ path: "example-shop" }, "rigora_list_components");
+  const lines = list.content[0].text.split("\n");
+  expect(lines[0]).toBe("6 components · 3 screens · 2 near-duplicates");
+  expect(lines).toContain("ProductPage    app/(shop)/products/[slug]/page.tsx  screen /products/[slug]");
+  expect(lines).toContain("Button         components/Button.tsx  used in 1");
+  expect(lines).toContain("CtaButton      components/CtaButton.tsx  used in 0  near-duplicate");
+  const dupes = await call({ path: "example-shop", duplicates: true }, "rigora_list_components");
+  expect(dupes.content[0].text.split("\n")).toHaveLength(3);
+  const one = await call({ path: "example-shop", name: "PrimaryButton" }, "rigora_list_components");
+  expect(one.content[0].text).toBe(
+    [
+      "PrimaryButton · component · components/PrimaryButton.tsx",
+      'Props: variant?: "primary"; onClick?: () => void; children: ReactNode',
+      "Variants: primary",
+      "Used in: no page",
+      "Looks like: Button (components/Button.tsx, same props)",
+    ].join("\n"),
+  );
+  const missing = await call({ path: "example-shop", name: "Nope" }, "rigora_list_components");
   expect(missing.isError).toBe(true);
 });

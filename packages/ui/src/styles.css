@@ -1,0 +1,47 @@
+@import "tailwindcss";
+@import "../../../docs/design/tokens.css";
+@source "./";
+
+/* Colours from the tokens as Tailwind utilities (bg-surface, text-fg-2, border-line, ...).
+   Sizes and radii are used directly: h-(--size-button), rounded-(--radius-card). */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
+  --color-inner: var(--inner);
+  --color-tile: var(--tile);
+  --color-line: var(--line);
+  --color-fg: var(--text);
+  --color-fg-2: var(--text-2);
+  --color-fg-3: var(--text-3);
+  --color-accent-4: var(--accent-4);
+  --color-accent-5: var(--accent-5);
+  --color-accent-6: var(--accent-6);
+  --color-chip-bg: var(--chip-bg);
+  --color-chip-fg: var(--chip-fg);
+  --color-error-fg: var(--error-fg);
+  --color-error-bg: var(--error-bg);
+  --color-warning-fg: var(--warning-fg);
+  --color-warning-bg: var(--warning-bg);
+  --color-live-fg: var(--live-fg);
+  --color-live-bg: var(--live-bg);
+  --color-live-dot: var(--live-dot);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}

@@ -41,3 +41,7 @@ desktop.ini
 *.log
 npm-debug.log*
 pnpm-debug.log*
+
+# Built sidecar
+apps/desktop/sidecar/dist/
+apps/desktop/src-tauri/binaries/

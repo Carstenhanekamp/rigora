@@ -1,0 +1,35 @@
+{
+  "name": "@rigora/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev:web": "node scripts/build-sidecar.mjs && vite",
+    "build:web": "node scripts/build-sidecar.mjs && vite build",
+    "tauri": "tauri",
+    "typecheck": "tsc -p . && tsc -p sidecar"
+  },
+  "dependencies": {
+    "@rigora/core": "workspace:*",
+    "@rigora/mcp": "workspace:*",
+    "@rigora/protocol": "workspace:*",
+    "@rigora/ui": "workspace:*",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-dialog": "2.9.0",
+    "@tauri-apps/plugin-shell": "2.6.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@tauri-apps/cli": "2.13.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "esbuild": "0.28.2",
+    "postject": "1.0.0-alpha.6",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.2"
+  }
+}

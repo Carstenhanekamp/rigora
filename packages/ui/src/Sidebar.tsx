@@ -7,7 +7,7 @@ export interface NavItem {
   label: string;
   icon: ReactNode;
   count?: number;
-  countTone?: "error" | "warning"; // default error
+  countTone?: "error" | "warning" | "neutral"; // default error
 }
 
 export interface SidebarProps {

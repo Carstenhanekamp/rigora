@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
 import { readGitOverview } from "@rigora/adapters";
-import { buildIssues, readIgnored, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
+import { buildIssues, logDecision, readIgnored, readMemory, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -78,6 +78,30 @@ const text = (body: string) => ({ content: [{ type: "text" as const, text: body 
 const failure = (error: unknown) => ({ isError: true, content: [{ type: "text" as const, text: (error as Error).message }] });
 
 const reasons = { props: "same props", shape: "same JSX", name: "similar name" } as const;
+
+// Without an id: one line per item, inbox left out (it is per computer, not the project's). With an id: its text.
+export function formatMemory(m: Awaited<ReturnType<typeof readMemory>>, id?: string): string {
+  const items = m.items.filter((i) => i.kind !== "inbox");
+  if (id) {
+    const body = items.some((i) => i.id === id) ? m.texts.get(id) : undefined;
+    if (body === undefined) throw new Error(`No memory item ${id}; call without an id for the list`);
+    return body;
+  }
+  if (!items.length) return "No memory yet: no AGENTS.md, decisions or plans.";
+  const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
+  return [
+    `${items.filter((i) => i.kind === "decision").length} decisions · ${items.filter((i) => i.kind === "plan").length} plans · always loaded ${kb(m.budget)} of ${kb(m.advised)}`,
+    ...items.map((i) => `${i.kind.padEnd(8)} ${i.load === "always" ? "always " : "request"}  ${i.id}  ${i.title}${i.step ? ` (${i.step})` : ""}`),
+  ].join("\n");
+}
+
+// The always-loaded decisions and plans, for the server's instructions. AGENTS.md is left out: clients read it themselves.
+export async function memoryInstructions(root: string): Promise<string | undefined> {
+  const m = await readMemory(root).catch(() => undefined);
+  const always = m?.items.filter((i) => i.load === "always" && (i.kind === "decision" || i.kind === "plan")) ?? [];
+  const base = "Rigora knows this project's structure, components, Git and memory. Read decisions and plans with rigora_read_memory; record new decisions with rigora_log_decision.";
+  return [base, ...always.map((i) => `--- ${i.id}\n${m!.texts.get(i.id)}`)].join("\n\n");
+}
 
 // Without a name: counts and one line per component, PAGE at a time. With a name: its props, use and look-alikes.
 export function formatComponents(list: ComponentInfo[], name?: string, duplicates = false, cursor = 0): string {
@@ -164,8 +188,9 @@ export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored
 
 // cwd: the folder a relative or missing path is read from (the user's project, not this repo).
 // readGit: replaced in tests, where the fixture sits inside this repo. active: the tools of the profile; all when left out.
-export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), readGit = readGitOverview, active?: Set<string>): McpServer {
-  const server = new McpServer({ name: "rigora", version: "0.0.0" });
+// instructions: the project's always-loaded memory, sent to every client when it connects.
+export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), readGit = readGitOverview, active?: Set<string>, instructions?: string): McpServer {
+  const server = new McpServer({ name: "rigora", version: "0.0.0" }, { instructions });
   // Only the tools of the active profile are registered, and every call is noted for the MCP screen.
   const register = ((name: string, config: unknown, handler: (...args: unknown[]) => unknown) => {
     if (active && !active.has(name)) return;
@@ -275,6 +300,48 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
   );
 
+  register(
+    "rigora_read_memory",
+    {
+      description:
+        "The project's memory: without an id, one line per item (AGENTS.md, decisions in .rigora/memory, plans in .rigora/plans) with its id, title and whether it is always loaded; with an id, that item's Markdown.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        id: z.string().optional().describe('Item id from the list, for example ".rigora/memory/0003-payload.md"'),
+      },
+    },
+    async ({ path, id }) => {
+      try {
+        const project = await readProject(resolve(cwd, path ?? "."));
+        return text(formatMemory(await readMemory(project.path), id));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  register(
+    "rigora_log_decision",
+    {
+      description: "Records a decision as a new Markdown file in .rigora/memory (one file per decision, numbered). Use it after a real choice between options, with the reason.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        title: z.string().min(3).describe("Short title, for example \"Invoices as a Payload collection\""),
+        context: z.string().min(1).describe("Why a choice was needed"),
+        decision: z.string().min(1).describe("What was chosen, and why"),
+        consequences: z.string().optional().describe("What follows from it"),
+      },
+    },
+    async ({ path, title, context, decision, consequences }) => {
+      try {
+        const project = await readProject(resolve(cwd, path ?? "."));
+        return text(`Saved ${await logDecision(project.path, { title, context, decision, consequences })}`);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
   return server;
 }
 
@@ -284,7 +351,7 @@ export async function startMcpServer(folder = process.argv[3]): Promise<void> {
   if (folder && !existsSync(folder)) throw new Error(`rigora mcp: folder not found: ${folder}`);
   const cwd = folder ?? process.env.INIT_CWD ?? process.cwd();
   const active = activeTools(await readMcpConfig(cwd));
-  await createMcpServer(cwd, readGitOverview, active).connect(new StdioServerTransport());
+  await createMcpServer(cwd, readGitOverview, active, await memoryInstructions(cwd)).connect(new StdioServerTransport());
 }
 
 export type Calls = Record<string, { tool: string; at: number }>; // by client name

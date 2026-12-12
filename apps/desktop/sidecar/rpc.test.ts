@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
@@ -32,4 +32,21 @@ it("reports unknown methods, bad JSON and failures", async () => {
   expect(bad.error.code).toBe(-32700);
   const failed = JSON.parse((await handleLine('{"jsonrpc":"2.0","id":3,"method":"project.open","params":{"path":"/nope"}}'))!);
   expect(failed).toMatchObject({ id: 3, error: { code: -32000 } });
+});
+
+it("saves memory only over the text the edit started from", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rigora-rpc-mem-"));
+  mkdirSync(join(root, ".rigora", "plans"), { recursive: true });
+  const plan = join(root, ".rigora", "plans", "0001-blog.md");
+  writeFileSync(plan, "---\nstep: build\n---\n# Blog\n");
+  const rpc = async (method: string, params: object) => JSON.parse((await handleLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method, params }), () => {}))!);
+  await rpc("project.open", { path: root });
+  const id = ".rigora/plans/0001-blog.md";
+  const base = (await rpc("memory.read", { id })).result;
+  writeFileSync(plan, "---\nstep: check\n---\n# Blog\n"); // Claude Code moves the plan on meanwhile
+  expect((await rpc("memory.save", { id, base, text: base + "\nMine\n" })).error.message).toContain("intussen gewijzigd");
+  expect(readFileSync(plan, "utf8")).toContain("step: check");
+  const now = (await rpc("memory.read", { id })).result;
+  expect((await rpc("memory.save", { id, base: now, text: now + "Mine\n" })).result.items[0].id).toBe(id);
+  expect((await rpc("memory.read", { id: "../../etc/passwd" })).error.message).toContain("No memory item");
 });

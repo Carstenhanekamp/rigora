@@ -1,4 +1,4 @@
-import type { ComponentInfo, GitOverview, IndexStatus, Issue, Project } from "@rigora/protocol";
+import type { ComponentInfo, GitOverview, IndexStatus, Issue, Memory, Project } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
@@ -8,6 +8,7 @@ import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { GitPage, type GitLoad } from "./Git.tsx";
 import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
 import { McpPage } from "./Mcp.tsx";
+import { MemoryPage, type Drafts, type MemoryLoad } from "./Memory.tsx";
 import { OverviewPage } from "./Overview.tsx";
 import { StructurePage } from "./Structure.tsx";
 
@@ -65,6 +66,17 @@ const navItems: NavItem[] = [
     ),
   },
   {
+    id: "memory",
+    label: "Geheugen",
+    countTone: "neutral", // new notes in the inbox are not a problem
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 3.5h9.5a2 2 0 0 1 2 2V17H6a2 2 0 0 1-2-2z" />
+        <path d="M4 15a2 2 0 0 1 2-2h9.5" />
+      </svg>
+    ),
+  },
+  {
     id: "git",
     label: "Git en omgevingen",
     icon: (
@@ -116,7 +128,8 @@ export function App() {
   const [components, setComponents] = useState<ComponentsLoad>({ state: "loading" });
   const [git, setGit] = useState<GitLoad>({ state: "loading" });
   const [issues, setIssues] = useState<IssuesLoad>({ state: "loading" });
-  const [decisions, setDecisions] = useState<number>();
+  const [memory, setMemory] = useState<MemoryLoad>({ state: "loading" });
+  const [drafts, setDrafts] = useState<Drafts>({}); // unsaved edits survive a page or project switch
   const [focus, setFocus] = useState<{ route: string; component: string }>();
 
   async function openProject(path: string) {
@@ -170,6 +183,15 @@ export function App() {
       if (ticket === opening.current) setGit({ state: "error", message: (error as Error).message });
     }
   }
+  async function fetchMemory() {
+    const ticket = opening.current;
+    try {
+      const m = await call<Memory | null>("memory.get");
+      if (m && ticket === opening.current) setMemory({ state: "ready", memory: m });
+    } catch (error) {
+      if (ticket === opening.current) setMemory({ state: "error", message: (error as Error).message });
+    }
+  }
   async function fetchIssues() {
     const ticket = opening.current;
     try {
@@ -180,13 +202,12 @@ export function App() {
     }
   }
   useEffect(() => {
-    const ticket = opening.current;
     if (index?.state === "ready") {
       fetchGit();
       fetchIssues();
-      call<number | null>("memory.count").then((n) => ticket === opening.current && setDecisions(n ?? undefined), () => {});
+      fetchMemory();
     } else if (index?.state === "error") setIssues({ state: "error", message: index.message });
-    else if (!index) (setGit({ state: "loading" }), setIssues({ state: "loading" }), setDecisions(undefined));
+    else if (!index) (setGit({ state: "loading" }), setIssues({ state: "loading" }), setMemory({ state: "loading" }));
   }, [index]);
 
   useEffect(() => {
@@ -203,6 +224,7 @@ export function App() {
     issues: { count: openIssues.length, countTone: openIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     components: { count: duplicates },
     git: { count: failing },
+    memory: { count: memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "inbox").length : 0 },
   };
   const nav = navItems.map((item) => ({ ...item, ...counts[item.id] }));
   const navigate = (id: string) => (setFocus(undefined), setPage(id));
@@ -246,10 +268,12 @@ export function App() {
             }}
             onOpenArea={navigate}
           />
+        ) : project && page === "memory" ? (
+          <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} onRetry={fetchMemory} onChange={(m) => setMemory({ state: "ready", memory: m })} />
         ) : project && page === "mcp" ? (
           <McpPage key={project.path} project={project} />
         ) : project && page === "overview" ? (
-          <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={decisions} onOpenIssues={() => navigate("issues")} />
+          <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "decision").length : undefined} onOpenIssues={() => navigate("issues")} />
         ) : project && page === "components" ? (
           <ComponentsPage
             key={project.path}

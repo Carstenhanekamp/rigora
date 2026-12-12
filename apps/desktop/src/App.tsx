@@ -37,7 +37,7 @@ function indexLine(index: IndexStatus | undefined, now: number) {
   if (index.state === "indexing") return { tone: "busy", text: "Index bijwerken…" } as const;
   if (index.state === "error") return { tone: "error", text: "Index mislukt", title: index.message } as const;
   const files = index.summary.files.toLocaleString("nl-NL");
-  return { tone: "ok", text: `Index actueel · ${files} bestanden · ${ago(now - index.summary.indexedAt)}` } as const;
+  return { tone: "ok", text: "Index actueel", detail: `${files} bestanden · ${ago(now - index.summary.indexedAt)}` } as const;
 }
 
 const stack = (p: Project) => (p.framework === "nextjs" ? "Next.js" : "Onbekend framework") + (p.payload ? " · Payload" : "");

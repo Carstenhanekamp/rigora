@@ -22,7 +22,7 @@ Targets: a first index of a 500-file project within 10 s, an update after a chan
 6. **Watcher** (decision 0005): in the sidecar, `fs.watch` recursive on the project, filtered by `.gitignore` (package `ignore`) plus `node_modules` and `.git`. A change re-reads that file and sends a JSON-RPC notification `index.changed` to the app.
 7. **Sidecar methods**: `project.open` also starts the index; `index.status` returns the current state, also sent as the notification `index.changed`.
 8. **MCP**: `rigora_project_info` gets a fourth line with the index; in `rigora mcp` the index is brought up to date from the cache on each call (no watcher there).
-9. **Screen**: the index status card at the bottom of the sidebar, as on the Main board: "Index bijwerken…", "Index actueel · 214 bestanden · 12 s geleden", or an error line.
+9. **Screen**: the index status card at the bottom of the sidebar, as on the Main board: "Index bijwerken…", "Index actueel" with "214 bestanden · 12 s geleden" below it, or an error line.
 10. **Tests and timing**: Vitest against the fixture (exact routes, components, collections), cache reuse, watcher update; a script that generates a 500-file project and prints the timings.
 
 ## Packages

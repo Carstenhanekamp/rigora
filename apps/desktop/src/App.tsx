@@ -221,7 +221,7 @@ export function App() {
             onRetry={() => fetchGit(true)}
             onFetch={async () => {
               await call("git.fetch").catch(() => {}); // offline: show what is known locally
-              await fetchGit(true);
+              await Promise.all([fetchGit(true), fetchIssues()]);
             }}
           />
         ) : project && page === "issues" ? (

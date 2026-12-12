@@ -53,11 +53,11 @@ export function OverviewPage({
               <h2 className="m-0 text-(length:--text-ui) font-semibold">Commits</h2>
               <span className="text-(length:--text-sm) text-fg-2">laatste {DAYS} dagen</span>
             </div>
-            {git.state === "loading" ? <PanelSkeleton /> : overview ? <CommitChart git={overview} /> : <Empty text="Geen Git-repository" />}
+            {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <CommitChart git={overview} /> : <Empty text="Geen Git-repository" />}
           </section>
           <section className={`${card} flex min-w-0 flex-[1_1_320px] flex-col p-4`}>
             <h2 className="m-0 mb-2 text-(length:--text-ui) font-semibold">Omgevingen</h2>
-            {git.state === "loading" ? <PanelSkeleton /> : overview ? <Environments git={overview} /> : <Empty text="Geen Git-repository" />}
+            {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <Environments git={overview} /> : <Empty text="Geen Git-repository" />}
           </section>
         </div>
 
@@ -125,10 +125,11 @@ function Environments({ git }: { git: GitOverview }) {
 // Commits per day, you against Claude Code; others count as you would not tell them apart here.
 function CommitChart({ git }: { git: GitOverview }) {
   const [hover, setHover] = useState<number>();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const days = Array.from({ length: DAYS }, (_, i) => today.getTime() - (DAYS - 1 - i) * 86_400_000);
-  const count = (claude: boolean) => days.map((d) => git.commits.filter((c) => c.date >= d && c.date < d + 86_400_000 && (c.who === "claude") === claude).length);
+  // Calendar days in local time, so a day with a clock change still starts at midnight.
+  const now = new Date();
+  const day = (k: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - k).getTime();
+  const days = Array.from({ length: DAYS }, (_, i) => day(DAYS - 1 - i));
+  const count = (claude: boolean) => days.map((d, i) => git.commits.filter((c) => c.date >= d && c.date < (days[i + 1] ?? day(-1)) && (c.who === "claude") === claude).length);
   const you = count(false);
   const claude = count(true);
   const W = 640;
@@ -144,7 +145,7 @@ function CommitChart({ git }: { git: GitOverview }) {
     <div className="mt-2">
       <div className="text-2xl font-semibold tabular-nums">{total}</div>
       <div className="relative mt-2">
-        <svg role="img" aria-label={`${total} commits in ${DAYS} dagen`} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block h-36 w-full">
+        <svg aria-hidden="true" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block h-36 w-full">
           <path d={line(you)} fill="none" stroke="var(--color-fg)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
           <path d={line(claude)} fill="none" stroke={CLAUDE} strokeWidth={2} vectorEffect="non-scaling-stroke" />
           {hover !== undefined && <path d={`M${hover * step} 0V${H}`} stroke="var(--color-line)" vectorEffect="non-scaling-stroke" />}
@@ -165,6 +166,25 @@ function CommitChart({ git }: { git: GitOverview }) {
           </div>
         )}
       </div>
+      <table className="sr-only">
+        <caption>Commits per dag</caption>
+        <thead>
+          <tr>
+            <th scope="col">Dag</th>
+            <th scope="col">Jij en anderen</th>
+            <th scope="col">Claude Code</th>
+          </tr>
+        </thead>
+        <tbody>
+          {days.map((d, i) => (
+            <tr key={d}>
+              <th scope="row">{fmt(d)}</th>
+              <td>{you[i]}</td>
+              <td>{claude[i]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
       <div className="flex justify-between pt-1.5 text-(length:--text-xs) text-fg-3">
         <span>{fmt(days[0])}</span>
         <span>{fmt(days[DAYS / 2])}</span>

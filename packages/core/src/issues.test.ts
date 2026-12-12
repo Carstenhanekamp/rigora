@@ -1,5 +1,5 @@
 import type { ComponentInfo, GitOverview } from "@rigora/protocol";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -49,5 +49,20 @@ describe("issues", () => {
     expect(marked[0].ignored).toBe(true);
     await setIgnored(root, "git:ci-failed:x", false);
     expect(JSON.parse(readFileSync(join(root, ".rigora", "ignored.json"), "utf8"))).toEqual([]);
+  });
+
+  it("keeps every ignore when clicks overlap, and leaves a broken file alone", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rigora-issues-"));
+    await Promise.all(["a", "b", "c"].map((k) => setIgnored(root, k, true)));
+    expect((await readIgnored(root)).map((x) => x.key).sort()).toEqual(["a", "b", "c"]);
+    expect(readdirSync(join(root, ".rigora"))).toEqual(["ignored.json"]); // no temp files left
+
+    const broken = mkdtempSync(join(tmpdir(), "rigora-issues-"));
+    mkdirSync(join(broken, ".rigora"));
+    const conflict = '<<<<<<< HEAD\n[{"key":"a","at":1}]\n=======\n[]\n>>>>>>> other\n';
+    writeFileSync(join(broken, ".rigora", "ignored.json"), conflict);
+    expect(await readIgnored(broken)).toEqual([]);
+    await expect(setIgnored(broken, "z", true)).rejects.toThrow("kan niet worden gelezen");
+    expect(readFileSync(join(broken, ".rigora", "ignored.json"), "utf8")).toBe(conflict);
   });
 });

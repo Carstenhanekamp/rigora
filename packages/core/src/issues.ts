@@ -1,6 +1,7 @@
 import type { ComponentInfo, GitOverview, Issue } from "@rigora/protocol";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { writeJson } from "./write.ts";
 
 // Every finding as one kind of object (project document 2.5). Errors first, then newest first.
 export function buildIssues(components: ComponentInfo[] | undefined, git: GitOverview | null | undefined): Issue[] {
@@ -36,23 +37,34 @@ export function buildIssues(components: ComponentInfo[] | undefined, git: GitOve
 type Ignored = { key: string; at: number }[];
 const file = (root: string) => join(root, ".rigora", "ignored.json");
 
-export async function readIgnored(root: string): Promise<Ignored> {
-  try {
-    const list = JSON.parse(await readFile(file(root), "utf8"));
-    return Array.isArray(list) ? list.filter((x) => typeof x?.key === "string") : [];
-  } catch {
-    return []; // missing or broken: nothing ignored
-  }
+function parse(text: string): Ignored {
+  const list = JSON.parse(text);
+  if (!Array.isArray(list)) throw new Error("ignored.json is not a list");
+  return list.filter((x) => typeof x?.key === "string");
 }
 
-// Written through a temporary file, so a crash never leaves half a list.
-export async function setIgnored(root: string, key: string, ignored: boolean): Promise<void> {
-  const list = (await readIgnored(root)).filter((x) => x.key !== key);
-  if (ignored) list.push({ key, at: Date.now() });
-  await mkdir(join(root, ".rigora"), { recursive: true });
-  const tmp = `${file(root)}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify(list, null, 2) + "\n");
-  await rename(tmp, file(root));
+// For showing: a missing or broken file means nothing is ignored.
+export async function readIgnored(root: string): Promise<Ignored> {
+  return readFile(file(root), "utf8").then(parse).catch(() => []);
+}
+
+// Writes run one after another, so two quick clicks never lose one. A broken file (a merge conflict, say)
+// is left alone with an error instead of being replaced by a list of one.
+let queue: Promise<unknown> = Promise.resolve();
+export function setIgnored(root: string, key: string, ignored: boolean): Promise<void> {
+  const run = queue.then(async () => {
+    const text = await readFile(file(root), "utf8").catch((e) => (e.code === "ENOENT" ? "[]" : Promise.reject(e)));
+    let list: Ignored;
+    try {
+      list = parse(text).filter((x) => x.key !== key);
+    } catch {
+      throw new Error(`${file(root)} kan niet worden gelezen; los het eerst op (bijvoorbeeld een mergeconflict)`);
+    }
+    if (ignored) list.push({ key, at: Date.now() });
+    await writeJson(file(root), list);
+  });
+  queue = run.catch(() => {});
+  return run;
 }
 
 export const withIgnored = (issues: Issue[], ignored: Ignored): Issue[] => {

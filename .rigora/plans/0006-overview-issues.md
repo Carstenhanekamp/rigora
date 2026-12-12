@@ -1,6 +1,6 @@
 ---
 status: approved
-step: check
+step: ship
 branch: feat/overview
 ---
 
@@ -52,4 +52,4 @@ Ignored issues are stored in the user's repo in `.rigora/ignored.json` (`[{ key,
 - [x] Issues and Overzicht screens with loading, empty and error states; Overzicht is the start page
 - [x] Docs
 - [x] Browser preview on a real project and the fixture
-- [ ] Review
+- [x] Review (subagent): overlapping ignores, a broken ignored.json kept intact, calendar days across clock changes, errors when ignoring, labels per row, chart values for screen readers, issues refresh with Ophalen

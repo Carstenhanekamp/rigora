@@ -40,7 +40,8 @@ export function IssuesPage({
   onOpenArea: (area: IssueArea) => void;
 }) {
   const [tab, setTab] = useState<"open" | "ignored">("open");
-  const [busy, setBusy] = useState<string>();
+  const [busy, setBusy] = useState<Set<string>>(new Set());
+  const [failed, setFailed] = useState<{ key: string; message: string }>();
   const all = load.state === "ready" ? load.issues : [];
   const open = all.filter((i) => !i.ignored);
   const ignored = all.filter((i) => i.ignored);
@@ -48,8 +49,11 @@ export function IssuesPage({
   const groups = tab === "open" ? ([["Fouten", errors], ["Waarschuwingen", open.filter((i) => i.severity === "warning")]] as const) : ([["Genegeerd", ignored]] as const);
 
   const toggle = async (i: Issue) => {
-    setBusy(i.key);
-    await onIgnore(i.key, !i.ignored).finally(() => setBusy(undefined));
+    setBusy((b) => new Set(b).add(i.key));
+    setFailed(undefined);
+    await onIgnore(i.key, !i.ignored)
+      .catch((error) => setFailed({ key: i.key, message: (error as Error).message }))
+      .finally(() => setBusy((b) => (b.delete(i.key), new Set(b))));
   };
 
   return (
@@ -102,11 +106,16 @@ export function IssuesPage({
                       <div className="min-w-0 flex-1">
                         <div className="font-medium">{i.title}</div>
                         {placeOf(i) && <div className={`mt-0.5 truncate text-(length:--text-xs) text-fg-2 ${mono}`}>{placeOf(i)}</div>}
+                        {failed?.key === i.key && (
+                          <div role="alert" className="mt-0.5 text-(length:--text-sm) text-error-fg">
+                            {failed.message}
+                          </div>
+                        )}
                       </div>
-                      <Button variant="ghost" onPress={() => onOpenArea(i.area)}>
+                      <Button variant="ghost" aria-label={`${areaLabel[i.area]}: ${i.title}`} onPress={() => onOpenArea(i.area)}>
                         {areaLabel[i.area]}
                       </Button>
-                      <Button variant="ghost" isDisabled={busy === i.key} onPress={() => toggle(i)}>
+                      <Button variant="ghost" aria-label={`${i.ignored ? "Terugzetten" : "Negeren"}: ${i.title}`} isDisabled={busy.has(i.key)} onPress={() => toggle(i)}>
                         {i.ignored ? "Terugzetten" : "Negeren"}
                       </Button>
                     </li>

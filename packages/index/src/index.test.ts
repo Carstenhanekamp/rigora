@@ -2,7 +2,7 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseFile, ProjectIndex, routeOf } from "./index.ts";
+import { matchesRoute, parseFile, ProjectIndex, routeOf } from "./index.ts";
 
 const fixture = join(import.meta.dirname, "..", "..", "..", "fixtures", "example-shop");
 const temps: string[] = [];
@@ -32,6 +32,7 @@ describe("ProjectIndex", () => {
       ["Button", ["variant", "onClick", "children"]],
       ["DocsPage", []],
       ["Layout", ["children"]],
+      ["Nav", []],
       ["Page", []],
       ["ProductCard", ["name", "price"]],
       ["ProductPage", ["params"]],
@@ -40,7 +41,7 @@ describe("ProjectIndex", () => {
       { slug: "orders", file: "collections/Orders.ts", fields: [{ name: "product", type: "relationship" }, { name: "quantity", type: "number" }] },
       { slug: "products", file: "collections/Products.ts", fields: [{ name: "title", type: "text" }, { name: "price", type: "number" }] },
     ]);
-    expect(index.summary()).toMatchObject({ files: 10, routes: 5, components: 6, collections: 2 });
+    expect(index.summary()).toMatchObject({ files: 11, routes: 5, components: 7, collections: 2 });
   });
 
   it("parses only changed files when a project is opened again", async () => {
@@ -51,14 +52,14 @@ describe("ProjectIndex", () => {
     const first = new ProjectIndex(project, cache);
     await first.update();
     first.close();
-    expect(first.parsed).toBe(10);
+    expect(first.parsed).toBe(11);
 
     writeFileSync(join(project, "components", "Badge.tsx"), "export const Badge = ({ tone }: { tone: string }) => <span>{tone}</span>;\n");
     const second = new ProjectIndex(project, cache);
     await second.update();
     second.close();
     expect(second.parsed).toBe(1);
-    expect(second.summary().components).toBe(7);
+    expect(second.summary().components).toBe(8);
   });
 
   it("skips ignored files and folders", async () => {
@@ -71,7 +72,7 @@ describe("ProjectIndex", () => {
     const index = new ProjectIndex(project, temp());
     await index.update();
     index.close();
-    expect(index.summary().files).toBe(10);
+    expect(index.summary().files).toBe(11);
   });
 
   it("updates after a file is saved", async () => {
@@ -88,16 +89,53 @@ describe("ProjectIndex", () => {
   });
 });
 
+describe("structure", () => {
+  it("links pages to components, API routes and collections in the example shop", async () => {
+    const index = new ProjectIndex(fixture, temp());
+    await index.update();
+    index.close();
+    const { routes, components } = index.structure();
+    const route = (path: string, kind = "page") => routes.find((r) => r.path === path && r.kind === kind)!;
+
+    expect(route("/products/[slug]")).toMatchObject({
+      client: false,
+      layouts: ["app/layout.tsx"],
+      components: ["components/ProductCard.tsx#ProductCard", "components/Nav.tsx#Nav"],
+      apis: ["/api/orders"],
+      collections: ["orders"],
+    });
+    expect(route("/docs/[...slug]").client).toBe(true);
+    expect(route("/api/orders", "api").collections).toEqual(["orders"]);
+    const card = components.find((c) => c.name === "ProductCard")!;
+    expect(card).toMatchObject({ client: true, usedIn: ["/products/[slug]"], apis: ["/api/orders"] });
+    expect(components.find((c) => c.name === "Nav")!.usedIn).toEqual(["/", "/docs/[...slug]", "/products/[slug]"]);
+  });
+
+  it("matches fetched URLs to dynamic routes", () => {
+    expect(matchesRoute("/api/orders?page=2", "/api/orders")).toBe(true);
+    expect(matchesRoute("/api/orders/12", "/api/orders/[id]")).toBe(true);
+    expect(matchesRoute("/api/orders", "/api/orders/[id]")).toBe(false);
+    expect(matchesRoute("/api/files/a/b", "/api/files/[...path]")).toBe(true);
+    expect(matchesRoute("/api/files", "/api/files/[[...path]]")).toBe(true);
+    expect(matchesRoute("/api/order", "/api/orders")).toBe(false);
+  });
+});
+
 describe("parseFile", () => {
   it("reads props from destructuring and named exports", () => {
     const file = parseFile("x.tsx", "function Card({ title, body: text }) { return <p />; }\nexport { Card as Tile };\nconst helper = () => 1;");
     expect(file.exports).toEqual(["Tile"]);
     expect(file.components).toEqual([{ name: "Card", file: "x.tsx", exported: false, props: ["title", "body"] }]);
   });
+
+  it("reads fetches, collection references and use client", () => {
+    const file = parseFile("x.tsx", `"use client";\nfetch("/api/a"); fetch(\`/api/b\`); fetch("https://x.dev/api/c"); fetch(url);\npayload.find({ collection: "posts" });`);
+    expect(file).toMatchObject({ fetches: ["/api/a", "/api/b"], collectionRefs: ["posts"], client: true });
+  });
 });
 
 describe("routeOf", () => {
-  const route = (path: string, exports: string[] = []) => routeOf({ path, imports: [], exports, components: [], collections: [] });
+  const route = (path: string, exports: string[] = []) => routeOf({ path, imports: [], exports, components: [], collections: [], fetches: [], collectionRefs: [], client: false });
 
   it("follows the app router conventions", () => {
     expect(route("src/app/(marketing)/blog/[[...slug]]/page.tsx")).toEqual({ path: "/blog/[[...slug]]", kind: "page", file: "src/app/(marketing)/blog/[[...slug]]/page.tsx" });

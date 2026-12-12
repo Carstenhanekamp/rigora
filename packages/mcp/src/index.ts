@@ -3,7 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { resolve } from "node:path";
 import { readProject, type Project } from "@rigora/core";
 import { ProjectIndex } from "@rigora/index";
-import type { IndexSummary } from "@rigora/protocol";
+import type { IndexSummary, Structure } from "@rigora/protocol";
 import { z } from "zod";
 
 const frameworkLabel = { nextjs: "Next.js", unknown: "Unknown framework" } as const;
@@ -18,6 +18,57 @@ export function formatProjectInfo(p: Project, i: IndexSummary): string {
   ].join("\n");
 }
 
+const PAGE = 50;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// Without a route: counts and the routes, PAGE at a time. With a route: what it uses or what uses it.
+export function formatStructure(s: Structure, route?: string, cursor = 0): string {
+  const name = (key: string) => {
+    const [file, component] = key.split("#");
+    return `${component} (${file})`;
+  };
+  if (!route) {
+    const listed = s.routes.filter((r) => r.kind !== "layout");
+    const pages = listed.filter((r) => r.kind === "page").length;
+    const width = Math.max(0, ...listed.map((r) => r.path.length)) + 2;
+    const lines = listed.slice(cursor, cursor + PAGE).map((r) => `${r.kind.padEnd(5)} ${r.path.padEnd(width)}${r.kind === "api" ? (r.methods ?? []).join(" ") : r.file}`);
+    const more = cursor + PAGE < listed.length ? [`More: cursor ${cursor + PAGE}`] : [];
+    return [`${plural(pages, "route")} · ${plural(s.components.length, "component")} · ${plural(listed.length - pages, "API route")} · ${plural(s.collections.length, "collection")}`, ...lines, ...more].join("\n");
+  }
+  const r = s.routes.find((x) => x.path === route && x.kind === "page") ?? s.routes.find((x) => x.path === route);
+  if (!r) throw new Error(`No route ${route}. Call without a route for the list.`);
+  if (r.kind === "api") {
+    const callers = s.components.filter((c) => c.apis.includes(r.path)).map((c) => name(`${c.file}#${c.name}`));
+    return [`${r.path} · api · ${(r.methods ?? []).join(" ")}`, `Collections: ${r.collections.join(", ") || "none"}`, `Fetched by: ${callers.join(", ") || "none"}`].join("\n");
+  }
+  const apis = r.apis.map((path) => {
+    const api = s.routes.find((x) => x.path === path && x.kind === "api");
+    return `${path} (${(api?.methods ?? []).join(" ")})${api?.collections.length ? ` → ${api.collections.join(", ")}` : ""}`;
+  });
+  return [
+    `${r.path} · ${r.kind} · ${r.client ? "client" : "server"} · ${r.file}`,
+    `Layouts: ${r.layouts.join(", ") || "none"}`,
+    `Components: ${r.components.map(name).join(", ") || "none"}`,
+    `API: ${apis.join(", ") || "none"}`,
+    `Collections: ${r.collections.join(", ") || "none"}`,
+  ].join("\n");
+}
+
+// Reads the project and brings its cached index up to date. No watcher here: each call updates from the cache.
+async function withIndex<T>(cwd: string, path: string | undefined, use: (project: Project, index: ProjectIndex) => T): Promise<T> {
+  const project = await readProject(resolve(cwd, path ?? "."));
+  const index = new ProjectIndex(project.path);
+  try {
+    await index.update();
+    return use(project, index);
+  } finally {
+    index.close();
+  }
+}
+
+const text = (body: string) => ({ content: [{ type: "text" as const, text: body }] });
+const failure = (error: unknown) => ({ isError: true, content: [{ type: "text" as const, text: (error as Error).message }] });
+
 // cwd: the folder a relative or missing path is read from (the user's project, not this repo).
 export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd()): McpServer {
   const server = new McpServer({ name: "rigora", version: "0.0.0" });
@@ -30,17 +81,29 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd()): Mc
     },
     async ({ path }) => {
       try {
-        const project = await readProject(resolve(cwd, path ?? "."));
-        // No watcher here: each call brings the cached index up to date.
-        const index = new ProjectIndex(project.path);
-        try {
-          await index.update();
-        } finally {
-          index.close();
-        }
-        return { content: [{ type: "text", text: formatProjectInfo(project, index.summary()) }] };
+        return text(await withIndex(cwd, path, (project, index) => formatProjectInfo(project, index.summary())));
       } catch (error) {
-        return { isError: true, content: [{ type: "text", text: (error as Error).message }] };
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "rigora_get_structure",
+    {
+      description:
+        "Structure of a Next.js app: without a route, the counts and the list of page and API routes; with a route, its layouts, the components it renders, the API routes and Payload collections it reaches (for an API route: its collections and which components fetch it).",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        route: z.string().optional().describe('Route path, for example "/products/[slug]" or "/api/orders"'),
+        cursor: z.number().int().min(0).optional().describe("Where the route list continues, from a previous answer"),
+      },
+    },
+    async ({ path, route, cursor }) => {
+      try {
+        return text(await withIndex(cwd, path, (_project, index) => formatStructure(index.structure(), route, cursor)));
+      } catch (error) {
+        return failure(error);
       }
     },
   );

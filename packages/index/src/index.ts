@@ -1,4 +1,4 @@
-import type { Collection, Component, IndexedFile, IndexSummary, Route } from "@rigora/protocol";
+import type { Collection, Component, IndexedFile, IndexSummary, Route, Structure } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -7,11 +7,13 @@ import { join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import ignore, { type Ignore } from "ignore";
 import { parseFile, routeOf } from "./parse.ts";
+import { buildStructure } from "./structure.ts";
 
 export { parseFile, routeOf };
+export { buildStructure, matchesRoute, resolveImport } from "./structure.ts";
 
 // Bump when parseFile's output changes, so old cache rows are thrown away.
-const SCHEMA = 1;
+const SCHEMA = 2;
 const sourceFile = /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/;
 const skipDirs = new Set(["node_modules", ".git", ".next", ".turbo", ".vercel", "dist", "build", "out", "coverage", "target"]);
 
@@ -141,6 +143,14 @@ export class ProjectIndex {
 
   get collections(): Collection[] {
     return [...this.files.values()].flatMap((f) => f.collections).sort((a, b) => a.slug.localeCompare(b.slug));
+  }
+
+  structure(): Structure {
+    let tsconfig: string | undefined;
+    try {
+      tsconfig = readFileSync(join(this.root, "tsconfig.json"), "utf8");
+    } catch {}
+    return buildStructure([...this.files.values()], tsconfig);
   }
 
   summary(): IndexSummary {

@@ -39,6 +39,31 @@ export interface IndexedFile {
   exports: string[];
   components: Component[];
   collections: Collection[];
+  fetches: string[]; // "/api/..." literals passed to fetch
+  collectionRefs: string[]; // `collection: "slug"` in object literals (Payload local API)
+  client: boolean; // starts with "use client"
+}
+
+// Structure of a project (plan 0003). Components are referred to by `${file}#${name}`.
+export interface StructureRoute extends Route {
+  client: boolean;
+  layouts: string[]; // layout files that wrap a page, outermost first
+  components: string[]; // components imported directly by the page and its layouts
+  apis: string[]; // API route paths fetched by the page, its layouts and their components
+  collections: string[]; // collection slugs those reach, directly or through the API routes (for API routes: by the route file and its imports)
+}
+
+export interface StructureComponent extends Component {
+  client: boolean;
+  usedIn: string[]; // page route paths
+  apis: string[];
+  collections: string[];
+}
+
+export interface Structure {
+  routes: StructureRoute[];
+  components: StructureComponent[];
+  collections: Collection[];
 }
 
 export interface IndexSummary {

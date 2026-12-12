@@ -14,6 +14,9 @@ export function parseFile(path: string, text: string): IndexedFile {
       exports,
       components: componentsOf(sf, path, exports),
       collections: collectionsOf(sf, path),
+      fetches: fetchesOf(sf),
+      collectionRefs: collectionRefsOf(sf),
+      client: /^["']use client["']/.test(sf.getStatements()[0]?.getText() ?? ""),
     };
   } finally {
     project.removeSourceFile(sf);
@@ -101,10 +104,31 @@ function collectionsOf(sf: SourceFile, file: string): Collection[] {
   return out;
 }
 
+const literal = (node: Node | undefined) =>
+  Node.isStringLiteral(node) || Node.isNoSubstitutionTemplateLiteral(node) ? node.getLiteralValue() : undefined;
+
+// shortcut: literal URLs only; fetch(`/api/x/${id}`) and URLs in variables are not followed yet.
+function fetchesOf(sf: SourceFile): string[] {
+  const urls = sf
+    .getDescendantsOfKind(SyntaxKind.CallExpression)
+    .filter((c) => c.getExpression().getText() === "fetch")
+    .map((c) => literal(c.getArguments()[0]))
+    .filter((url): url is string => url?.startsWith("/api/") ?? false);
+  return [...new Set(urls)];
+}
+
+function collectionRefsOf(sf: SourceFile): string[] {
+  const slugs = sf
+    .getDescendantsOfKind(SyntaxKind.PropertyAssignment)
+    .filter((p) => p.getName() === "collection")
+    .map((p) => literal(p.getInitializer()))
+    .filter((slug): slug is string => slug !== undefined);
+  return [...new Set(slugs)];
+}
+
 function stringProp(obj: ObjectLiteralExpression, key: string): string | undefined {
   const p = obj.getProperty(key);
-  const value = Node.isPropertyAssignment(p) ? p.getInitializer() : undefined;
-  return Node.isStringLiteral(value) || Node.isNoSubstitutionTemplateLiteral(value) ? value.getLiteralValue() : undefined;
+  return literal(Node.isPropertyAssignment(p) ? p.getInitializer() : undefined);
 }
 
 const httpMethods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];

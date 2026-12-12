@@ -1,6 +1,6 @@
 ---
-status: proposed
-step: design
+status: approved
+step: build
 branch: feat/structure
 ---
 

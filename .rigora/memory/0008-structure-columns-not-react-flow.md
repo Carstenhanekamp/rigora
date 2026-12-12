@@ -1,6 +1,6 @@
 ---
 date: 2026-12-12
-status: proposed
+status: accepted
 load: on-request
 ---
 

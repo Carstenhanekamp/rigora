@@ -17,6 +17,26 @@ It reads your project, shows its structure, components, Git and issues, and give
 - Not a hosting platform.
 - Not a replacement for your AI coding tool. It is the layer around it.
 
+## Build from source
+
+You need Node 22.18 or later, pnpm (`corepack enable`), Rust (rustup) and the Tauri prerequisites for your system (Xcode Command Line Tools on macOS, C++ Build Tools on Windows, WebKitGTK on Linux).
+
+```
+pnpm install
+pnpm tauri dev      # run the app
+pnpm tauri build    # build it locally, unsigned
+```
+
+### Use the MCP server with Claude Code
+
+Run this in your own project folder, with the path to your Rigora checkout:
+
+```
+claude mcp add rigora -- pnpm -s --dir /path/to/rigora rigora mcp
+```
+
+Then ask Claude about your project; it can call `rigora_project_info`.
+
 ## License
 
 Rigora is licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only). See [LICENSE](LICENSE).

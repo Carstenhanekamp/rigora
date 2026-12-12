@@ -7,7 +7,7 @@ macOS is the main development machine. The Windows PC is for testing: pull, run,
 1. **Microsoft C++ Build Tools**: install with the workload "Desktop development with C++".
 2. **WebView2**: already present on Windows 10 (1803 and later) and Windows 11.
 3. **Rust** via rustup, with the MSVC toolchain (the default on Windows).
-4. **Node 22** and **pnpm** (`corepack enable`).
+4. **Node 22.18 or later** and **pnpm** (`corepack enable`).
 5. **Git** with `core.autocrlf=false` (the repo enforces LF through `.gitattributes`).
 6. **Claude Code**, signed in with the same account.
 

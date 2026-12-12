@@ -1,10 +1,11 @@
-import { readProject } from "@rigora/core";
+import { readGitUser, readProject } from "@rigora/core";
 
 // JSON-RPC 2.0 over stdio, one message per line.
 type Handler = (params: any) => Promise<unknown>;
 
 const methods: Record<string, Handler> = {
   "project.open": (params) => readProject(String(params?.path ?? "")),
+  "user.get": async () => ({ name: await readGitUser() }),
 };
 
 export async function handleLine(line: string): Promise<string | undefined> {

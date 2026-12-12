@@ -10,7 +10,8 @@
     "guard": "node scripts/guard.mjs",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "vitest run",
-    "rigora": "node apps/desktop/sidecar/main.ts"
+    "rigora": "node apps/desktop/sidecar/main.ts",
+    "tauri": "pnpm --filter @rigora/desktop tauri"
   },
   "packageManager": "pnpm@11.6.0",
   "devDependencies": {

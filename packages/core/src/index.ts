@@ -1,15 +1,10 @@
+import { execFile } from "node:child_process";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
+import { promisify } from "node:util";
+import type { Project } from "@rigora/protocol";
 
-export type Framework = "nextjs" | "unknown";
-
-export interface Project {
-  name: string;
-  path: string;
-  framework: Framework;
-  payload: boolean;
-  fileCount: number;
-}
+export type { Framework, Project } from "@rigora/protocol";
 
 // Folders that are generated or installed, not written by the user.
 const skipDirs = new Set([
@@ -60,4 +55,14 @@ export async function readProject(path: string): Promise<Project> {
     payload: "payload" in deps,
     fileCount: await countFiles(dir),
   };
+}
+
+// The local Git user name, shown in the sidebar. No sign-in.
+export async function readGitUser(): Promise<string | undefined> {
+  try {
+    const { stdout } = await promisify(execFile)("git", ["config", "user.name"]);
+    return stdout.trim() || undefined;
+  } catch {
+    return undefined;
+  }
 }

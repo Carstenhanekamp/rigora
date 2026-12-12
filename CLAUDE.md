@@ -10,4 +10,10 @@
 
 ## Commands
 
-Filled in by the skeleton slice (`.rigora/plans/0001-skeleton.md`). Until then only `pnpm guard` exists.
+- `pnpm install`: install everything (Node 22.18+, pnpm via corepack, Rust for the app)
+- `pnpm tauri dev`: build the sidecar and start the desktop app
+- `pnpm tauri build`: build the app locally (unsigned)
+- `pnpm rigora mcp`: start the MCP server on stdio (`pnpm rigora` alone is the sidecar)
+- `pnpm test`: unit tests (Vitest)
+- `pnpm typecheck`: typecheck all packages
+- `pnpm guard`: repo guard (run before every commit)

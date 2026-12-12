@@ -3,7 +3,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
-const git = async (cwd: string, args: string[]) => (await exec("git", args, { cwd, maxBuffer: 64 * 1024 * 1024 })).stdout;
+// Never wait for a password or host-key prompt: there is no terminal to answer it.
+const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes" };
+const git = async (cwd: string, args: string[], timeout = 20_000) => (await exec("git", args, { cwd, env, timeout, maxBuffer: 64 * 1024 * 1024 })).stdout;
 const ok = async (cwd: string, args: string[]) => git(cwd, args).then((out) => out.trim(), () => undefined);
 
 const DAYS = 14;
@@ -32,13 +34,13 @@ export async function readGit(root: string): Promise<GitLocal | undefined> {
   const current = await ok(root, ["branch", "--show-current"]);
   const remoteUrl = await ok(root, ["remote", "get-url", "origin"]);
 
-  const refs = (await git(root, ["for-each-ref", "refs/heads", "--sort=-committerdate", `--format=%(refname:short)${FS}%(objectname)${FS}%(committerdate:unix)${FS}%(authorname)${FS}%(authoremail:trim)${FS}%(contents)${RS}`]))
+  const refs = (await git(root, ["for-each-ref", "refs/heads", "--sort=-committerdate", `--format=%(refname:lstrip=2)${FS}%(objectname)${FS}%(committerdate:unix)${FS}%(authorname)${FS}%(authoremail)${FS}%(contents)${RS}`]))
     .split(RS)
     .map((r) => r.replace(/^\n/, ""))
     .filter(Boolean)
     .map((r) => {
       const [name, head, date, author, email, message = ""] = r.split(FS);
-      return { name, head, date: Number(date) * 1000, author, email, message };
+      return { name, head, date: Number(date) * 1000, author, email: email.replace(/^<|>$/g, ""), message }; // :trim needs git 2.33
     });
   if (refs.length === 0) return undefined; // no commits yet
 
@@ -50,8 +52,12 @@ export async function readGit(root: string): Promise<GitLocal | undefined> {
   const base = (await ok(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${defaultBranch}`])) ? `origin/${defaultBranch}` : defaultBranch;
   const picked = refs.sort((a, b) => order(a.name) - order(b.name)).slice(0, MAX_BRANCHES); // sort is stable: recency stays within a group
 
-  // The default branch row shows what the remote has, for the same reason.
-  if (base !== defaultBranch) {
+  // The default branch row shows what the remote has, for the same reason, unless it has commits of its own
+  // that are not pushed yet: then it stays local, and says how far it is ahead.
+  let mainCounts = "0\t0";
+  const local = picked.find((r) => r.name === defaultBranch)!;
+  if (base !== defaultBranch) mainCounts = (await ok(root, ["rev-list", "--left-right", "--count", `${base}...${local.head}`])) ?? mainCounts;
+  if (base !== defaultBranch && mainCounts.split(/\s+/)[1] === "0") {
     const out = await ok(root, ["log", "-1", `--format=%H${FS}%ct${FS}%an${FS}%ae${FS}%B`, base]);
     const row = picked.find((r) => r.name === defaultBranch);
     if (out && row) {
@@ -62,7 +68,7 @@ export async function readGit(root: string): Promise<GitLocal | undefined> {
 
   const branches: GitBranch[] = await Promise.all(
     picked.map(async (r) => {
-      const counts = r.name === defaultBranch ? "0\t0" : await ok(root, ["rev-list", "--left-right", "--count", `${base}...${r.name}`]);
+      const counts = r.name === defaultBranch ? mainCounts : await ok(root, ["rev-list", "--left-right", "--count", `${base}...${r.head}`]);
       const [behind, ahead] = (counts ?? "0\t0").split(/\s+/).map(Number);
       return {
         name: r.name,
@@ -78,10 +84,11 @@ export async function readGit(root: string): Promise<GitLocal | undefined> {
     }),
   );
 
-  // All commits of the window, once. Each lane takes its branch's first-parent chain until it meets a commit
-  // already on a lane: the default branch first, then staging, then the shortest chains, so a branch stacked
-  // on another, or already merged, still keeps its own commits.
-  const out = await git(root, ["log", `--since=${DAYS}.days`, `--format=%H${FS}%P${FS}%an${FS}%ae${FS}%at${FS}%B${RS}`, base, ...branches.map((b) => b.head), "--"]);
+  // All commits of the window, once, by committer date (a rebase keeps the author date but not this one).
+  // Each lane takes its branch's first-parent chain until it meets a commit already on a lane, or the head of
+  // another branch: the default branch first, then staging, then the longest chains. So a branch cut halfway
+  // from another keeps only its own commits, and one stacked on another stops at the other's head.
+  const out = await git(root, ["log", "--topo-order", `--since=${DAYS}.days`, `--format=%H${FS}%P${FS}%an${FS}%ae${FS}%ct${FS}%B${RS}`, base, ...branches.map((b) => b.head), "--"]);
   const records = new Map<string, GitCommit>();
   for (const r of out.split(RS)) {
     const rec = r.replace(/^\n/, "");
@@ -90,16 +97,21 @@ export async function readGit(root: string): Promise<GitLocal | undefined> {
     const [subject, ...rest] = message.trim().split("\n");
     records.set(hash, { hash, parents: parents.split(" ").filter(Boolean), subject, body: rest.join("\n").trim(), author, who: whoOf(email, message, me), date: Number(at) * 1000, lane: "" });
   }
-  const chain = (head: string) => {
+  const headOf = new Map(branches.map((b) => [b.head, b.name]));
+  const chain = (b: GitBranch) => {
     const list: GitCommit[] = [];
-    for (let c = records.get(head); c && !c.lane && !list.includes(c); c = records.get(c.parents[0])) list.push(c);
+    for (let c = records.get(b.head); c && !c.lane; c = records.get(c.parents[0])) {
+      if (list.length && headOf.has(c.hash) && headOf.get(c.hash) !== b.name) break;
+      list.push(c);
+    }
     return list;
   };
-  const claim = (b: GitBranch) => chain(b.head).forEach((c) => (c.lane = b.name));
+  const claim = (b: GitBranch) => chain(b).forEach((c) => (c.lane = b.name));
   const [first, ...rest] = branches; // the default branch is first
   claim(first);
-  for (const b of rest.map((b) => [b, b.name === "staging" ? -1 : chain(b.head).length] as const).sort((x, y) => x[1] - y[1])) claim(b[0]);
-  const hashes = [...records.keys()]; // git log order: children before parents
+  // Equal chains: the older branch was there first.
+  for (const [b] of rest.map((b) => [b, b.name === "staging" ? Infinity : chain(b).length] as const).sort((x, y) => y[1] - x[1] || x[0].date - y[0].date)) claim(b);
+  const hashes = [...records.keys()]; // topological: children before parents
   const commits = [...records.values()].filter((c) => c.lane);
   // Newest first; rev-list's order (children before parents) breaks ties, as after a rebase.
   const rank = new Map(hashes.map((h, i) => [h, i]));
@@ -121,7 +133,7 @@ export async function readCommitFiles(root: string, hash: string): Promise<GitFi
 }
 
 export async function fetchRemote(root: string): Promise<void> {
-  await git(root, ["fetch", "--prune"]);
+  await git(root, ["fetch", "--prune"], 60_000);
 }
 
 // "git@github.com:owner/repo.git" or "https://github.com/owner/repo" → "github.com/owner/repo"

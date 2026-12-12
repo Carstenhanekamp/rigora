@@ -168,7 +168,16 @@ function Graph({ git }: { git: GitOverview }) {
       <button
         key={c.hash}
         aria-label={`${c.subject}, ${c.hash.slice(0, 7)}, ${by(c.who, c.author)}, ${when(c.date)}`}
-        aria-current={c === selected ? "true" : undefined}
+        aria-pressed={c === selected}
+        tabIndex={c === selected ? 0 : -1} // one tab stop for the graph; arrow keys move between commits
+        onKeyDown={(e) => {
+          const i = commits.indexOf(c) + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0);
+          if (i === commits.indexOf(c) || !commits[i]) return;
+          e.preventDefault();
+          setPicked(commits[i].hash);
+          (e.currentTarget.parentElement?.querySelector(`[data-hash="${commits[i].hash}"]`) as HTMLElement | null)?.focus();
+        }}
+        data-hash={c.hash}
         onMouseEnter={() => setHover(c.hash)}
         onMouseLeave={() => setHover(undefined)}
         onFocus={() => setHover(c.hash)}

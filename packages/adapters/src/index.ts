@@ -5,6 +5,21 @@ import { GhMissing, readGitHub, type Run } from "./github.ts";
 export { fetchRemote, readCommitFiles, readGit, remoteName, whoOf } from "./git.ts";
 export { ciOf, ghRun, readGitHub, type Run } from "./github.ts";
 
+// gh answers are slow (several calls); keep each for ttl ms. Local Git is read fresh every time.
+export function cachedRun(run: Run, ttl = 60_000): Run & { clear: () => void } {
+  const cache = new Map<string, { at: number; out: Promise<string> }>();
+  const cached = (args: string[], cwd: string) => {
+    const key = JSON.stringify([cwd, args]);
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.at < ttl) return hit.out;
+    const entry = { at: Date.now(), out: run(args, cwd) };
+    entry.out.catch(() => cache.get(key) === entry && cache.delete(key)); // never keep a failure
+    cache.set(key, entry);
+    return entry.out;
+  };
+  return Object.assign(cached, { clear: () => cache.clear() });
+}
+
 // Local Git plus GitHub when the remote is on GitHub and gh is installed and signed in.
 export async function readGitOverview(root: string, run?: Run): Promise<GitOverview | undefined> {
   const local = await readGit(root);

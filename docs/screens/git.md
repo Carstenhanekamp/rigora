@@ -15,8 +15,8 @@ The sidebar shows the number of branches whose CI failed.
 
 | What | How |
 |---|---|
-| Branches and commits | The local repository with `git`. The default branch is the remote's `HEAD`, else `main` or `master`. It is compared with `origin/<default>` when that exists, so a merge on GitHub shows before you pull. |
-| Lanes | Each branch takes its own first-parent chain until it meets a commit already on a lane: the default branch first, then `staging`, then the shortest chains. |
+| Branches and commits | The local repository with `git`. The default branch is the remote's `HEAD`, else `main` or `master`. It is compared with `origin/<default>` when that exists, so a merge on GitHub shows before you pull; commits you have not pushed yet stay on it. Git never waits for a password prompt: a fetch that needs one fails. |
+| Lanes | Each branch takes its own first-parent chain until it meets a commit already on a lane or the head of another branch: the default branch first, then `staging`, then the longest chains (the older branch on a tie). Commits are placed by committer date, so a rebased commit sits after its parent. |
 | Who | *Claude Code* when the message has a `Co-Authored-By: Claude` trailer or the Claude Code footer; *Jij* when the author email is your `user.email`; otherwise the author's name. |
 | Pull requests and CI | The GitHub CLI (`gh pr list`, `gh run list`, `gh api`) with your own `gh` login. CI of a branch with a pull request comes from its checks, the latest run of each; the default branch and `staging` use their latest workflow run. GitHub answers are kept for a minute. |
 

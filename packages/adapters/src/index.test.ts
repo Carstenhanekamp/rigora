@@ -64,6 +64,35 @@ describe("git", () => {
     ]);
   });
 
+  it("gives a branch cut halfway from another only its own commits", async () => {
+    const { dir, git } = repo();
+    git("checkout", "-q", "feature/blog");
+    git("checkout", "-q", "-b", "feature/tags", "HEAD~1"); // cut after "Blog page"
+    writeFileSync(join(dir, "e.txt"), "tags");
+    git("add", ".");
+    git("commit", "-q", "-m", "Tags");
+    const o = (await readGitOverview(dir))!;
+    expect(o.commits.filter((c) => c.lane !== "main").map((c) => [c.subject, c.lane])).toEqual([
+      ["Tags", "feature/tags"],
+      ["Blog filters", "feature/blog"],
+      ["Blog page", "feature/blog"],
+    ]);
+  });
+
+  it("keeps unpushed commits on the default branch", async () => {
+    const { dir, git } = repo();
+    const remote = mkdtempSync(join(tmpdir(), "rigora-remote-"));
+    execFileSync("git", ["init", "-q", "--bare", remote]);
+    git("remote", "add", "origin", remote);
+    git("push", "-q", "origin", "main");
+    writeFileSync(join(dir, "f.txt"), "local");
+    git("add", ".");
+    git("commit", "-q", "-m", "Not pushed");
+    const o = (await readGitOverview(dir))!;
+    expect(o.branches[0]).toMatchObject({ name: "main", subject: "Not pushed", ahead: 1, behind: 0 });
+    expect(o.commits.find((c) => c.subject === "Not pushed")?.lane).toBe("main");
+  });
+
   it("returns nothing outside a Git repo", async () => {
     expect(await readGitOverview(mkdtempSync(join(tmpdir(), "rigora-nogit-")))).toBeUndefined();
   });

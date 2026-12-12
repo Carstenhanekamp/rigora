@@ -129,14 +129,18 @@ export function formatGit(o: GitOverview, branch?: string, now = Date.now()): st
     `${o.defaultBranch}${o.protected ? " (protected)" : ""}`,
     `${o.branches.length} ${o.branches.length === 1 ? "branch" : "branches"}`,
     plural(prs, "open PR"),
-    `${failing} failing`,
-  ].join(" · ");
+    o.github.state === "ok" && `${failing} failing`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const lines = [o.remote ? `${o.remote} · ${head}` : head];
   if (o.github.state === "off") lines.push(`GitHub: ${o.github.reason}`);
-  for (const b of o.branches)
+  const MAX = 10;
+  for (const b of o.branches.slice(0, MAX))
     lines.push(
       [b.name, `${b.subject} (${age(b.date, now)}, ${by(b.who, b.author)})`, b.ci && ciText[b.ci], b.pr && `PR #${b.pr.number}${b.pr.ready ? " ready" : ""}`].filter(Boolean).join("  "),
     );
+  if (o.branches.length > MAX) lines.push(`… ${o.branches.length - MAX} more, newest first; ask for one with branch`);
   return lines.join("\n");
 }
 

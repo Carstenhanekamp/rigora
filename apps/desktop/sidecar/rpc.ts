@@ -1,4 +1,4 @@
-import { fetchRemote, readCommitFiles, readGitOverview } from "@rigora/adapters";
+import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
 import { readGitUser, readProject } from "@rigora/core";
 import { ProjectIndex } from "@rigora/index";
 import type { IndexStatus } from "@rigora/protocol";
@@ -9,9 +9,8 @@ type Handler = (params: any, notify: Notify) => Promise<unknown>;
 
 let index: ProjectIndex | undefined;
 let root: string | undefined;
-// GitHub answers are slow (several gh calls); keep them a minute unless the user asks for fresh data.
-let git: { root: string; at: number; data: Promise<unknown> } | undefined;
-const GIT_TTL = 60_000;
+// GitHub answers are kept a minute unless the user asks for fresh data; local Git is read every time.
+const gh = cachedRun(ghRun);
 let opens = 0;
 let status: IndexStatus = { state: "indexing" };
 
@@ -59,17 +58,14 @@ const methods: Record<string, Handler> = {
   "components.get": async () => index?.componentInfo() ?? null,
   "git.get": async (params) => {
     if (!root) return null;
-    if (params?.fresh || !git || git.root !== root || Date.now() - git.at > GIT_TTL) {
-      git = { root, at: Date.now(), data: readGitOverview(root) };
-      git.data.catch(() => (git = undefined)); // do not keep a failure
-    }
-    return (await git.data) ?? null;
+    if (params?.fresh) gh.clear();
+    return (await readGitOverview(root, gh)) ?? null;
   },
   "git.files": async (params) => (root ? readCommitFiles(root, String(params?.hash ?? "")) : []),
   "git.fetch": async () => {
     if (!root) return null;
     await fetchRemote(root);
-    git = undefined;
+    gh.clear();
     return true;
   },
   "user.get": async () => ({ name: await readGitUser() }),

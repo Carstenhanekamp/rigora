@@ -1,6 +1,6 @@
 ---
 status: approved
-step: build
+step: check
 branch: feat/skeleton
 ---
 

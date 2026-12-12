@@ -1,6 +1,6 @@
 ---
-status: ready
-step: design
+status: approved
+step: build
 branch: feat/project-index
 ---
 

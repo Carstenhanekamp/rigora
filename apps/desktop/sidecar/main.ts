@@ -6,8 +6,13 @@ import { handleLine } from "./rpc.ts";
 if (process.argv[2] === "mcp") {
   startMcpServer();
 } else {
-  createInterface({ input: process.stdin }).on("line", async (line) => {
-    const out = await handleLine(line);
-    if (out) process.stdout.write(out + "\n");
-  });
+  const write = (msg: string) => process.stdout.write(msg + "\n");
+  const notify = (method: string, params: unknown) => write(JSON.stringify({ jsonrpc: "2.0", method, params }));
+  createInterface({ input: process.stdin })
+    .on("line", async (line) => {
+      const out = await handleLine(line, notify);
+      if (out) write(out);
+    })
+    // The watcher keeps the process alive; stop when the app closes our stdin.
+    .on("close", () => process.exit(0));
 }

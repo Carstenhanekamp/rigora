@@ -1,12 +1,26 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
-import { handleLine } from "./rpc.ts";
+import { afterAll, expect, it } from "vitest";
+import { closeIndex, handleLine } from "./rpc.ts";
+
+process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-rpc-"));
+afterAll(closeIndex);
 
 const fixture = join(import.meta.dirname, "..", "..", "..", "fixtures", "example-shop");
 
-it("opens a project", async () => {
-  const out = JSON.parse((await handleLine(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "project.open", params: { path: fixture } })))!);
-  expect(out).toMatchObject({ id: 1, result: { name: "example-shop", framework: "nextjs" } });
+it("opens a project and reports the index", async () => {
+  const sent: unknown[] = [];
+  const ready = new Promise<void>((resolve) =>
+    handleLine(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "project.open", params: { path: fixture } }), (method, params: any) => {
+      sent.push([method, params.state]);
+      if (params.state === "ready") resolve();
+    }).then((out) => expect(JSON.parse(out!)).toMatchObject({ id: 1, result: { name: "example-shop", framework: "nextjs" } })),
+  );
+  await ready;
+  expect(sent).toEqual([["index.changed", "indexing"], ["index.changed", "ready"]]);
+  const status = JSON.parse((await handleLine('{"jsonrpc":"2.0","id":4,"method":"index.status"}'))!);
+  expect(status.result).toMatchObject({ state: "ready", summary: { files: 10, routes: 5 } });
 });
 
 it("reports unknown methods, bad JSON and failures", async () => {

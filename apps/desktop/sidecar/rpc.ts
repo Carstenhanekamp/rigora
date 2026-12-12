@@ -1,21 +1,61 @@
 import { readGitUser, readProject } from "@rigora/core";
+import { ProjectIndex } from "@rigora/index";
+import type { IndexStatus } from "@rigora/protocol";
 
-// JSON-RPC 2.0 over stdio, one message per line.
-type Handler = (params: any) => Promise<unknown>;
+// JSON-RPC 2.0 over stdio, one message per line. Notifications (no id) go out through `notify`.
+export type Notify = (method: string, params: unknown) => void;
+type Handler = (params: any, notify: Notify) => Promise<unknown>;
+
+let index: ProjectIndex | undefined;
+let status: IndexStatus = { state: "indexing" };
+
+// Builds the index of the open project in the background, then keeps it current with the watcher.
+function startIndex(path: string, notify: Notify) {
+  closeIndex();
+  const send = (s: IndexStatus) => {
+    if (index !== current) return; // a newer project was opened
+    status = s;
+    notify("index.changed", s);
+  };
+  const ready = () => send({ state: "ready", summary: current!.summary() });
+  const failed = (error: Error) => send({ state: "error", message: error.message });
+  let current: ProjectIndex | undefined;
+  try {
+    current = index = new ProjectIndex(path);
+  } catch (error) {
+    current = index = undefined;
+    return failed(error as Error);
+  }
+  send({ state: "indexing" });
+  current.update().then(() => {
+    ready();
+    current!.watch(ready, failed);
+  }, failed);
+}
+
+export function closeIndex() {
+  index?.close();
+  index = undefined;
+}
 
 const methods: Record<string, Handler> = {
-  "project.open": (params) => readProject(String(params?.path ?? "")),
+  "project.open": async (params, notify) => {
+    const project = await readProject(String(params?.path ?? ""));
+    startIndex(project.path, notify);
+    return project;
+  },
+  "index.status": async () => status,
   "user.get": async () => ({ name: await readGitUser() }),
 };
 
-export async function handleLine(line: string): Promise<string | undefined> {
+export async function handleLine(line: string, notify: Notify = () => {}): Promise<string | undefined> {
   let id: unknown = null;
   try {
     const msg = JSON.parse(line);
     id = msg.id ?? null;
     const method = methods[msg.method];
     if (!method) return reply(id, { error: { code: -32601, message: `Unknown method: ${msg.method}` } });
-    const result = await method(msg.params);
+    const result = await method(msg.params, notify);
     return msg.id === undefined ? undefined : reply(id, { result });
   } catch (error) {
     const parseError = error instanceof SyntaxError;

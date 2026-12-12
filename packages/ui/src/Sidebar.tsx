@@ -18,7 +18,10 @@ export interface SidebarProps {
   active: string;
   onNavigate: (id: string) => void;
   user?: string;
+  status?: { tone: "busy" | "ok" | "error"; text: string; detail?: string; title?: string };
 }
+
+const dots = { busy: "bg-fg-3 animate-pulse", ok: "bg-live-dot", error: "bg-error-fg" };
 
 const initials = (name: string) =>
   name
@@ -107,6 +110,16 @@ export function Sidebar(props: SidebarProps) {
           );
         })}
       </nav>
+
+      {props.status && (
+        <div role="status" title={props.status.title} className="flex items-center gap-2.5 rounded-(--radius-md) bg-inner px-3 py-2.5">
+          <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dots[props.status.tone]}`} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-(length:--text-ui) font-medium">{props.status.text}</span>
+            {props.status.detail && <span className="block truncate text-(length:--text-sm) text-fg-2">{props.status.detail}</span>}
+          </span>
+        </div>
+      )}
 
       {user && (
         <div className="flex items-center gap-2.5 rounded-(--radius-md) bg-inner px-2.5 py-2">

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@rigora/core": "workspace:*",
+    "@rigora/index": "workspace:*",
     "@rigora/mcp": "workspace:*",
     "@rigora/protocol": "workspace:*",
     "@rigora/ui": "workspace:*",

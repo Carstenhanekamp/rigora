@@ -1,9 +1,9 @@
-import type { Project } from "@rigora/protocol";
+import type { IndexStatus, Project } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { addRecent, loadRecent } from "./recent.ts";
-import { call } from "./sidecar.ts";
+import { call, on } from "./sidecar.ts";
 
 type State =
   | { status: "none" }
@@ -24,15 +24,34 @@ const nav: NavItem[] = [
   },
 ];
 
+const ago = (ms: number) => {
+  const s = Math.round(ms / 1000);
+  if (s < 10) return "zojuist";
+  if (s < 60) return `${s} s geleden`;
+  if (s < 3600) return `${Math.floor(s / 60)} min geleden`;
+  return `${Math.floor(s / 3600)} u geleden`;
+};
+
+function indexLine(index: IndexStatus | undefined, now: number) {
+  if (!index) return undefined;
+  if (index.state === "indexing") return { tone: "busy", text: "Index bijwerken…" } as const;
+  if (index.state === "error") return { tone: "error", text: "Index mislukt", title: index.message } as const;
+  const files = index.summary.files.toLocaleString("nl-NL");
+  return { tone: "ok", text: "Index actueel", detail: `${files} bestanden · ${ago(now - index.summary.indexedAt)}` } as const;
+}
+
 const stack = (p: Project) => (p.framework === "nextjs" ? "Next.js" : "Onbekend framework") + (p.payload ? " · Payload" : "");
 
 export function App() {
   const [recent, setRecent] = useState(loadRecent);
   const [state, setState] = useState<State>({ status: "none" });
   const [user, setUser] = useState<string>();
+  const [index, setIndex] = useState<IndexStatus>();
+  const [now, setNow] = useState(Date.now);
 
   async function openProject(path: string) {
     setState({ status: "loading", path });
+    setIndex(undefined);
     try {
       const project = await call<Project>("project.open", { path });
       setRecent((list) => addRecent(list, { path: project.path, name: project.name }));
@@ -46,6 +65,13 @@ export function App() {
     const path = await open({ directory: true, title: "Project openen" });
     if (typeof path === "string") await openProject(path);
   }
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => on<IndexStatus>("index.changed", (status) => (setIndex(status), setNow(Date.now()))), []);
 
   useEffect(() => {
     if (recent[0]) openProject(recent[0].path);
@@ -65,6 +91,7 @@ export function App() {
         active="issues"
         onNavigate={() => {}}
         user={user}
+        status={project ? indexLine(index, now) : undefined}
       />
       <main className="flex min-w-0 flex-1 flex-col gap-4 pr-2 pb-2">
         <TopBar crumbs={project ? [project.name, "Issues"] : ["Issues"]} />

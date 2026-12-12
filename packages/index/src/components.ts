@@ -61,7 +61,7 @@ export function buildComponents(list: IndexedFile[], structure: Structure, tscon
   const byName = new Map<string, ComponentInfo[]>();
   for (const c of parts) if (c.root) byName.set(`${c.root}|${c.name}`, [...(byName.get(`${c.root}|${c.name}`) ?? []), c]);
   for (const a of parts) {
-    if (!a.root) continue;
+    if (!a.root || a.root === "svg") continue; // ArrowIcon and Icon are a family, not copies
     for (const i of [...a.name.matchAll(/(?<=.)[A-Z]/g)].map((m) => m.index!)) {
       const tail = a.name.slice(i);
       if (tail.length < 4) continue;

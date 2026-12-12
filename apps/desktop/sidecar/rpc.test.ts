@@ -20,7 +20,9 @@ it("opens a project and reports the index", async () => {
   await ready;
   expect(sent).toEqual([["index.changed", "indexing"], ["index.changed", "ready"]]);
   const status = JSON.parse((await handleLine('{"jsonrpc":"2.0","id":4,"method":"index.status"}'))!);
-  expect(status.result).toMatchObject({ state: "ready", summary: { files: 10, routes: 5 } });
+  expect(status.result).toMatchObject({ state: "ready", summary: { files: 13, routes: 5 } });
+  const structure = JSON.parse((await handleLine('{"jsonrpc":"2.0","id":5,"method":"structure.get"}'))!);
+  expect(structure.result.routes.find((r: any) => r.path === "/api/orders").collections).toEqual(["orders"]);
 });
 
 it("reports unknown methods, bad JSON and failures", async () => {

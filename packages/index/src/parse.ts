@@ -14,6 +14,11 @@ export function parseFile(path: string, text: string): IndexedFile {
       exports,
       components: componentsOf(sf, path, exports),
       collections: collectionsOf(sf, path),
+      fetches: fetchesOf(sf),
+      collectionRefs: collectionRefsOf(sf),
+      client: /^["']use client["']/.test(sf.getStatements()[0]?.getText() ?? ""),
+      named: namedImportsOf(sf),
+      byExport: byExportOf(sf, exports),
     };
   } finally {
     project.removeSourceFile(sf);
@@ -72,19 +77,22 @@ function propsOf(sf: SourceFile, param: ParameterDeclaration): string[] {
   return [];
 }
 
-// Objects typed as, or checked with `satisfies`, Payload's CollectionConfig.
+// Objects typed as, or checked with `satisfies`, Payload's CollectionConfig or GlobalConfig.
 function collectionsOf(sf: SourceFile, file: string): Collection[] {
-  const objects: ObjectLiteralExpression[] = [];
+  const objects: [ObjectLiteralExpression, boolean][] = [];
+  const kinds = ["CollectionConfig", "GlobalConfig"];
   for (const d of sf.getVariableDeclarations()) {
     const init = d.getInitializer();
-    if (d.getTypeNode()?.getText() === "CollectionConfig" && Node.isObjectLiteralExpression(init)) objects.push(init);
+    const type = d.getTypeNode()?.getText() ?? "";
+    if (kinds.includes(type) && Node.isObjectLiteralExpression(init)) objects.push([init, type === "GlobalConfig"]);
   }
   for (const s of sf.getDescendantsOfKind(SyntaxKind.SatisfiesExpression)) {
     const expr = s.getExpression();
-    if (s.getTypeNode()?.getText() === "CollectionConfig" && Node.isObjectLiteralExpression(expr)) objects.push(expr);
+    const type = s.getTypeNode()?.getText() ?? "";
+    if (kinds.includes(type) && Node.isObjectLiteralExpression(expr)) objects.push([expr, type === "GlobalConfig"]);
   }
   const out: Collection[] = [];
-  for (const obj of objects) {
+  for (const [obj, global] of objects) {
     const slug = stringProp(obj, "slug");
     if (!slug) continue;
     const fields = obj.getProperty("fields");
@@ -96,15 +104,88 @@ function collectionsOf(sf: SourceFile, file: string): Collection[] {
         const name = stringProp(f, "name");
         return name ? [{ name, type: stringProp(f, "type") ?? "unknown" }] : [];
       }),
+      ...(global ? { global } : {}),
     });
+  }
+  return out;
+}
+
+const literal = (node: Node | undefined) =>
+  Node.isStringLiteral(node) || Node.isNoSubstitutionTemplateLiteral(node) ? node.getLiteralValue() : undefined;
+
+// shortcut: literal URLs only; fetch(`/api/x/${id}`) and URLs in variables are not followed yet.
+function fetchesOf(node: Node): string[] {
+  const urls = node
+    .getDescendantsOfKind(SyntaxKind.CallExpression)
+    .filter((c) => c.getExpression().getText() === "fetch")
+    .map((c) => literal(c.getArguments()[0]))
+    .filter((url): url is string => url?.startsWith("/api/") ?? false);
+  return [...new Set(urls)];
+}
+
+// `collection: "posts"` anywhere, and `slug: "pricing"` in the options of findGlobal / updateGlobal.
+function collectionRefsOf(node: Node): string[] {
+  const globalCall = (p: Node) => {
+    const call = p.getParent()?.getParent();
+    return Node.isCallExpression(call) && /(^|\.)(findGlobal|updateGlobal)$/.test(call.getExpression().getText());
+  };
+  const slugs = node
+    .getDescendantsOfKind(SyntaxKind.PropertyAssignment)
+    .filter((p) => p.getName() === "collection" || (p.getName() === "slug" && globalCall(p)))
+    .map((p) => literal(p.getInitializer()))
+    .filter((slug): slug is string => slug !== undefined);
+  return [...new Set(slugs)];
+}
+
+function namedImportsOf(sf: SourceFile): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const d of sf.getImportDeclarations()) {
+    const names = [...(d.getDefaultImport() ? ["default"] : []), ...(d.getNamespaceImport() ? ["*"] : []), ...d.getNamedImports().map((n) => n.getName())];
+    out[d.getModuleSpecifierValue()] = [...(out[d.getModuleSpecifierValue()] ?? []), ...names];
+  }
+  return out;
+}
+
+// Which data each export reaches, so a page that imports getFaq from a shared content file gets faq only.
+function byExportOf(sf: SourceFile, exports: string[]): IndexedFile["byExport"] {
+  const local = new Map<string, Node>();
+  for (const f of sf.getFunctions()) {
+    const name = f.getName();
+    if (name) local.set(name, f);
+    if (f.hasDefaultKeyword()) local.set("default", f);
+  }
+  for (const d of sf.getVariableDeclarations()) local.set(d.getName(), d);
+  const alias = new Map<string, string>();
+  for (const s of sf.getStatements()) {
+    if (Node.isExportAssignment(s)) local.set("default", s);
+    else if (Node.isExportDeclaration(s) && !s.getModuleSpecifier())
+      for (const e of s.getNamedExports()) alias.set((e.getAliasNode() ?? e.getNameNode()).getText(), e.getNameNode().getText());
+  }
+  // A declaration plus the top-level declarations of this file it uses, followed through.
+  const reach = (start: Node) => {
+    const seen = new Set<Node>([start]);
+    const queue = [start];
+    for (const node of queue)
+      for (const id of node.getDescendantsOfKind(SyntaxKind.Identifier)) {
+        const target = local.get(id.getText());
+        if (target && !seen.has(target)) seen.add(target), queue.push(target);
+      }
+    return queue;
+  };
+  const out: IndexedFile["byExport"] = {};
+  for (const name of exports) {
+    const node = local.get(alias.get(name) ?? name);
+    if (!node) continue;
+    const nodes = reach(node);
+    const data = { fetches: [...new Set(nodes.flatMap(fetchesOf))], collectionRefs: [...new Set(nodes.flatMap(collectionRefsOf))] };
+    if (data.fetches.length || data.collectionRefs.length) out[name] = data;
   }
   return out;
 }
 
 function stringProp(obj: ObjectLiteralExpression, key: string): string | undefined {
   const p = obj.getProperty(key);
-  const value = Node.isPropertyAssignment(p) ? p.getInitializer() : undefined;
-  return Node.isStringLiteral(value) || Node.isNoSubstitutionTemplateLiteral(value) ? value.getLiteralValue() : undefined;
+  return literal(Node.isPropertyAssignment(p) ? p.getInitializer() : undefined);
 }
 
 const httpMethods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];

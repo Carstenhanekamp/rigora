@@ -20,7 +20,7 @@ describe("readProject", () => {
       path: fixture,
       framework: "nextjs",
       payload: true,
-      fileCount: 12,
+      fileCount: 16,
     });
   });
 

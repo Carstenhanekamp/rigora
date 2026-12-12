@@ -31,6 +31,7 @@ export interface Collection {
   slug: string;
   file: string;
   fields: { name: string; type: string }[];
+  global?: boolean; // a Payload global (GlobalConfig), not a collection
 }
 
 export interface IndexedFile {
@@ -38,6 +39,33 @@ export interface IndexedFile {
   imports: string[];
   exports: string[];
   components: Component[];
+  collections: Collection[];
+  fetches: string[]; // "/api/..." literals passed to fetch
+  collectionRefs: string[]; // `collection: "slug"` and `findGlobal({ slug })` (Payload local API)
+  client: boolean; // starts with "use client"
+  named: Record<string, string[]>; // per import specifier the names it takes: "default", "*" for a namespace
+  byExport: Record<string, { fetches: string[]; collectionRefs: string[] }>; // data per exported function, when it has any
+}
+
+// Structure of a project (plan 0003). Components are referred to by `${file}#${name}`.
+export interface StructureRoute extends Route {
+  client: boolean;
+  layouts: string[]; // layout files that wrap a page, outermost first
+  components: string[]; // components imported directly by the page and its layouts
+  apis: string[]; // API route paths fetched by the page, its layouts and their components
+  collections: string[]; // collection slugs those reach, directly or through the API routes (for API routes: by the route file and its imports)
+}
+
+export interface StructureComponent extends Component {
+  client: boolean;
+  usedIn: string[]; // page route paths
+  apis: string[];
+  collections: string[];
+}
+
+export interface Structure {
+  routes: StructureRoute[];
+  components: StructureComponent[];
   collections: Collection[];
 }
 

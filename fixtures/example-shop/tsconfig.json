@@ -1,0 +1,7 @@
+{
+  // Comments are allowed here, as in real Next.js projects.
+  "compilerOptions": {
+    "jsx": "preserve",
+    "paths": { "@/*": ["./*"] }
+  }
+}

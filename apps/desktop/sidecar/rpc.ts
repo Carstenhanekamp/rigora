@@ -7,6 +7,7 @@ export type Notify = (method: string, params: unknown) => void;
 type Handler = (params: any, notify: Notify) => Promise<unknown>;
 
 let index: ProjectIndex | undefined;
+let opens = 0;
 let status: IndexStatus = { state: "indexing" };
 
 // Builds the index of the open project in the background, then keeps it current with the watcher.
@@ -40,11 +41,13 @@ export function closeIndex() {
 
 const methods: Record<string, Handler> = {
   "project.open": async (params, notify) => {
+    const ticket = ++opens;
     const project = await readProject(String(params?.path ?? ""));
-    startIndex(project.path, notify);
+    if (ticket === opens) startIndex(project.path, notify); // else a newer open won the race
     return project;
   },
   "index.status": async () => status,
+  "structure.get": async () => index?.structure() ?? null,
   "user.get": async () => ({ name: await readGitUser() }),
 };
 

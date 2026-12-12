@@ -112,9 +112,9 @@ export function Sidebar(props: SidebarProps) {
       </nav>
 
       {props.status && (
-        <div role="status" title={props.status.title} className="flex items-center gap-2 px-2.5 text-(length:--text-sm) text-fg-2">
-          <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${dots[props.status.tone]}`} />
-          <span className="truncate">{props.status.text}</span>
+        <div role="status" title={props.status.title} className="flex items-start gap-2 px-2.5 text-(length:--text-sm) text-fg-2">
+          <span aria-hidden="true" className={`mt-[0.45em] size-1.5 shrink-0 rounded-full ${dots[props.status.tone]}`} />
+          <span>{props.status.text}</span>
         </div>
       )}
 

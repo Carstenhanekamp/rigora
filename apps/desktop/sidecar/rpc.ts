@@ -1,7 +1,7 @@
 import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
 import { buildIssues, readGitUser, readIgnored, readProject, setIgnored, withIgnored } from "@rigora/core";
 import { ProjectIndex } from "@rigora/index";
-import { connectClient, PROFILES, readMcpConfig, readMcpOverview, setTool, writeMcpConfig } from "@rigora/mcp";
+import { connectClient, mcpTools, PROFILES, readMcpOverview, setTool, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus } from "@rigora/protocol";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -90,12 +90,9 @@ const methods: Record<string, Handler> = {
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.
   "mcp.set": async (params) => {
     if (!root) throw new Error("No project open");
-    const config = await readMcpConfig(root);
-    if (params?.profile !== undefined) {
-      if (!PROFILES.includes(params.profile)) throw new Error(`Unknown profile: ${params.profile}`);
-      await writeMcpConfig(root, { ...config, profile: params.profile });
-    } else await writeMcpConfig(root, setTool(config, String(params?.tool ?? ""), params?.on === true));
-    return readMcpOverview(root);
+    if (params?.profile !== undefined && !PROFILES.includes(params.profile)) throw new Error(`Unknown profile: ${params.profile}`);
+    const config = await updateMcpConfig(root, (c) => (params?.profile !== undefined ? { ...c, profile: params.profile } : setTool(c, String(params?.tool ?? ""), params?.on === true)));
+    return mcpTools(config); // quick: the clients are not asked again
   },
   "mcp.connect": async (params) => {
     if (!root) throw new Error("No project open");

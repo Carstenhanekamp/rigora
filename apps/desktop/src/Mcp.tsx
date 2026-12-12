@@ -22,11 +22,12 @@ export function McpPage({ project }: { project: Project }) {
   useEffect(() => void fetch(), []);
 
   // Every change answers with the new overview; a failure shows under the top bar's buttons.
+  // mcp.set answers with the profile and tools only; the rest of the overview stays.
   const act = async (key: string, method: string, params: object) => {
     setBusy(key);
     setFailed(undefined);
-    await call<McpOverview>(method, params)
-      .then((mcp) => setLoad({ state: "ready", mcp }), (e) => setFailed((e as Error).message))
+    await call<Partial<McpOverview>>(method, params)
+      .then((part) => setLoad((l) => (l.state === "ready" ? { state: "ready", mcp: { ...l.mcp, ...part } } : l)), (e) => setFailed((e as Error).message))
       .finally(() => setBusy(undefined));
   };
 
@@ -109,7 +110,7 @@ export function McpPage({ project }: { project: Project }) {
                       <td className={`px-4 py-2 ${t.active ? "" : "text-fg-2"}`}>{t.module}</td>
                       <td className="px-4 py-2 text-fg-2">{t.answer}</td>
                       <td className="px-4 py-2">
-                        <Switch label={`${t.name} actief`} isSelected={t.active} isDisabled={busy === t.name} onChange={(on) => act(t.name, "mcp.set", { tool: t.name, on })} />
+                        <Switch label={`${t.name} actief`} isSelected={t.active} isDisabled={busy !== undefined} onChange={(on) => act(t.name, "mcp.set", { tool: t.name, on })} />
                       </td>
                     </tr>
                   ))}

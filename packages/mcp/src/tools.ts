@@ -29,26 +29,38 @@ export interface McpConfig {
 
 const file = (root: string) => join(root, ".rigora", "config.json");
 
+// Missing: empty. Broken (a merge conflict, a trailing comma): an error, so it is never written over.
 async function readConfigFile(root: string): Promise<Record<string, unknown>> {
+  const text = await readFile(file(root), "utf8").catch((e) => (e.code === "ENOENT" ? "{}" : Promise.reject(e)));
   try {
-    const json = JSON.parse(await readFile(file(root), "utf8"));
-    return json && typeof json === "object" && !Array.isArray(json) ? json : {};
-  } catch {
-    return {}; // missing or broken: defaults
-  }
+    const json = JSON.parse(text);
+    if (json && typeof json === "object" && !Array.isArray(json)) return json;
+  } catch {}
+  throw new Error(`${file(root)} kan niet worden gelezen; los het eerst op`);
 }
 
 export async function readMcpConfig(root: string): Promise<McpConfig> {
-  const mcp = ((await readConfigFile(root)).mcp ?? {}) as Partial<McpConfig>;
+  const all: Record<string, unknown> = await readConfigFile(root).catch(() => ({}));
+  const mcp = (all.mcp ?? {}) as Partial<McpConfig>; // for reading, defaults will do
   const profile = PROFILES.includes(mcp.profile as Profile) ? (mcp.profile as Profile) : "build";
   const overrides = mcp.overrides && typeof mcp.overrides === "object" ? mcp.overrides : {};
   return { profile, overrides };
 }
 
-// Only the mcp key changes; other settings in config.json stay as they are.
-export async function writeMcpConfig(root: string, config: McpConfig): Promise<void> {
-  await writeJson(file(root), { ...(await readConfigFile(root)), mcp: config });
+// Only the mcp key changes; other settings in config.json stay as they are. Changes run one after another,
+// so two quick clicks both land.
+let queue: Promise<unknown> = Promise.resolve();
+export function updateMcpConfig(root: string, change: (config: McpConfig) => McpConfig): Promise<McpConfig> {
+  const run = queue.then(async () => {
+    const all = await readConfigFile(root);
+    const next = change(await readMcpConfig(root));
+    await writeJson(file(root), { ...all, mcp: next });
+    return next;
+  });
+  queue = run.catch(() => {});
+  return run;
 }
+export const writeMcpConfig = (root: string, config: McpConfig) => updateMcpConfig(root, () => config);
 
 export function isActive(config: McpConfig, tool: ToolMeta, profile = config.profile): boolean {
   return config.overrides[profile]?.[tool.name] ?? tool.profiles.includes(profile);

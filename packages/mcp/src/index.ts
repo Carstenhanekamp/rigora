@@ -280,7 +280,9 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
 
 // `rigora mcp [folder]`: the folder comes from the client's launch config; without it, where the client started us.
 export async function startMcpServer(folder = process.argv[3]): Promise<void> {
-  const cwd = folder && existsSync(folder) ? folder : (process.env.INIT_CWD ?? process.cwd());
+  // A folder that is not there (or Cursor's ${workspaceFolder} left as is) must not quietly become another project.
+  if (folder && !existsSync(folder)) throw new Error(`rigora mcp: folder not found: ${folder}`);
+  const cwd = folder ?? process.env.INIT_CWD ?? process.cwd();
   const active = activeTools(await readMcpConfig(cwd));
   await createMcpServer(cwd, readGitOverview, active).connect(new StdioServerTransport());
 }
@@ -295,5 +297,5 @@ function recordCall(client: string, tool: string) {
   writing = writing.then(async () => writeJson(callsFile(), { ...(await readCalls()), [client]: { tool, at: Date.now() } })).catch(() => {});
 }
 
-export { connectClient, readMcpOverview } from "./clients.ts";
-export { readMcpConfig, setTool, writeMcpConfig, PROFILES } from "./tools.ts";
+export { connectClient, mcpTools, readMcpOverview } from "./clients.ts";
+export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

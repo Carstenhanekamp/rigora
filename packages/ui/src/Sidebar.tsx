@@ -46,7 +46,7 @@ export function Sidebar(props: SidebarProps) {
       <div data-tauri-drag-region className="h-3.5" />
 
       <MenuTrigger>
-        <Button aria-label="Project wisselen" className="flex items-center gap-2.5 rounded-(--radius-card) p-1.5 text-left outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4 pressed:bg-surface-hover">
+        <Button aria-label="Project wisselen" className="flex items-center gap-2.5 rounded-(--radius-card) p-1.5 text-left outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4 data-pressed:bg-surface-hover">
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-linear-to-b from-accent-6 to-black font-semibold text-white">
             {(project?.name ?? "?")[0].toLowerCase()}
           </span>

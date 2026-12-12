@@ -4,9 +4,9 @@ import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createMcpServer, readCalls } from "./index.ts";
+import { createMcpServer, readCalls, startMcpServer } from "./index.ts";
 import { connectClient } from "./clients.ts";
-import { activeTools, readMcpConfig, setTool, TOOLS, writeMcpConfig } from "./tools.ts";
+import { activeTools, readMcpConfig, setTool, TOOLS, updateMcpConfig, writeMcpConfig } from "./tools.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-mcp-"));
 
@@ -29,6 +29,18 @@ describe("profiles", () => {
     const design = await readMcpConfig(root);
     expect(activeTools(design, undefined).has("rigora_git")).toBe(false);
     expect(activeTools(design, "ship").has("rigora_git")).toBe(true); // RIGORA_PROFILE wins
+  });
+
+  it("keeps quick switches and leaves a broken config.json alone", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rigora-profile-"));
+    await Promise.all(["rigora_git", "rigora_list_issues"].map((t) => updateMcpConfig(root, (c) => setTool(c, t, false))));
+    expect((await readMcpConfig(root)).overrides.build).toEqual({ rigora_git: false, rigora_list_issues: false });
+
+    writeFileSync(join(root, ".rigora", "config.json"), '{ "other": 1, }');
+    expect(await readMcpConfig(root)).toEqual({ profile: "build", overrides: {} }); // reading: defaults
+    await expect(updateMcpConfig(root, (c) => c)).rejects.toThrow("kan niet worden gelezen");
+    expect(readFileSync(join(root, ".rigora", "config.json"), "utf8")).toBe('{ "other": 1, }');
+    await expect(startMcpServer(join(root, "${workspaceFolder}"))).rejects.toThrow("folder not found");
   });
 
   it("registers only the active tools and notes each call", async () => {

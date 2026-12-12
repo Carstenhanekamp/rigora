@@ -46,8 +46,22 @@ describe("git", () => {
       ["First", "main", "you"],
     ]);
     expect(o.commits[0].body).toBe("Categories come from Payload.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>");
-    expect(await readCommitFiles(dir, o.commits[0].hash)).toEqual([{ path: "d.txt", added: 1, removed: 0 }]);
+    expect(await readCommitFiles(dir, o.commits[0].hash)).toEqual([{ path: "d.txt", added: 5, removed: 0 }]);
     await expect(readCommitFiles(dir, "HEAD; rm -rf /")).rejects.toThrow("Not a commit");
+  });
+
+  it("keeps the commits of a merged branch on its own lane", async () => {
+    const { dir, git } = repo();
+    git("merge", "-q", "--no-ff", "-m", "Merge feature/blog", "feature/blog");
+    const o = (await readGitOverview(dir))!;
+    expect(o.branches.find((b) => b.name === "feature/blog")).toMatchObject({ ahead: 0, behind: 1 });
+    expect(o.commits.map((c) => [c.subject, c.lane])).toEqual([
+      ["Merge feature/blog", "main"],
+      ["Blog filters", "feature/blog"],
+      ["Blog page", "feature/blog"],
+      ["Second", "main"],
+      ["First", "main"],
+    ]);
   });
 
   it("returns nothing outside a Git repo", async () => {

@@ -1,3 +1,4 @@
+import { fetchRemote, readCommitFiles, readGitOverview } from "@rigora/adapters";
 import { readGitUser, readProject } from "@rigora/core";
 import { ProjectIndex } from "@rigora/index";
 import type { IndexStatus } from "@rigora/protocol";
@@ -7,6 +8,10 @@ export type Notify = (method: string, params: unknown) => void;
 type Handler = (params: any, notify: Notify) => Promise<unknown>;
 
 let index: ProjectIndex | undefined;
+let root: string | undefined;
+// GitHub answers are slow (several gh calls); keep them a minute unless the user asks for fresh data.
+let git: { root: string; at: number; data: Promise<unknown> } | undefined;
+const GIT_TTL = 60_000;
 let opens = 0;
 let status: IndexStatus = { state: "indexing" };
 
@@ -43,12 +48,30 @@ const methods: Record<string, Handler> = {
   "project.open": async (params, notify) => {
     const ticket = ++opens;
     const project = await readProject(String(params?.path ?? ""));
-    if (ticket === opens) startIndex(project.path, notify); // else a newer open won the race
+    if (ticket === opens) {
+      root = project.path;
+      startIndex(project.path, notify);
+    } // else a newer open won the race
     return project;
   },
   "index.status": async () => status,
   "structure.get": async () => index?.structure() ?? null,
   "components.get": async () => index?.componentInfo() ?? null,
+  "git.get": async (params) => {
+    if (!root) return null;
+    if (params?.fresh || !git || git.root !== root || Date.now() - git.at > GIT_TTL) {
+      git = { root, at: Date.now(), data: readGitOverview(root) };
+      git.data.catch(() => (git = undefined)); // do not keep a failure
+    }
+    return (await git.data) ?? null;
+  },
+  "git.files": async (params) => (root ? readCommitFiles(root, String(params?.hash ?? "")) : []),
+  "git.fetch": async () => {
+    if (!root) return null;
+    await fetchRemote(root);
+    git = undefined;
+    return true;
+  },
   "user.get": async () => ({ name: await readGitUser() }),
 };
 

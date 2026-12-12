@@ -20,6 +20,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@rigora/adapters':
+        specifier: workspace:*
+        version: link:../../packages/adapters
       '@rigora/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -108,6 +111,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
+      '@rigora/adapters':
+        specifier: workspace:*
+        version: link:../adapters
       '@rigora/core':
         specifier: workspace:*
         version: link:../core

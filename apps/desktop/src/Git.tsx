@@ -1,0 +1,385 @@
+import type { Ci, GitBranch, GitCommit, GitFile, GitOverview, Project, Who } from "@rigora/protocol";
+import { Badge, Button, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
+import { useEffect, useRef, useState } from "react";
+import { call } from "./sidecar.ts";
+
+export type GitLoad = { state: "loading" } | { state: "ready"; git: GitOverview | null } | { state: "error"; message: string };
+
+const mono = "font-(family-name:--font-mono)";
+// Lane colours are data: the default branch dark, staging blue, the rest from a muted palette.
+const PALETTE = ["#9A6BC4", "#C2772E", "#4E8A8E", "#B0476A", "#6B8E3A", "#5B6FB5"];
+const ciColour: Record<Ci, string> = { passed: "#16A34A", failed: "#C8243F", running: "#E08A2E" };
+const ciLabel: Record<Ci, string> = { passed: "Geslaagd", failed: "Mislukt", running: "Bezig" };
+const ciTone = { passed: "live", failed: "error", running: "warning" } as const;
+const whoLabel: Record<Who, string> = { you: "Jij", claude: "Claude Code", other: "" };
+const SLOT = 34; // px per commit
+const LANE = 56;
+const TOP = 30;
+
+export const ago = (ms: number, now = Date.now()) => {
+  const m = Math.max(0, Math.round((now - ms) / 60_000));
+  if (m < 1) return "zojuist";
+  if (m < 60) return `${m} min`;
+  if (m < 48 * 60) return `${Math.round(m / 60)} uur`;
+  return `${Math.round(m / 1440)} dagen`;
+};
+const when = (ms: number) => new Date(ms).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const day = (ms: number) => new Date(ms).toLocaleDateString("nl-NL", { weekday: "short", day: "numeric" });
+// The explanation is the body without the trailers tools add.
+const explain = (body: string) =>
+  body
+    .split("\n")
+    .filter((l) => !/^(co-authored-by|signed-off-by):/i.test(l) && !/generated with \[?claude code/i.test(l))
+    .join("\n")
+    .trim();
+const by = (who: Who, author: string) => whoLabel[who] || author;
+
+// Git board: environments, the branch graph per day, the selected commit and the branches table.
+export function GitPage({ project, load, onRetry, onFetch }: { project: Project; load: GitLoad; onRetry: () => void; onFetch: () => Promise<void> }) {
+  const [fetching, setFetching] = useState(false);
+  const git = load.state === "ready" ? load.git : null;
+  const main = git?.branches.find((b) => b.name === git.defaultBranch);
+  const detail = git && [git.remote, git.protected ? `${git.defaultBranch} is beschermd` : undefined, git.github.state === "off" ? git.github.reason : undefined].filter(Boolean).join(" · ");
+
+  return (
+    <>
+      <TopBar crumbs={[project.name, "Git en omgevingen"]} detail={detail || undefined}>
+        {git && (
+          <Button
+            isDisabled={fetching}
+            onPress={async () => {
+              setFetching(true);
+              await onFetch().finally(() => setFetching(false));
+            }}
+          >
+            {fetching ? "Ophalen…" : "Ophalen"}
+          </Button>
+        )}
+      </TopBar>
+      {load.state === "loading" ? (
+        <Panel title="Branchgraaf">
+          <PanelSkeleton />
+        </Panel>
+      ) : load.state === "error" ? (
+        <Panel title="Branchgraaf">
+          <PanelState error title="Git kon niet worden gelezen" text={load.message}>
+            <Button onPress={onRetry}>Opnieuw</Button>
+          </PanelState>
+        </Panel>
+      ) : !git || !main ? (
+        <Panel title="Branchgraaf">
+          <PanelState title="Geen Git-repository" text={`${project.name} heeft nog geen Git-repository met commits. Maak er een met git init en een eerste commit.`} />
+        </Panel>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+          <Environments git={git} main={main} />
+          <Graph git={git} />
+          <Branches git={git} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function Environments({ git, main }: { git: GitOverview; main: GitBranch }) {
+  const staging = git.branches.find((b) => b.name === "staging");
+  const card = (title: string, b: GitBranch, version: string) => (
+    <section className="rounded-(--radius-md) border border-line bg-bg px-4 py-3.5">
+      <div className="flex items-center justify-between">
+        <h2 className="m-0 text-(length:--text-ui) font-semibold">{title}</h2>
+        {b.ci && <Badge tone={ciTone[b.ci]}>{ciLabel[b.ci]}</Badge>}
+      </div>
+      <dl className={`m-0 mt-2 grid grid-cols-[auto_1fr] gap-x-2 text-(length:--text-sm) leading-[1.7] ${mono}`}>
+        <dt className="text-fg-2">branch</dt>
+        <dd className="m-0">{b.name}</dd>
+        <dt className="text-fg-2">versie</dt>
+        <dd className="m-0">{version}</dd>
+      </dl>
+    </section>
+  );
+  return (
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
+      {card("Productie", main, `${main.head.slice(0, 7)} · ${ago(main.date)}`)}
+      {staging && card("Staging", staging, `${staging.head.slice(0, 7)} · ${staging.ahead} ${staging.ahead === 1 ? "commit" : "commits"} voor ${git.defaultBranch}`)}
+    </div>
+  );
+}
+
+function Graph({ git }: { git: GitOverview }) {
+  const [hover, setHover] = useState<string>();
+  const [picked, setPicked] = useState<string>();
+  const scroller = useRef<HTMLDivElement>(null); // the tooltip sits outside it, so it is not clipped
+  // Lanes: the default branch, staging, then every branch with commits in the window.
+  const lanes = git.branches.filter((b) => b.name === git.defaultBranch || b.name === "staging" || git.commits.some((c) => c.lane === b.name));
+  const colour = new Map(lanes.map((b, i) => [b.name, b.name === git.defaultBranch ? "#18181B" : b.name === "staging" ? "#2563EB" : PALETTE[(i - 1) % PALETTE.length]]));
+  const laneY = new Map(lanes.map((b, i) => [b.name, TOP + i * LANE + LANE / 2]));
+  const commits = [...git.commits].filter((c) => laneY.has(c.lane)).reverse(); // oldest first, left to right
+  const x = new Map(commits.map((c, i) => [c.hash, 24 + i * SLOT]));
+  const heads = new Set(git.branches.map((b) => b.head));
+  const ciOf = new Map(git.branches.map((b) => [b.head, b.ci]));
+  const width = Math.max(480, 48 + commits.length * SLOT);
+  const height = TOP + lanes.length * LANE;
+  const selected = commits.find((c) => c.hash === picked) ?? git.commits.find((c) => c.lane === git.defaultBranch) ?? git.commits[0];
+  const hovered = commits.find((c) => c.hash === hover);
+
+  // A lane line runs from where the branch left its parent to its newest commit; merges curve back.
+  const paths: { d: string; stroke: string }[] = [];
+  for (const lane of lanes) {
+    const own = commits.filter((c) => c.lane === lane.name);
+    const y = laneY.get(lane.name)!;
+    const stroke = colour.get(lane.name)!;
+    if (lane.name === git.defaultBranch) {
+      paths.push({ d: `M8 ${y}H${width - 8}`, stroke });
+      continue;
+    }
+    if (!own.length) continue;
+    const first = own[0];
+    const parent = first.parents[0] && commits.find((c) => c.hash === first.parents[0]);
+    const startX = parent ? x.get(parent.hash)! : 8;
+    const startY = parent ? laneY.get(parent.lane)! : y;
+    const fx = x.get(first.hash)!;
+    const lx = x.get(own[own.length - 1].hash)!;
+    paths.push({ d: `M${startX} ${startY}C${(startX + fx) / 2} ${startY} ${(startX + fx) / 2} ${y} ${fx} ${y}H${lx}`, stroke });
+  }
+  for (const c of commits)
+    for (const p of c.parents.slice(1)) {
+      const from = commits.find((o) => o.hash === p);
+      if (!from || from.lane === c.lane) continue;
+      const [x1, y1, x2, y2] = [x.get(from.hash)!, laneY.get(from.lane)!, x.get(c.hash)!, laneY.get(c.lane)!];
+      paths.push({ d: `M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`, stroke: colour.get(from.lane)! });
+    }
+  // A day label above the first commit of each day.
+  const days = commits.filter((c, i) => i === 0 || day(c.date) !== day(commits[i - 1].date));
+
+  const dot = (c: GitCommit) => {
+    const head = heads.has(c.hash);
+    const merge = c.parents.length > 1;
+    const size = head ? 18 : merge ? 16 : 12;
+    const lane = colour.get(c.lane)!;
+    const ci = ciOf.get(c.hash);
+    const look = head
+      ? { background: "#FFFFFF", border: `3px solid ${ci ? ciColour[ci] : lane}` }
+      : merge
+        ? { background: "#18181B", border: "2px solid #FFFFFF", boxShadow: "0 0 0 1.5px #18181B" }
+        : c.who === "claude"
+          ? { background: "#FFFFFF", border: `2.5px solid ${lane}` }
+          : { background: lane, border: `2px solid ${lane}` };
+    return (
+      <button
+        key={c.hash}
+        aria-label={`${c.subject}, ${c.hash.slice(0, 7)}, ${by(c.who, c.author)}, ${when(c.date)}`}
+        aria-current={c === selected ? "true" : undefined}
+        onMouseEnter={() => setHover(c.hash)}
+        onMouseLeave={() => setHover(undefined)}
+        onFocus={() => setHover(c.hash)}
+        onBlur={() => setHover(undefined)}
+        onClick={() => setPicked(c.hash)}
+        className="absolute z-2 cursor-pointer rounded-full p-0 transition-transform duration-100 hover:scale-125 focus-visible:scale-125"
+        style={{
+          left: x.get(c.hash)! - size / 2,
+          top: laneY.get(c.lane)! - size / 2,
+          width: size,
+          height: size,
+          boxSizing: "border-box",
+          ...look,
+          ...(c === selected ? { boxShadow: "0 0 0 4px rgba(24,24,27,.16)" } : {}),
+        }}
+      />
+    );
+  };
+
+  return (
+    <section className="rounded-(--radius-md) border border-line bg-bg">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 pt-3.5 pb-1.5">
+        <h2 className="m-0 text-(length:--text-ui) font-semibold">Branchgraaf</h2>
+        <div className="flex flex-wrap items-center gap-3.5 text-(length:--text-sm) text-fg-2">
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="size-2.5 rounded-full bg-fg-2" />
+            Jij
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="size-2.5 rounded-full border-[2.5px] border-fg-2" />
+            Claude Code
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="size-3 rounded-full border-[3px] border-[#16A34A]" />
+            Laatste commit · CI
+          </span>
+        </div>
+      </div>
+      {commits.length === 0 ? (
+        <PanelState title="Geen commits in de laatste 14 dagen" text={`De laatste commit op ${git.defaultBranch} is van ${when(lanes[0].date)}.`} />
+      ) : (
+        <div className="relative flex gap-4 px-4 pt-1.5 pb-4">
+          <ul className="m-0 w-56 shrink-0 list-none p-0" style={{ paddingTop: TOP }}>
+            {lanes.map((b) => (
+              <li key={b.name} className="flex items-center gap-2.5" style={{ height: LANE }}>
+                <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ background: colour.get(b.name) }} />
+                <span className="min-w-0 flex-1">
+                  <span className={`block truncate text-(length:--text-sm) font-semibold ${mono}`}>{b.name}</span>
+                  <span className="block truncate text-(length:--text-xs) text-fg-2">{laneState(b, git)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div ref={scroller} className="min-w-0 flex-1 overflow-x-auto">
+            <div className="relative" style={{ width, height }}>
+              {lanes.map((b, i) => (
+                <div key={b.name} aria-hidden="true" className={`absolute inset-x-0 ${i % 2 ? "" : "bg-surface"}`} style={{ top: TOP + i * LANE, height: LANE }} />
+              ))}
+              {days.map((c) => (
+                <div key={c.hash} aria-hidden="true">
+                  <div className="absolute bottom-0 border-l border-dashed border-line" style={{ left: x.get(c.hash)! - SLOT / 2, top: TOP }} />
+                  <div className="absolute top-2 text-(length:--text-xs) whitespace-nowrap text-fg-2 tabular-nums" style={{ left: x.get(c.hash)! - SLOT / 2 + 4 }}>
+                    {day(c.date)}
+                  </div>
+                </div>
+              ))}
+              <svg aria-hidden="true" width={width} height={height} className="absolute inset-0" fill="none">
+                {paths.map((p, i) => (
+                  <path key={i} d={p.d} stroke={p.stroke} strokeWidth={2.5} strokeLinecap="round" />
+                ))}
+              </svg>
+              {commits.map(dot)}
+            </div>
+          </div>
+          {hovered && scroller.current && (
+            <Tip
+              c={hovered}
+              ci={ciOf.get(hovered.hash)}
+              x={scroller.current.offsetLeft + x.get(hovered.hash)! - scroller.current.scrollLeft}
+              y={scroller.current.offsetTop + laneY.get(hovered.lane)!}
+              flip={x.get(hovered.hash)! - scroller.current.scrollLeft > scroller.current.clientWidth / 2}
+            />
+          )}
+        </div>
+      )}
+      {selected && <Selected key={selected.hash} c={selected} ci={ciOf.get(selected.hash)} />}
+    </section>
+  );
+}
+
+function laneState(b: GitBranch, git: GitOverview) {
+  const n = git.commits.filter((c) => c.lane === b.name).length;
+  const state = b.pr ? `#${b.pr.number} · ${b.pr.draft ? "concept" : b.pr.ready ? "klaar om te mergen" : b.ci ? `CI ${ciLabel[b.ci].toLowerCase()}` : "open"}` : b.ci ? `CI ${ciLabel[b.ci].toLowerCase()}` : "";
+  return [state, `${n} ${n === 1 ? "commit" : "commits"} · ${ago(b.date)} geleden`].filter(Boolean).join(" · ");
+}
+
+function Tip({ c, ci, x, y, flip }: { c: GitCommit; ci?: Ci; x: number; y: number; flip: boolean }) {
+  const why = explain(c.body);
+  return (
+    <div
+      role="tooltip"
+      className="pointer-events-none absolute z-5 w-68 rounded-(--radius-md) border border-line bg-bg px-3.5 py-3 shadow-[0_12px_32px_rgba(0,0,0,.14)]"
+      style={{ left: flip ? x - 288 : x + 16, top: y - 30 }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className={`text-(length:--text-xs) text-fg-2 ${mono}`}>
+          {c.hash.slice(0, 7)} · {c.lane}
+        </span>
+        {ci && <Badge tone={ciTone[ci]}>{ciLabel[ci]}</Badge>}
+      </div>
+      <div className="mt-1.5 leading-snug font-semibold">{c.subject}</div>
+      <div className="mt-0.5 text-(length:--text-sm) text-fg-2">
+        {by(c.who, c.author)} · {when(c.date)}
+      </div>
+      {why && <div className="mt-2 line-clamp-4 text-(length:--text-sm) text-fg-2">{why}</div>}
+    </div>
+  );
+}
+
+function Selected({ c, ci }: { c: GitCommit; ci?: Ci }) {
+  const [files, setFiles] = useState<GitFile[] | "error">();
+  useEffect(() => {
+    call<GitFile[]>("git.files", { hash: c.hash }).then(setFiles, () => setFiles("error"));
+  }, [c.hash]);
+  const why = explain(c.body);
+  return (
+    <aside aria-label="Geselecteerde commit" className="mx-4 mb-4 flex flex-wrap items-start gap-x-8 gap-y-3.5 border-t border-line pt-3.5">
+      <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-(length:--text-sm) font-medium text-fg-2">
+            Commit <span className={mono}>{c.hash.slice(0, 7)}</span>
+          </div>
+          {ci && <Badge tone={ciTone[ci]}>{ciLabel[ci]}</Badge>}
+        </div>
+        <div>
+          <div className="text-base leading-snug font-semibold tracking-tight">{c.subject}</div>
+          <div className="mt-0.5 text-(length:--text-sm) text-fg-2">
+            {by(c.who, c.author)} · {when(c.date)} · <span className={mono}>{c.lane}</span>
+          </div>
+        </div>
+        {why && (
+          <div className="rounded-(--radius-sm) bg-surface px-3 py-2.5">
+            <div className="mb-0.5 font-semibold">Uitleg</div>
+            <div className="whitespace-pre-line text-fg-2">{why}</div>
+          </div>
+        )}
+      </div>
+      <div className="flex min-w-0 flex-[1_1_260px] flex-col">
+        <div className="mb-1 font-semibold">Bestanden</div>
+        {files === undefined ? (
+          <div className="text-(length:--text-sm) text-fg-2">Laden…</div>
+        ) : files === "error" ? (
+          <div className="text-(length:--text-sm) text-fg-2">Bestanden konden niet worden gelezen</div>
+        ) : files.length === 0 ? (
+          <div className="text-(length:--text-sm) text-fg-2">Geen wijzigingen</div>
+        ) : (
+          <ul className="m-0 list-none p-0">
+            {files.slice(0, 12).map((f) => (
+              <li key={f.path} className="flex justify-between gap-2 border-b border-line py-1.5">
+                <span className={`min-w-0 text-(length:--text-xs) [overflow-wrap:anywhere] ${mono}`}>{f.path}</span>
+                <span className={`text-(length:--text-xs) whitespace-nowrap text-fg-2 ${mono}`}>{f.added < 0 ? "binair" : `+${f.added} −${f.removed}`}</span>
+              </li>
+            ))}
+            {files.length > 12 && <li className="py-1.5 text-(length:--text-sm) text-fg-2">en nog {files.length - 12}</li>}
+          </ul>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function Branches({ git }: { git: GitOverview }) {
+  return (
+    <section className="overflow-x-auto rounded-(--radius-md) border border-line bg-bg">
+      <h2 className="m-0 px-4 pt-3.5 pb-1.5 text-(length:--text-ui) font-semibold">Branches</h2>
+      <table className="w-full min-w-[640px] border-collapse text-left">
+        <thead>
+          <tr className="text-(length:--text-sm) text-fg-2">
+            {["Branch", "Laatste commit", "CI", "Pull request"].map((h) => (
+              <th key={h} scope="col" className="border-b border-line px-4 py-2 font-medium">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {git.branches.map((b) => (
+            <tr key={b.name} className="border-b border-line last:border-0">
+              <th scope="row" className={`px-4 py-2 align-top font-semibold ${mono} text-(length:--text-sm)`}>
+                {b.name}
+              </th>
+              <td className="px-4 py-2 align-top">
+                {b.subject}
+                <div className="text-(length:--text-sm) text-fg-2">
+                  {b.head.slice(0, 7)} · {ago(b.date)} · {by(b.who, b.author)}
+                </div>
+              </td>
+              <td className="px-4 py-2 align-top">{b.ci ? <Badge tone={ciTone[b.ci]}>{ciLabel[b.ci]}</Badge> : <span className="text-fg-2">–</span>}</td>
+              <td className="px-4 py-2 align-top">
+                {b.pr ? (
+                  <span title={b.pr.url}>
+                    #{b.pr.number} <span className="text-fg-2">{b.pr.draft ? "concept" : b.pr.ready ? "klaar" : ""}</span>
+                  </span>
+                ) : (
+                  <span className="text-fg-2">–</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}

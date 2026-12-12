@@ -25,7 +25,7 @@ export interface GitLocal {
 }
 
 // Branches, and the commits of the last DAYS days, each on the lane of the first branch that has it:
-// the default branch (first parents only), then staging, then the other branches, smallest first.
+// see below for how lanes are chosen.
 export async function readGit(root: string): Promise<GitLocal | undefined> {
   if ((await ok(root, ["rev-parse", "--is-inside-work-tree"])) !== "true") return undefined;
   const me = await ok(root, ["config", "user.email"]);
@@ -78,30 +78,29 @@ export async function readGit(root: string): Promise<GitLocal | undefined> {
     }),
   );
 
-  const since = `--since=${DAYS}.days`;
-  // Smallest branches claim first, so a branch stacked on another does not take the other's commits.
-  const claimOrder = [...branches].sort((a, b) => order(a.name) - order(b.name) || a.ahead - b.ahead);
-  const lanes = await Promise.all(
-    claimOrder.map(async (b) => {
-      const args = b.name === defaultBranch ? ["rev-list", "--first-parent", since, base] : ["rev-list", since, `${base}..${b.name}`];
-      return [b.name, ((await ok(root, args)) ?? "").split("\n").filter(Boolean)] as const;
-    }),
-  );
-  const laneOf = new Map<string, string>();
-  for (const [name, hashes] of lanes) for (const h of hashes) if (!laneOf.has(h)) laneOf.set(h, name);
-
-  const commits: GitCommit[] = [];
-  const hashes = [...laneOf.keys()];
-  for (let i = 0; i < hashes.length; i += 200) {
-    const out = await git(root, ["show", "-s", `--format=%H${FS}%P${FS}%an${FS}%ae${FS}%at${FS}%B${RS}`, ...hashes.slice(i, i + 200)]);
-    for (const r of out.split(RS)) {
-      const rec = r.replace(/^\n/, "");
-      if (!rec) continue;
-      const [hash, parents, author, email, at, message = ""] = rec.split(FS);
-      const [subject, ...rest] = message.trim().split("\n");
-      commits.push({ hash, parents: parents.split(" ").filter(Boolean), subject, body: rest.join("\n").trim(), author, who: whoOf(email, message, me), date: Number(at) * 1000, lane: laneOf.get(hash)! });
-    }
+  // All commits of the window, once. Each lane takes its branch's first-parent chain until it meets a commit
+  // already on a lane: the default branch first, then staging, then the shortest chains, so a branch stacked
+  // on another, or already merged, still keeps its own commits.
+  const out = await git(root, ["log", `--since=${DAYS}.days`, `--format=%H${FS}%P${FS}%an${FS}%ae${FS}%at${FS}%B${RS}`, base, ...branches.map((b) => b.head), "--"]);
+  const records = new Map<string, GitCommit>();
+  for (const r of out.split(RS)) {
+    const rec = r.replace(/^\n/, "");
+    if (!rec) continue;
+    const [hash, parents, author, email, at, message = ""] = rec.split(FS);
+    const [subject, ...rest] = message.trim().split("\n");
+    records.set(hash, { hash, parents: parents.split(" ").filter(Boolean), subject, body: rest.join("\n").trim(), author, who: whoOf(email, message, me), date: Number(at) * 1000, lane: "" });
   }
+  const chain = (head: string) => {
+    const list: GitCommit[] = [];
+    for (let c = records.get(head); c && !c.lane && !list.includes(c); c = records.get(c.parents[0])) list.push(c);
+    return list;
+  };
+  const claim = (b: GitBranch) => chain(b.head).forEach((c) => (c.lane = b.name));
+  const [first, ...rest] = branches; // the default branch is first
+  claim(first);
+  for (const b of rest.map((b) => [b, b.name === "staging" ? -1 : chain(b.head).length] as const).sort((x, y) => x[1] - y[1])) claim(b[0]);
+  const hashes = [...records.keys()]; // git log order: children before parents
+  const commits = [...records.values()].filter((c) => c.lane);
   // Newest first; rev-list's order (children before parents) breaks ties, as after a rebase.
   const rank = new Map(hashes.map((h, i) => [h, i]));
   commits.sort((a, b) => b.date - a.date || rank.get(a.hash)! - rank.get(b.hash)!);

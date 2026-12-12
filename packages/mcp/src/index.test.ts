@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
-import { createMcpServer } from "./index.ts";
+import type { GitOverview } from "@rigora/protocol";
+import { createMcpServer, formatGit } from "./index.ts";
 
 const fixtures = join(import.meta.dirname, "..", "..", "..", "fixtures");
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-mcp-"));
@@ -89,4 +90,43 @@ it("answers rigora_list_components with the list, the duplicates and one compone
   );
   const missing = await call({ path: "example-shop", name: "Nope" }, "rigora_list_components");
   expect(missing.isError).toBe(true);
+});
+
+it("formats rigora_git as one line per branch, and a branch with its commits", () => {
+  const now = Date.UTC(2026, 11, 11, 17);
+  const min = 60_000;
+  const o: GitOverview = {
+    remote: "github.com/example/shop",
+    defaultBranch: "main",
+    protected: true,
+    github: { state: "ok" },
+    branches: [
+      { name: "main", head: "3f9c2a1aa", subject: "Release", author: "Me", who: "you", date: now - 2 * 1440 * min, current: true, ahead: 0, behind: 0, ci: "passed" },
+      {
+        name: "feature/blog",
+        head: "c2d9b17aa",
+        subject: "Blog filters",
+        author: "Me",
+        who: "claude",
+        date: now - 18 * min,
+        current: false,
+        ahead: 2,
+        behind: 1,
+        ci: "failed",
+        pr: { number: 18, title: "Blog overview", url: "https://github.com/example/shop/pull/18", draft: false, base: "main", ci: "failed", ready: false },
+      },
+    ],
+    commits: [{ hash: "c2d9b17aa", parents: [], subject: "Blog filters", body: "", author: "Me", who: "claude", date: now - 18 * min, lane: "feature/blog" }],
+  };
+  expect(formatGit(o, undefined, now)).toBe(
+    [
+      "github.com/example/shop · main (protected) · 2 branches · 1 open PR · 1 failing",
+      "main  Release (2 d, you)  CI passed",
+      "feature/blog  Blog filters (18 min, Claude Code)  CI failed  PR #18",
+    ].join("\n"),
+  );
+  expect(formatGit(o, "feature/blog", now)).toBe(
+    ["feature/blog · 2 ahead, 1 behind main · CI failed", "PR #18 Blog overview  https://github.com/example/shop/pull/18", "c2d9b17  Blog filters  Claude Code  18 min"].join("\n"),
+  );
+  expect(() => formatGit(o, "nope")).toThrow('No branch "nope"');
 });

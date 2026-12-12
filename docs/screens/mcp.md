@@ -1,0 +1,31 @@
+# MCP en AI-tools
+
+Which `rigora_` tools an AI tool gets in this project, and which AI tools are connected.
+
+## The screen
+
+- **Claude Code, Codex, Cursor**: *Verbonden* with the last tool call, *Verbinden* when the tool is installed but not connected, *Niet gevonden* when it is not installed.
+- **Tools**: every tool with its screen and the size of its answer. The profile switch (*Ontwerpen*, *Bouwen*, *Uitrollen*) picks the default set; a switch per tool changes it for that profile.
+- **Contextbudget**: active tools against the advised maximum of 15. More tools make an agent worse, not better.
+- **Diensten**: GitHub through the `gh` CLI.
+- **Kopieer MCP-config**: the launch config as JSON, for any other MCP client.
+
+## Profiles
+
+| Profile | On by default |
+|---|---|
+| Ontwerpen | project info, structure, components, issues |
+| Bouwen | all tools |
+| Uitrollen | project info, issues, git |
+
+The profile and the switches are stored in `.rigora/config.json` under `mcp`, so the whole team shares them through Git. An AI tool picks up a change the next time it starts the MCP server. `RIGORA_PROFILE=ship rigora mcp` overrides the profile for one client.
+
+## Connecting
+
+Rigora uses each tool's own CLI (decision 0012):
+
+- Claude Code: `claude mcp add --scope local rigora -- <rigora> mcp <project>`, for you and this project only.
+- Codex: `codex mcp add rigora -- <rigora> mcp`; Codex starts it in the folder you work in.
+- Cursor has no CLI, so Rigora adds one `rigora` entry to `~/.cursor/mcp.json` with `${workspaceFolder}` as the project. A file it cannot read is left alone.
+
+Every tool call is noted in Rigora's cache folder (`mcp-calls.json`), which gives *Laatste aanroep*.

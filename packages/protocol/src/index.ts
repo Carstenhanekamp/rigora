@@ -166,3 +166,29 @@ export interface Issue {
   ignored?: boolean;
 }
 
+
+export type McpProfile = "design" | "build" | "ship";
+export type McpClientId = "claude" | "codex" | "cursor";
+
+export interface McpClient {
+  id: McpClientId;
+  name: string;
+  state: "connected" | "off" | "missing"; // missing: the client is not installed
+  lastCall?: number; // last tool call from this client, ms
+}
+
+export interface McpTool {
+  name: string;
+  module: string;
+  answer: string;
+  active: boolean;
+}
+
+export interface McpOverview {
+  profile: McpProfile;
+  tools: McpTool[];
+  advisedMax: number;
+  clients: McpClient[];
+  github: "ok" | "missing" | "login"; // the gh CLI as a service
+  config: string; // the launch config as JSON, for "Kopieer MCP-config"
+}

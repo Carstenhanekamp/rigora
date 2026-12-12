@@ -31,7 +31,11 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
   async function fetchStructure() {
     try {
       const structure = await call<Structure | null>("structure.get");
-      if (structure) setLoad({ state: "ready", structure });
+      if (!structure) return;
+      setLoad({ state: "ready", structure });
+      // Componenten counts use through any chain of imports, the graph only direct ones: open a page that shows the component.
+      const direct = focus && structure.components.find((c) => `${c.file}#${c.name}` === focus.component)?.usedIn;
+      if (focus && direct?.length && !direct.includes(focus.route)) setRoute((r) => (r === `page:${focus.route}` ? `page:${direct[0]}` : r));
     } catch (error) {
       setLoad({ state: "error", message: (error as Error).message });
     }

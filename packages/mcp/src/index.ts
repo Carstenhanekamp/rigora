@@ -72,7 +72,6 @@ async function withIndex<T>(cwd: string, path: string | undefined, use: (project
 const text = (body: string) => ({ content: [{ type: "text" as const, text: body }] });
 const failure = (error: unknown) => ({ isError: true, content: [{ type: "text" as const, text: (error as Error).message }] });
 
-// cwd: the folder a relative or missing path is read from (the user's project, not this repo).
 const reasons = { props: "same props", shape: "same JSX", name: "similar name" } as const;
 
 // Without a name: counts and one line per component, PAGE at a time. With a name: its props, use and look-alikes.
@@ -103,6 +102,7 @@ export function formatComponents(list: ComponentInfo[], name?: string, duplicate
   return [`${plural(list.length - screens, "component")} · ${plural(screens, "screen")} · ${plural(dupes, "near-duplicate")}`, ...lines, ...more].join("\n");
 }
 
+// cwd: the folder a relative or missing path is read from (the user's project, not this repo).
 export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd()): McpServer {
   const server = new McpServer({ name: "rigora", version: "0.0.0" });
 

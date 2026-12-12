@@ -21,6 +21,10 @@ const skipDirs = new Set(["node_modules", "dist", "build", "out", "coverage", "t
 // Hidden folders (.git, .next, .claude/worktrees, ...) and the folders above are never app source.
 // Folders with their own .git (nested repos, git worktrees) are skipped in walk().
 const skipped = (name: string) => name.startsWith(".") || skipDirs.has(name);
+// A folder that is an app of its own (a sandbox, an example site), not a plugin or a package.json with "type" only.
+// shortcut: decided per full walk; adding or removing these files is seen at the next walk, not by the watcher.
+const appMarkers = ["next.config.js", "next.config.mjs", "next.config.ts", "vite.config.ts", "vite.config.js", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"];
+const standaloneApp = (dir: string) => existsSync(join(dir, "package.json")) && appMarkers.some((m) => existsSync(join(dir, m)));
 
 // Decision 0006: the OS cache folder, not the user's repo.
 export function cacheDir(): string {
@@ -153,7 +157,7 @@ export class ProjectIndex {
       const rel = relative(this.root, abs).split(sep).join("/");
       if (e.isDirectory()) {
         if (skipped(e.name) || this.ig.ignores(rel + "/") || existsSync(join(abs, ".git"))) continue;
-        if (!this.monorepo() && existsSync(join(abs, "package.json"))) this.nested.push(rel + "/");
+        if (!this.monorepo() && standaloneApp(abs)) this.nested.push(rel + "/");
         else {
           this.dirs.add(rel);
           await this.walk(abs, out);

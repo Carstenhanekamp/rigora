@@ -2,7 +2,8 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { matchesRoute, parseFile, ProjectIndex, routeOf } from "./index.ts";
+import type { Component, IndexedFile } from "@rigora/protocol";
+import { buildComponents, matchesRoute, parseFile, ProjectIndex, routeOf } from "./index.ts";
 
 const fixture = join(import.meta.dirname, "..", "..", "..", "fixtures", "example-shop");
 const temps: string[] = [];
@@ -75,12 +76,16 @@ describe("ProjectIndex", () => {
     cpSync(join(project, "components"), join(project, "nested"), { recursive: true });
     cpSync(join(project, "components"), join(project, "sandbox"), { recursive: true });
     writeFileSync(join(project, "sandbox", "package.json"), "{}");
+    writeFileSync(join(project, "sandbox", "package-lock.json"), "{}");
+    // A plugin folder with a package.json but no app of its own stays in.
+    cpSync(join(project, "components", "Nav.tsx"), join(project, "plugins", "seo", "SeoBox.tsx"), { recursive: true });
+    writeFileSync(join(project, "plugins", "seo", "package.json"), '{"type":"module"}');
     writeFileSync(join(project, "nested", ".git"), "gitdir: elsewhere\n");
 
     const index = new ProjectIndex(project, temp());
     await index.update();
     index.close();
-    expect(index.summary().files).toBe(15);
+    expect(index.summary().files).toBe(16); // the fixture plus plugins/seo/SeoBox.tsx;
   });
 
   it("updates after a file is saved", async () => {
@@ -109,6 +114,46 @@ describe("components", () => {
     expect(get("PrimaryButton")).toMatchObject({ usedIn: [], duplicate: true, similar: [{ key: "components/Button.tsx#Button", reason: "props" }] });
     expect(get("CtaButton")).toMatchObject({ duplicate: true, similar: [{ key: "components/Button.tsx#Button", reason: "name" }] });
     expect(list.filter((c) => c.screen).map((c) => c.usedIn[0]).sort()).toEqual(["/", "/docs/[...slug]", "/products/[slug]"]);
+  });
+});
+
+describe("look-alikes", () => {
+  const comp = (name: string, extra: Partial<Component> = {}): IndexedFile => ({
+    path: `c/${name}.tsx`,
+    imports: [],
+    exports: [name],
+    components: [{ name, file: `c/${name}.tsx`, exported: true, props: [], propTypes: [], variants: [], shape: "", ...extra }],
+    collections: [],
+    fetches: [],
+    collectionRefs: [],
+    client: false,
+    named: {},
+    byExport: {},
+  });
+  const empty = { routes: [], components: [], collections: [] };
+
+  it("ignores components without HTML, common shapes and equal use", () => {
+    const list = buildComponents(
+      [
+        comp("Button", { root: "button", props: ["size", "variant"], shape: "button" }),
+        comp("Toggle", { props: ["size", "variant"] }), // no HTML tag of its own
+        comp("Header", { root: "header", shape: "header" }),
+        comp("SiteHeader", { root: "header", shape: "header" }),
+        ...Array.from({ length: 20 }, (_, i) => comp(`Icon${i}`, { root: "div", shape: "div>div>div>div>div" })),
+      ],
+      empty,
+    );
+    const get = (name: string) => list.find((c) => c.name === name)!;
+    expect(get("Toggle").similar).toEqual([]);
+    expect(get("SiteHeader")).toMatchObject({ similar: [{ key: "c/Header.tsx#Header", reason: "name" }], duplicate: false });
+    expect(get("Icon0").similar).toEqual([]);
+  });
+
+  it("stays fast on thousands of components", () => {
+    const files = Array.from({ length: 4000 }, (_, i) => comp(`Part${i}`, { root: "div", props: ["a" + (i % 50), "b"], shape: "div>span" }));
+    const start = performance.now();
+    buildComponents(files, empty);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
 

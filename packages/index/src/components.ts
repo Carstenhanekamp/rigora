@@ -40,28 +40,37 @@ export function buildComponents(list: IndexedFile[], structure: Structure, tscon
     const own = c.props.filter((p) => !generic.has(p));
     return own.length >= 2 ? own.sort().join(",") : "";
   };
-  const endsWith = (a: string, b: string) => a !== b && a.endsWith(b) && b.length >= 4;
-  for (const a of parts)
-    for (const b of parts) {
-      if (a === b) continue;
-      const reason: SimilarComponent["reason"] | undefined =
-        propsKey(a) && propsKey(a) === propsKey(b) && a.root === b.root
-          ? "props"
-          : a.shape.split(">").length >= 3 && a.shape === b.shape
-            ? "shape"
-            : a.root && a.root === b.root && (endsWith(a.name, b.name) || endsWith(b.name, a.name))
-              ? "name"
-              : undefined;
-      if (reason && !a.similar.some((s) => s.key === key(b))) a.similar.push({ key: key(b), reason });
+  const link = (a: ComponentInfo, b: ComponentInfo, reason: SimilarComponent["reason"]) => {
+    if (a !== b && !a.similar.some((s) => s.key === key(b))) a.similar.push({ key: key(b), reason });
+  };
+
+  // Grouped instead of compared pair by pair: this runs after every save.
+  // A group with more than MAX members is a common pattern (icons, wrappers), not a copy.
+  const MAX = 12;
+  const groups = new Map<string, ComponentInfo[]>();
+  const add = (k: string, c: ComponentInfo) => groups.set(k, [...(groups.get(k) ?? []), c]);
+  for (const c of parts) {
+    const props = propsKey(c);
+    if (c.root && props) add(`props|${c.root}|${props}`, c);
+    if (c.root && c.root !== "svg" && c.shape.split(">").length >= 5) add(`shape|${c.shape}`, c);
+  }
+  for (const [k, list] of groups)
+    if (list.length <= MAX) for (const a of list) for (const b of list) link(a, b, k.startsWith("props") ? "props" : "shape");
+
+  // Same outer tag, and one name is a word-ending of the other: Button and PrimaryButton.
+  const byName = new Map<string, ComponentInfo[]>();
+  for (const c of parts) if (c.root) byName.set(`${c.root}|${c.name}`, [...(byName.get(`${c.root}|${c.name}`) ?? []), c]);
+  for (const a of parts) {
+    if (!a.root) continue;
+    for (const i of [...a.name.matchAll(/(?<=.)[A-Z]/g)].map((m) => m.index!)) {
+      const tail = a.name.slice(i);
+      if (tail.length < 4) continue;
+      for (const b of byName.get(`${a.root}|${tail}`) ?? []) link(a, b, "name"), link(b, a, "name");
     }
-  // The most used one in a group is the original; the others are probably copies.
+  }
+
+  // The more used one is the original; the other is probably a copy. Equal use marks neither.
   const byKey = new Map(infos.map((c) => [key(c), c]));
-  const rank = (c: ComponentInfo) => [c.usedIn.length, -key(c).length] as const;
-  for (const c of parts)
-    c.duplicate = c.similar.some(({ key: k }) => {
-      const [u, l] = rank(byKey.get(k)!);
-      const [mu, ml] = rank(c);
-      return u > mu || (u === mu && l > ml);
-    });
+  for (const c of parts) c.duplicate = c.similar.some(({ key: k }) => byKey.get(k)!.usedIn.length > c.usedIn.length);
   return infos;
 }

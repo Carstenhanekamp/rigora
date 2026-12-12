@@ -112,11 +112,12 @@ export function App() {
 
   // The nav shows the number of near-duplicates, so components are read after every index update.
   async function fetchComponents() {
+    const ticket = opening.current; // drop answers for a project that is no longer open
     try {
       const list = await call<ComponentInfo[] | null>("components.get");
-      if (list) setComponents({ state: "ready", components: list });
+      if (list && ticket === opening.current) setComponents({ state: "ready", components: list });
     } catch (error) {
-      setComponents({ state: "error", message: (error as Error).message });
+      if (ticket === opening.current) setComponents({ state: "error", message: (error as Error).message });
     }
   }
   useEffect(() => {

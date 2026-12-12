@@ -33,7 +33,7 @@ export function ComponentsPage({
   const shown = all
     .filter((c) => kind === "all" || (kind === "screens") === c.screen)
     .sort((a, b) => b.usedIn.length - a.usedIn.length || a.name.localeCompare(b.name));
-  const current = all.find((c) => keyOf(c) === selected) ?? shown[0];
+  const current = shown.find((c) => keyOf(c) === selected) ?? shown[0];
 
   return (
     <>
@@ -52,7 +52,11 @@ export function ComponentsPage({
         )}
       </TopBar>
 
-      {!current ? (
+      {!current && all.length > 0 ? (
+        <Panel title="Componenten">
+          <PanelState title={kind === "screens" ? "Geen schermen gevonden" : "Alleen schermen gevonden"} text="Rigora leest de pagina's van de Next.js app router in app/ of src/app/." />
+        </Panel>
+      ) : !current ? (
         <Panel title="Componenten">
           {load.state === "loading" && <PanelSkeleton />}
           {load.state === "error" && (
@@ -87,7 +91,7 @@ function Card({ component: c, selected, onSelect }: { component: ComponentInfo; 
   return (
     <button
       onClick={onSelect}
-      aria-pressed={selected}
+      aria-current={selected ? "true" : undefined}
       className={`flex flex-col overflow-hidden rounded-(--radius-md) border bg-bg text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${border}`}
     >
       <div aria-hidden="true" className="flex h-24 items-center justify-center overflow-hidden bg-surface px-3">

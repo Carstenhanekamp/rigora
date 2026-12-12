@@ -93,6 +93,34 @@ describe("git", () => {
     expect(o.commits.find((c) => c.subject === "Not pushed")?.lane).toBe("main");
   });
 
+  it("keeps main's history when a leftover branch points into it", async () => {
+    const { dir, git } = repo();
+    git("branch", "old", "HEAD~1"); // fast-forwarded long ago, never deleted
+    const o = (await readGitOverview(dir))!;
+    expect(o.commits.filter((c) => c.lane === "main").map((c) => c.subject)).toEqual(["Second", "First"]);
+  });
+
+  it("shows the remote's commits when main is behind, or behind and ahead", async () => {
+    const { dir, git } = repo();
+    const remote = mkdtempSync(join(tmpdir(), "rigora-remote-"));
+    execFileSync("git", ["init", "-q", "--bare", remote]);
+    git("remote", "add", "origin", remote);
+    writeFileSync(join(dir, "r.txt"), "remote");
+    git("add", ".");
+    git("commit", "-q", "-m", "Remote1");
+    git("push", "-q", "origin", "main");
+    git("reset", "-q", "--hard", "HEAD~1");
+    let o = (await readGitOverview(dir))!;
+    expect(o.branches[0]).toMatchObject({ name: "main", subject: "Remote1", ahead: 0, behind: 0 });
+
+    writeFileSync(join(dir, "l.txt"), "local");
+    git("add", ".");
+    git("commit", "-q", "-m", "Local1");
+    o = (await readGitOverview(dir))!;
+    expect(o.branches[0]).toMatchObject({ subject: "Local1", ahead: 1, behind: 1 });
+    expect(o.commits.filter((c) => c.lane === "main").map((c) => c.subject).sort()).toEqual(["First", "Local1", "Remote1", "Second"]);
+  });
+
   it("returns nothing outside a Git repo", async () => {
     expect(await readGitOverview(mkdtempSync(join(tmpdir(), "rigora-nogit-")))).toBeUndefined();
   });

@@ -63,6 +63,7 @@ export async function readGit(root: string): Promise<GitLocal | undefined> {
     if (out && row) {
       const [head, date, author, email, message = ""] = out.split(FS);
       Object.assign(row, { head, date: Number(date) * 1000, author, email, message });
+      mainCounts = "0\t0"; // the row is the remote now, so it is not behind itself
     }
   }
 
@@ -99,9 +100,11 @@ export async function readGit(root: string): Promise<GitLocal | undefined> {
   }
   const headOf = new Map(branches.map((b) => [b.head, b.name]));
   const chain = (b: GitBranch) => {
+    const mainLine = b.name === defaultBranch || b.name === "staging";
     const list: GitCommit[] = [];
     for (let c = records.get(b.head); c && !c.lane; c = records.get(c.parents[0])) {
-      if (list.length && headOf.has(c.hash) && headOf.get(c.hash) !== b.name) break;
+      // A leftover branch on main's history (fast-forwarded, never deleted) must not take main's older commits.
+      if (list.length && !mainLine && headOf.has(c.hash) && headOf.get(c.hash) !== b.name) break;
       list.push(c);
     }
     return list;
@@ -109,6 +112,9 @@ export async function readGit(root: string): Promise<GitLocal | undefined> {
   const claim = (b: GitBranch) => chain(b).forEach((c) => (c.lane = b.name));
   const [first, ...rest] = branches; // the default branch is first
   claim(first);
+  // A local default branch with unpushed commits that is also behind: the remote's own commits are main's too.
+  const baseHead = base !== defaultBranch ? (await ok(root, ["rev-parse", base]))?.trim() : undefined;
+  if (baseHead) claim({ ...first, head: baseHead });
   // Equal chains: the older branch was there first.
   for (const [b] of rest.map((b) => [b, b.name === "staging" ? Infinity : chain(b).length] as const).sort((x, y) => y[1] - x[1] || x[0].date - y[0].date)) claim(b);
   const hashes = [...records.keys()]; // topological: children before parents

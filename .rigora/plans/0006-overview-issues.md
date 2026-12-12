@@ -1,6 +1,6 @@
 ---
 status: approved
-step: design
+step: check
 branch: feat/overview
 ---
 
@@ -44,3 +44,12 @@ Ignored issues are stored in the user's repo in `.rigora/ignored.json` (`[{ key,
 - *Naar Claude*, *Fouten naar Claude*, *Bij Claude* and *Taken bij Claude*: needs the task flow to Claude Code (later).
 - A reason when ignoring (the board has none either); the MCP-tools ring on Overzicht (slice 6).
 - Other sources: scanner, crawl, Search Console, domains.
+
+## Progress
+
+- [x] Issue model, ignored issues in the repo, tests
+- [x] Sidecar `issues.get`, `issues.ignore`, `memory.count`; MCP `rigora_list_issues`
+- [x] Issues and Overzicht screens with loading, empty and error states; Overzicht is the start page
+- [x] Docs
+- [x] Browser preview on a real project and the fixture
+- [ ] Review

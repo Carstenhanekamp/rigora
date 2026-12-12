@@ -1,0 +1,38 @@
+# Issues
+
+One place for everything in the project that needs attention. Other screens show no banners; they mark the spot, and the finding is listed here.
+
+## The screen
+
+- **Top bar**: the number of open errors and warnings, and a switch between *Open* and *Genegeerd*.
+- **Fouten** and **Waarschuwingen**: per issue its title, where it is (file or branch), a button to the screen it belongs to, and *Negeren*.
+- **Genegeerd**: ignored issues, each with *Terugzetten*.
+
+The sidebar shows the number of open issues, red when one of them is an error.
+
+## One issue model
+
+Every finding has the same shape, so this page, the sidebar counts and the MCP server show it the same way.
+
+| Field | Values |
+|---|---|
+| Source | `git`, `index` (more come with scans, the crawler and the memory) |
+| Severity | error or warning |
+| Place | a file and line, a branch, a URL |
+| Area | the screen it belongs to |
+| Key | source + rule + place, so the same finding is never listed twice and an ignore survives a new scan |
+
+## Rules so far
+
+| Rule | Severity |
+|---|---|
+| CI failed on a branch (Git en omgevingen) | error |
+| A component is a probable copy of one that is used more (Componenten) | warning |
+
+## Ignored issues
+
+Ignoring writes the key to `.rigora/ignored.json` in your project. Commit that file and everyone on the project sees the same list. An ignore stays when the finding goes away, so it stays ignored if it comes back.
+
+## For AI tools
+
+`rigora_list_issues` gives the counts and one line per open issue: severity, title, place and the screen. `severity` narrows to errors or warnings; `ignored: true` lists the ignored ones.

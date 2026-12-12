@@ -1,6 +1,6 @@
 ---
 status: approved
-step: design
+step: check
 branch: feat/memory
 ---
 
@@ -36,3 +36,12 @@ Tabs Geheugen and Plannen in the top bar. Left: Altijd geladen (with the budget 
 ## Out of scope
 
 - Commit on save to the plan's branch, conflict check between a note and AGENTS.md, Codex's local memories (kept in SQLite), creating a plan from the app.
+
+## Progress
+
+- [x] Memory model and reader (AGENTS.md, decisions, plans, Claude Code inbox), load switch, notes to AGENTS.md, decision log, tests
+- [x] Sidecar `memory.get`, `memory.read`, `memory.save`, `memory.load`, `memory.inbox`
+- [x] MCP `rigora_read_memory`, `rigora_log_decision`, always items in the server instructions
+- [x] Screen with Geheugen and Plannen, reader, split view, editor, loading, empty and error states; Overzicht counts decisions from it
+- [x] Docs, browser preview with this repo's own memory
+- [ ] Review

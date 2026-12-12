@@ -1,9 +1,9 @@
 import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
-import { buildIssues, readGitUser, readIgnored, readProject, setIgnored, withIgnored } from "@rigora/core";
-import { ProjectIndex } from "@rigora/index";
+import { addNote, buildIssues, fileOf, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
+import { cacheDir, ProjectIndex } from "@rigora/index";
 import { connectClient, mcpTools, PROFILES, readMcpOverview, setTool, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus } from "@rigora/protocol";
-import { readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 // JSON-RPC 2.0 over stdio, one message per line. Notifications (no id) go out through `notify`.
@@ -46,6 +46,29 @@ export function closeIndex() {
   index = undefined;
 }
 
+// Inbox notes moved to AGENTS.md or ignored, per project, on this computer only.
+const handledFile = () => join(cacheDir(), "inbox.json");
+const readHandled = (): Promise<Record<string, string[]>> => readFile(handledFile(), "utf8").then(JSON.parse).catch(() => ({}));
+async function handle(id: string) {
+  const all = await readHandled();
+  await writeJson(handledFile(), { ...all, [root!]: [...(all[root!] ?? []), id] });
+}
+async function memory() {
+  if (!root) throw new Error("No project open");
+  return readMemory(root, (await readHandled())[root] ?? []);
+}
+// Only items in the list can be read or written, so an id never reaches outside the project or the inbox.
+async function memoryItem(id: unknown) {
+  const m = await memory();
+  const item = m.items.find((i) => i.id === id);
+  if (!item) throw new Error(`No memory item ${String(id)}`);
+  return { m, item, text: m.texts.get(item.id)! };
+}
+const listed = async () => {
+  const { texts: _, ...m } = await memory();
+  return m;
+};
+
 const methods: Record<string, Handler> = {
   "project.open": async (params, notify) => {
     const ticket = ++opens;
@@ -77,7 +100,6 @@ const methods: Record<string, Handler> = {
     return true;
   },
   // Decisions are the Markdown files in .rigora/memory; the memory slice reads them in full.
-  "memory.count": async () => (root ? (await readdir(join(root, ".rigora", "memory")).catch(() => [])).filter((f) => f.endsWith(".md")).length : null),
   "git.files": async (params) => (root ? readCommitFiles(root, String(params?.hash ?? "")) : []),
   "git.fetch": async () => {
     if (!root) return null;
@@ -86,6 +108,29 @@ const methods: Record<string, Handler> = {
     return true;
   },
   "user.get": async () => ({ name: await readGitUser() }),
+  "memory.get": async () => (root ? listed() : null),
+  "memory.read": async (params) => (await memoryItem(params?.id)).text,
+  "memory.save": async (params) => {
+    const { item } = await memoryItem(params?.id);
+    if (item.kind === "inbox") throw new Error("Notes in the inbox are Claude Code's; move them to AGENTS.md instead");
+    if (typeof params?.text !== "string") throw new Error("No text");
+    await writeText(fileOf(root!, item), params.text);
+    return listed();
+  },
+  "memory.load": async (params) => {
+    const { item, text } = await memoryItem(params?.id);
+    if (item.kind !== "decision" && item.kind !== "plan") throw new Error(`${item.title} is always loaded`);
+    await writeText(fileOf(root!, item), withLoad(text, params?.load === "always" ? "always" : "request"));
+    return listed();
+  },
+  // { action: "agents" } adds the note to AGENTS.md; "dismiss" only hides it here.
+  "memory.inbox": async (params) => {
+    const { m, item, text } = await memoryItem(params?.id);
+    if (item.kind !== "inbox") throw new Error("Not an inbox note");
+    if (params?.action === "agents") await writeText(join(root!, "AGENTS.md"), addNote(m.texts.get("AGENTS.md") ?? "", noteOf(text)));
+    await handle(item.id);
+    return listed();
+  },
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.
   "mcp.set": async (params) => {

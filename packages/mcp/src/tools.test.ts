@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createMcpServer, readCalls, startMcpServer } from "./index.ts";
+import { createMcpServer, memoryInstructions, readCalls, startMcpServer } from "./index.ts";
 import { connectClient } from "./clients.ts";
 import { activeTools, readMcpConfig, setTool, TOOLS, updateMcpConfig, writeMcpConfig } from "./tools.ts";
 
@@ -53,6 +53,26 @@ describe("profiles", () => {
     await client.close();
     await new Promise((r) => setTimeout(r, 50)); // the note is written in the background
     expect((await readCalls())["test-client"]).toMatchObject({ tool: "rigora_project_info" });
+  });
+
+  it("logs a decision and reads the memory back", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rigora-mem-"));
+    writeFileSync(join(root, "AGENTS.md"), "# Rules\n");
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createMcpServer(root, async () => undefined).connect(serverSide);
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(clientSide);
+    const say = async (name: string, args: object) => ((await client.callTool({ name, arguments: args })).content as { text: string }[])[0].text;
+    expect(await say("rigora_log_decision", { title: "Use Payload", context: "A CMS was needed.", decision: "Payload, it runs inside Next.js." })).toBe("Saved .rigora/memory/0001-use-payload.md");
+    expect((await say("rigora_read_memory", {})).split("\n")).toEqual([
+      "1 decisions · 0 plans · always loaded 0.0 KB of 8.0 KB",
+      "agents   always   AGENTS.md  AGENTS.md",
+      "decision request  .rigora/memory/0001-use-payload.md  0001: Use Payload",
+    ]);
+    expect(await say("rigora_read_memory", { id: ".rigora/memory/0001-use-payload.md" })).toContain("**Decision.** Payload, it runs inside Next.js.");
+    expect(await say("rigora_read_memory", { id: "../secret" })).toContain("No memory item");
+    await client.close();
+    expect(await memoryInstructions(root)).not.toContain("0001"); // on request: not in the instructions
   });
 
   it("adds Rigora to Cursor's own config and leaves a broken one alone", async () => {

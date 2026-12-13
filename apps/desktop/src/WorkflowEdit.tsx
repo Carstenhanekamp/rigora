@@ -147,8 +147,8 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
                     <span className={`block font-medium ${s.on ? "" : "text-fg-3 line-through"}`}>{s.name || "Naamloos"}</span>
                     <span className={`block text-(length:--text-xs) text-fg-3 ${mono}`}>.claude/skills/{s.folder}</span>
                   </button>
-                  <IconButton label={`${s.name} omhoog`} path={UP} disabled={i === 0} onPress={() => (edit(move(d.steps, i, -1)), setSel(i === at ? i - 1 : at))} />
-                  <IconButton label={`${s.name} omlaag`} path={DOWN} disabled={i === d.steps.length - 1} onPress={() => (edit(move(d.steps, i, 1)), setSel(i === at ? i + 1 : at))} />
+                  <IconButton label={`${s.name} omhoog`} path={UP} disabled={i === 0} onPress={() => (edit(move(d.steps, i, -1)), setSel(i === at ? i - 1 : i - 1 === at ? i : at))} />
+                  <IconButton label={`${s.name} omlaag`} path={DOWN} disabled={i === d.steps.length - 1} onPress={() => (edit(move(d.steps, i, 1)), setSel(i === at ? i + 1 : i + 1 === at ? i : at))} />
                 </div>
               ))}
               <Button variant="ghost" className="mt-1.5 self-start" onPress={addStep}>
@@ -209,7 +209,7 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
                         <Switch label={c.label} isSelected={cur.checks.includes(c.id)} onChange={(on) => set({ checks: on ? [...cur.checks, c.id] : cur.checks.filter((x) => x !== c.id) })} />
                         <span className="min-w-0">
                           <span className="block">{c.label}</span>
-                          <span className={`block text-(length:--text-xs) text-fg-3 ${mono}`}>{c.command}</span>
+                          <span className={`block text-(length:--text-xs) text-fg-3 ${c.id === "review" ? "" : mono}`}>{c.command}</span>
                         </span>
                       </div>
                     ))}
@@ -218,7 +218,7 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
 
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <span className="text-(length:--text-sm) font-medium text-fg-2">Als een check faalt</span>
-                  <Segmented label="Als een check faalt" options={FAIL} value={(cur.fail ?? "") as FailRule} onChange={(fail) => set({ fail, ...(fail === "fix" && !cur.tries ? { tries: 2 } : {}) })} />
+                  <Segmented label="Als een check faalt" options={FAIL} value={(cur.fail ?? "") as FailRule} onChange={(fail) => set({ fail, tries: fail === "fix" ? (cur.tries ?? 2) : undefined })} />
                 </div>
                 {cur.fail === "fix" && (
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -227,10 +227,7 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
                   </div>
                 )}
                 <div className="flex items-center justify-between gap-2.5 border-t border-line pt-2.5">
-                  <span>
-                    <span className="block font-medium">Goedkeuring nodig</span>
-                    <span className="block text-(length:--text-sm) text-fg-2">Claude wacht op jou voor de volgende stap</span>
-                  </span>
+                  <span className="font-medium">Goedkeuring nodig</span>
                   <Switch label="Goedkeuring nodig" isSelected={cur.approve} onChange={(approve) => set({ approve })} />
                 </div>
               </div>

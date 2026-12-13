@@ -35,8 +35,6 @@ it("parses checks, the fail rule and approval, and keeps text it does not know",
     "1. Draai de checks",
     "2. Lees de diff",
     "",
-    "Een losse alinea.",
-    "",
     "## Checks",
     "- Typecheck: `pnpm run typecheck`",
     "- Eigen check: `make audit`",
@@ -53,13 +51,46 @@ it("parses checks, the fail rule and approval, and keeps text it does not know",
   ].join("\n");
   const s = parseSkill("checken", text, catalog);
   expect(s).toMatchObject({ name: "Checken", when: "Na het bouwen: voor de review", on: false, rules: ["Draai de checks", "Lees de diff"], checks: ["script:typecheck"], fail: "fix", tries: 3, approve: true });
-  expect(s.keep).toEqual({ meta: ["allowed-tools: Bash"], checks: ["- Eigen check: `make audit`"], extra: "Een losse alinea.\n\n## Notities\nIets anders." });
+  expect(s.keep).toEqual({ meta: ["allowed-tools: Bash"], checks: ["- Eigen check: `make audit`"], extra: "## Notities\nIets anders." });
   const out = renderSkill({ ...s, on: true, fail: "warn", approve: false, rules: [...s.rules, "", "Derde"] }, catalog);
   expect(out).toContain('description: "Na het bouwen: voor de review"\nallowed-tools: Bash\n---');
   expect(out).not.toContain("disable-model-invocation");
-  expect(out).toContain("1. Draai de checks\n2. Lees de diff\n3. Derde\n\nEen losse alinea.\n\n## Notities\nIets anders.\n\n## Checks\n- Typecheck: `pnpm run typecheck`\n- Eigen check: `make audit`\n\n## Als een check faalt\nMeld de fout, maar ga door.\n");
+  expect(out).toContain("1. Draai de checks\n2. Lees de diff\n3. Derde\n\n## Notities\nIets anders.\n\n## Checks\n- Typecheck: `pnpm run typecheck`\n- Eigen check: `make audit`\n\n## Als een check faalt\nMeld de fout, maar ga door.\n");
   expect(parseSkill("checken", out, catalog)).toMatchObject({ fail: "warn", approve: false, rules: ["Draai de checks", "Lees de diff", "Derde"] });
   expect(folderOf("Één nieuwe stap!")).toBe("een-nieuwe-stap");
+});
+
+it("keeps multi-line frontmatter, paragraphs and code blocks intact", () => {
+  const text = [
+    "---",
+    "name: notes",
+    "description: >",
+    "  Use when writing",
+    "  release notes.",
+    "metadata:",
+    "  owner: team",
+    "---",
+    "",
+    "# Notes",
+    "",
+    "Intro paragraph.",
+    "",
+    "1. First",
+    "   - a sub-bullet",
+    "",
+    "```sh",
+    "## not a section",
+    "1. not a rule",
+    "",
+    "```",
+    "",
+  ].join("\n");
+  const s = parseSkill("notes", text, catalog);
+  expect(s).toMatchObject({ name: "Notes", when: "Use when writing release notes.", rules: [] });
+  expect(s.keep.meta).toEqual(["metadata:\n  owner: team"]);
+  const out = renderSkill({ ...s, on: false }, catalog);
+  expect(out).toBe(["---", "name: notes", "description: Use when writing release notes.", "disable-model-invocation: true", "metadata:", "  owner: team", "---", "", ...text.split("\n").slice(9)].join("\n"));
+  expect(parseSkill("notes", out, catalog)).toMatchObject({ on: false, when: "Use when writing release notes." });
 });
 
 it("saves changed steps and the order, refuses a file changed outside the app, and keeps off steps out of AGENTS.md", async () => {
@@ -97,5 +128,8 @@ it("saves changed steps and the order, refuses a file changed outside the app, a
   // A new step may not take an existing folder, or a bad name.
   const fresh = { ...template[0], folder: "checken", source: undefined };
   await expect(saveSteps(root, [...data.steps.filter((s) => s.folder !== "checken"), fresh], ["checken"])).rejects.toThrow("bestaat al");
-  await expect(saveSteps(root, [{ ...fresh, folder: "../x" }], [])).rejects.toThrow("Ongeldige mapnaam");
+  await expect(saveSteps(root, [{ ...fresh, folder: "../x" }], ["../x"])).rejects.toThrow("Ongeldige mapnaam");
+  // An existing folder with another kind of name does not block saving the others.
+  data = await readSteps(root);
+  await saveSteps(root, [...data.steps.filter((s) => s.folder !== "bouwen"), { ...data.steps[0], folder: "My_Skill", source: "x" }], []);
 });

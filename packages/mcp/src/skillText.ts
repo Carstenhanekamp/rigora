@@ -14,33 +14,45 @@ const unquote = (v: string) => (/^".*"$/.test(v) ? v.slice(1, -1).replace(/\\"/g
 // Plain YAML unless the value would be read as something else.
 const yaml = (v: string) => (/^[\s"'[{>|&*!%@`#-]|: | #|\s$|^(true|false|null|~|-?\d[\d.]*)$/i.test(v) || v === "" ? JSON.stringify(v) : v);
 
-// shortcut: lines between rules (indented continuations, loose paragraphs) are kept as one block after the rules, not in place. Parse a full Markdown tree when skills with mixed text get common.
+// A frontmatter entry is a key line plus its indented or blank continuation lines (block scalars, wrapped quotes).
+function entries(fm: string): { key?: string; lines: string[] }[] {
+  const out: { key?: string; lines: string[] }[] = [];
+  for (const line of fm.split("\n")) {
+    const key = /^([\w-]+):/.exec(line)?.[1];
+    if (key || !out.length) out.push({ key, lines: [line] });
+    else out[out.length - 1].lines.push(line);
+  }
+  return out;
+}
+const scalar = (lines: string[]) => {
+  const first = lines[0].replace(/^[\w-]+:\s*/, "").trim();
+  const rest = lines.slice(1).map((l) => l.trim()).filter(Boolean);
+  if (/^[>|][+-]?$/.test(first)) return rest.join(" "); // folded onto one line: the editor has a one-line field
+  return unquote([first, ...rest].join(" ").trim());
+};
+
+// The head is only edited as fields when it is a title and a numbered list; anything else (paragraphs, sub-bullets, code) is kept as it is, and a skill with a code block is not split into sections.
 export function parseSkill(folder: string, text: string, catalog: WorkflowEditData["catalog"]): WorkflowStep {
   const lf = text.replace(/\r\n/g, "\n");
   const fm = /^---\n([\s\S]*?)\n---\n?/.exec(lf);
   const meta: string[] = [];
   let when = "";
   let on = true;
-  for (const line of fm ? fm[1].split("\n") : []) {
-    const m = /^([\w-]+):\s*(.*)$/.exec(line);
-    if (m?.[1] === "name") continue;
-    else if (m?.[1] === "description") when = unquote(m[2].trim());
-    else if (m?.[1] === "disable-model-invocation") on = m[2].trim() !== "true";
-    else meta.push(line);
+  for (const e of fm ? entries(fm[1]) : []) {
+    if (e.key === "name") continue;
+    else if (e.key === "description") when = scalar(e.lines);
+    else if (e.key === "disable-model-invocation") on = scalar(e.lines) !== "true";
+    else meta.push(e.lines.join("\n"));
   }
   const body = fm ? lf.slice(fm[0].length) : lf;
-  const parts = body.split(/^(?=## )/m);
-  const head = parts[0];
-  let name = folder;
-  const rules: string[] = [];
-  const extra: string[] = [];
-  for (const line of head.split("\n")) {
-    const t = /^#\s+(.+)$/.exec(line);
-    const r = /^\d+\.\s+(.*)$/.exec(line);
-    if (t && name === folder && !rules.length) name = t[1].trim();
-    else if (r) rules.push(r[1]);
-    else if (line.trim()) extra.push(line);
-  }
+  const parts = /^```/m.test(body) ? [body] : body.split(/^(?=## )/m);
+  const lines = parts[0].replace(/^\n+|\n+$/g, "").split("\n");
+  const title = /^#\s+(.+)$/.exec(lines[0] ?? "");
+  const name = title ? title[1].trim() : folder;
+  const rest = title ? lines.slice(1) : lines;
+  const simple = rest.every((l) => !l.trim() || /^\d+\.\s+\S/.test(l));
+  const rules = simple ? rest.filter((l) => l.trim()).map((l) => /^\d+\.\s+(.*)$/.exec(l)![1]) : [];
+  const extra = simple ? [] : [rest.join("\n").replace(/^\n+|\n+$/g, "")];
   const step: WorkflowStep = { folder, name, when, on, rules, checks: [], approve: false, keep: { meta, checks: [], extra: "" } };
   const otherSections: string[] = [];
   for (const part of parts.slice(1)) {

@@ -1,6 +1,6 @@
 ---
 status: approved
-step: build
+step: ship
 branch: feat/workflow-editor
 ---
 
@@ -36,8 +36,8 @@ Board WerkwijzeBewerken, opened with *Bewerken* on the skills card of Werkwijzen
 
 ## Done when
 
-- [ ] Parse and render SKILL.md, round trip without changes on this repo's skills, with tests
-- [ ] Save: changed steps, order, AGENTS.md block, with tests
-- [ ] Screen with loading, empty and error states, matches the board
-- [ ] Docs page `docs/screens/workflows.md` (section Bewerken)
-- [ ] Review (subagent)
+- [x] Parse and render SKILL.md, round trip without changes on this repo's skills, with tests
+- [x] Save: changed steps, order, AGENTS.md block, with tests
+- [x] Screen with loading, empty and error states, matches the board
+- [x] Docs page `docs/screens/workflows.md` (section Bewerken)
+- [x] Review (subagent): multi-line frontmatter values kept whole, a head with more than title and numbered list kept as text (code blocks not split), only changed folders validated, selection follows a moved row, tries cleared when the fail rule is not repair, no explanatory line under Goedkeuring

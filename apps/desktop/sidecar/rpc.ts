@@ -5,7 +5,7 @@ import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironme
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
-import { openPage, stopDevServers } from "./devserver.ts";
+import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
 import { join } from "node:path";
 
 // JSON-RPC 2.0 over stdio, one message per line. Notifications (no id) go out through `notify`.
@@ -90,6 +90,7 @@ const methods: Record<string, Handler> = {
   "components.get": async () => index?.componentInfo() ?? null,
   // Echte pagina: starts the project's dev script (or finds it running) only on the user's click.
   "devserver.open": async (params, notify) => openPage(projectRoot(), String(params?.route ?? "/"), notify),
+  "devserver.cancel": async () => (cancelDevServer(projectRoot()), true),
   "git.get": async (params) => {
     if (!root) return null;
     if (params?.fresh) gh.clear();

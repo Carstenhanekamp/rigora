@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { busyPort, candidatePorts, devScript, pagePath, pathsIn, projectProbe, routePattern, stopMessage, urlInOutput } from "./devserver.ts";
+import { busyPort, candidatePorts, devScript, frameBlocked, pagePath, pathsIn, projectProbe, routePattern, stopMessage, urlInOutput } from "./devserver.ts";
 
 const project = (files: Record<string, string>) => {
   const dir = mkdtempSync(join(tmpdir(), "rigora-dev-"));
@@ -28,11 +28,18 @@ describe("dev script and port", () => {
     expect(urlInOutput("   ▲ Next.js 16.0.1\n   - Local:        http://localhost:3001\n   - Network:      http://192.168.1.4:3001")).toBe("http://localhost:3001");
     expect(urlInOutput("  \u001b[32m➜\u001b[39m  Local:   \u001b[36mhttp://127.0.0.1:\u001b[1m5173\u001b[22m/\u001b[39m")).toBe("http://localhost:5173");
     expect(urlInOutput("compiling...")).toBeUndefined();
+    // The Local line wins over an earlier address (an env check, a proxy, the network line).
+    expect(urlInOutput("Payload at http://localhost:3000/admin\n   - Local:        http://localhost:3001\n")).toBe("http://localhost:3001");
     expect(busyPort("Error: listen EADDRINUSE: address already in use :::3000")).toBe(3000);
     expect(busyPort("error: Port 5173 is already in use")).toBe(5173);
     expect(stopMessage("Error: listen EADDRINUSE: address already in use :::3000\n")).toBe("Poort 3000 is al in gebruik.");
     expect(stopMessage("> next dev\n\nError: Cannot find module 'next'\n")).toBe("De dev-server is gestopt: Error: Cannot find module 'next'");
     expect(stopMessage("")).toBe("De dev-server is gestopt.");
+    // Next.js moved to another port and then failed for another reason: not a busy port.
+    const moved = " ⚠ Port 3000 is in use by process 812, using available port 3001 instead.\n - Local: http://localhost:3001\nError: Cannot find module 'payload'\n";
+    expect(busyPort(moved)).toBeUndefined();
+    expect(stopMessage(moved)).toBe("De dev-server is gestopt: Error: Cannot find module 'payload'");
+    expect(busyPort("Error: listen EADDRINUSE: address already in use\nready in 12 ms")).toBeUndefined();
   });
 });
 
@@ -75,8 +82,17 @@ describe("a real value for a dynamic route", () => {
   });
 });
 
-it("recognises the project by a small file it serves", async () => {
-  expect(await projectProbe(project({ "public/robots.txt": "User-agent: *" }))).toEqual({ path: "/robots.txt", body: Buffer.from("User-agent: *") });
-  expect(await projectProbe(project({ "src/app/favicon.ico": "ico" }))).toMatchObject({ path: "/favicon.ico" });
-  expect(await projectProbe(project({ "package.json": "{}" }))).toBeUndefined();
+it("recognises the project by files only it serves, never by template files", async () => {
+  const own = project({ "public/next.svg": "<svg/>", "public/.DS_Store": "x", "public/logo-acme.svg": "<svg>acme</svg>", "public/hero.jpg": "jpg", "public/og.png": "png", "public/z.txt": "z" });
+  expect((await projectProbe(own)).map((p) => p.path)).toEqual(["/hero.jpg", "/logo-acme.svg", "/og.png"]);
+  expect((await projectProbe(own))[0].body).toEqual(Buffer.from("jpg"));
+  // create-next-app as generated: nothing unique, so a server on :3000 is never taken for this project.
+  expect(await projectProbe(project({ "public/next.svg": "a", "public/vercel.svg": "b", "public/file.svg": "c", "public/globe.svg": "d", "public/window.svg": "e", "src/app/favicon.ico": "ico" }))).toEqual([]);
+  expect(await projectProbe(project({ "package.json": "{}" }))).toEqual([]);
+});
+
+it("sees when a page forbids frames", () => {
+  expect(frameBlocked(new Headers({ "x-frame-options": "DENY" }))).toBe(true);
+  expect(frameBlocked(new Headers({ "content-security-policy": "default-src 'self'; frame-ancestors 'none'" }))).toBe(true);
+  expect(frameBlocked(new Headers({ "content-type": "text/html" }))).toBe(false);
 });

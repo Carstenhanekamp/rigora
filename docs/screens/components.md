@@ -34,8 +34,8 @@ Not read yet: prop types imported from another file (only names show), live prev
 
 ## Echte pagina
 
-A screen's details have *Toon echte pagina*. Only after that click, Rigora starts the project's own dev script (`dev`, `develop` or `start:dev` from `package.json`, with the package manager of the lockfile), waits until it answers and shows the route live, scaled to the panel. A dev server of the project that already runs (on the port in the script or 3000–3003) is used instead; Rigora recognises it by a file from `public/`.
+A screen's details have *Toon echte pagina*. Only after that click, Rigora starts the project's own dev script (`dev`, `develop` or `start:dev` from `package.json`, with the package manager of the lockfile), waits until it answers and shows the route live, scaled to the panel. *Annuleren* stops the start. A dev server of the project that already runs (on the port in the script or 3000–3003) is used instead; Rigora recognises it by up to three files from `public/` that are not template files (`next.svg`, favicons and the like). Without such files it always starts its own.
 
-A dynamic route such as `/blog/[slug]` gets the first matching link on `/`, on `/blog` or in `/sitemap.xml`. Without one, the panel says so.
+A dynamic route such as `/blog/[slug]` gets the first matching link on `/`, on `/blog` or in `/sitemap.xml`. Without one, the panel says so. A page that forbids frames shows its address instead.
 
 Rigora stops a server it started when you open another project or quit the app, and never one it did not start. A missing dev script, a port in use or a server that stops shows a short message with *Opnieuw*. Rigora takes no screenshots in the background. Decision 0020.

@@ -1,6 +1,6 @@
 ---
-status: draft
-step: design
+status: approved
+step: build
 ---
 
 # 0018: Live component preview
@@ -14,9 +14,10 @@ Rigora bundles each component itself, separately from the project's own dev serv
 1. **Bundle** (sidecar, Vite, which is already a dependency of the desktop app): an entry that imports the component file, resolves the project's `tsconfig` paths (`@/…`) and imports the CSS the file imports (plain CSS, CSS modules, and Tailwind v4 through `@tailwindcss/vite` when the project uses it). The output is cached in `.rigora/` cache by file hash and rebuilt when the index sees the file change.
 2. **Shims** for what only runs inside Next.js: `next/link` → `<a>`, `next/image` → `<img>`, `next/navigation` → a fixed router, `next/font` → the font's fallback. Server-only imports (`payload`, `server-only`, `fs`, database clients) become a module that throws, so the component falls back.
 3. **Props** come from a real usage: the first JSX use of the component in the project with only literal props (strings, numbers, booleans, children text). Without one, from the props type: strings get the prop name, booleans false, `children` a word. Async server components, and components that throw while rendering, keep the sketch with a reason in the detail panel.
-4. **Render**: one iframe per visible card, with `sandbox="allow-scripts"` (no same-origin), a CSP that blocks network requests, and a root per component with an error boundary. Cards outside the viewport stay sketches until scrolled into view.
+4. **Render**: built once for all components and cached; only changed files are rebuilt. One iframe per visible card, with `sandbox="allow-scripts"` (no same-origin), a CSP that blocks network requests, and a root per component with an error boundary. Cards outside the viewport stay sketches until scrolled into view, and cards scrolled away are unmounted. No permission prompt: the sandbox already keeps the code away from files, network and the app (maintainer, 2026-12-13).
 5. **Detail panel**: the same render at full width, with the props it used.
-6. **MCP**: `rigora_list_components` adds per component whether it renders and, if not, why (one short line).
+6. **Screens, on request only**: a screen card keeps its sketch. The detail panel has *Toon echte pagina*, which starts the project's own dev script (or uses a dev server that already runs) and shows the route live in an iframe; a dynamic route (`/blog/[slug]`) gets the first matching link found on the site. Rigora stops a server it started when the project closes or the app quits. No background screenshots.
+7. **MCP**: `rigora_list_components` adds per component whether it renders and, if not, why (one short line).
 
 ## Files
 
@@ -35,8 +36,4 @@ Rigora bundles each component itself, separately from the project's own dev serv
 
 - Server components with data (needs the project's own server).
 - Editing props in the UI (Storybook controls), variants per prop.
-- Screens (pages) as live renders.
-
-## Open questions
-
-- Running the user's component code in Rigora's process tree: the bundle runs only in the sandboxed iframe, never in the sidecar. Is that enough, or should the first render ask once per project?
+- Screens rendered without the project's dev server, background screenshots of screens.

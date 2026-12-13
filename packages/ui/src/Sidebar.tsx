@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Button, Header, Menu, MenuItem, MenuSection, MenuTrigger, Popover, Separator } from "react-aria-components";
 import { Badge } from "./Badge.tsx";
 
@@ -10,12 +10,17 @@ export interface NavItem {
   countTone?: "error" | "warning" | "neutral"; // default error
 }
 
+export interface NavSection {
+  label?: string;
+  items: NavItem[];
+}
+
 export interface SidebarProps {
   project?: { name: string; detail: string };
   recent: { path: string; name: string }[];
   onOpenProject: () => void;
   onSwitchProject: (path: string) => void;
-  nav: NavItem[];
+  nav: NavSection[];
   active: string;
   onNavigate: (id: string) => void;
   user?: string;
@@ -90,26 +95,30 @@ export function Sidebar(props: SidebarProps) {
       </MenuTrigger>
 
       <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto">
-        {props.nav.map((item) => {
-          const on = item.id === props.active;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-current={on ? "page" : undefined}
-              onClick={() => props.onNavigate(item.id)}
-              className={`flex items-center justify-between rounded-(--radius-md) px-2 py-[7px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${
-                on ? "bg-linear-to-b from-accent-5 to-accent-6 text-white shadow-[0_0_0_1px_var(--accent-6)]" : "text-fg-2 hover:bg-surface-hover hover:text-fg"
-              }`}
-            >
-              <span className={`flex items-center gap-2 ${on ? "" : "[&_svg]:text-fg-3"}`}>
-                {item.icon}
-                {item.label}
-              </span>
-              {item.count ? <Badge tone={item.countTone ?? "error"}>{item.count}</Badge> : null}
-            </button>
-          );
-        })}
+        {props.nav.map((section, n) => (
+          <NavGroup key={section.label ?? n} label={section.label}>
+            {section.items.map((item) => {
+              const on = item.id === props.active;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={on ? "page" : undefined}
+                  onClick={() => props.onNavigate(item.id)}
+                  className={`flex items-center justify-between rounded-(--radius-md) px-2 py-[7px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${
+                    on ? "bg-linear-to-b from-accent-5 to-accent-6 text-white shadow-[0_0_0_1px_var(--accent-6)]" : "text-fg-2 hover:bg-surface-hover hover:text-fg"
+                  }`}
+                >
+                  <span className={`flex items-center gap-2 ${on ? "" : "[&_svg]:text-fg-3"}`}>
+                    {item.icon}
+                    {item.label}
+                  </span>
+                  {item.count ? <Badge tone={item.countTone ?? "error"}>{item.count}</Badge> : null}
+                </button>
+              );
+            })}
+          </NavGroup>
+        ))}
       </nav>
 
       {props.status && (
@@ -134,5 +143,20 @@ export function Sidebar(props: SidebarProps) {
         </div>
       )}
     </aside>
+  );
+}
+
+// One group per section; the heading names the group and is not focusable.
+function NavGroup({ label, children }: { label?: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={label ? id : undefined} className="flex flex-col gap-0.5">
+      {label && (
+        <div id={id} className="px-2 pt-2.5 pb-0.5 text-(length:--text-sm) font-medium text-fg-3">
+          {label}
+        </div>
+      )}
+      {children}
+    </div>
   );
 }

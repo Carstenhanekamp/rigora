@@ -74,3 +74,13 @@ mod tests {
         assert!(resolve(root, "src").is_err()); // a folder
     }
 }
+
+// Opens a web page (a DNS provider's dashboard, a pull request) in the default browser. Only https, so a
+// value from a project file can never start a program or open a local file.
+#[tauri::command]
+pub async fn open_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(format!("Not a web address: {url}"));
+    }
+    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+}

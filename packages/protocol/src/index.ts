@@ -153,11 +153,11 @@ export interface GitFile {
   removed: number;
 }
 
-export type IssueArea = "structure" | "components" | "git";
+export type IssueArea = "structure" | "components" | "git" | "domains";
 
 export interface Issue {
   key: string; // source + rule + place, stable across scans
-  source: "index" | "git";
+  source: "index" | "git" | "domain";
   severity: "error" | "warning";
   title: string;
   place: { file?: string; line?: number; branch?: string; url?: string };
@@ -212,4 +212,31 @@ export interface Memory {
   items: MemoryItem[];
   budget: number; // bytes that every AI session loads: AGENTS.md and the always items
   advised: number; // bytes
+}
+
+// Domeinen (4.6): only checking, never changing DNS.
+export type CheckState = "ok" | "warning" | "error" | "none"; // none: not applicable (no mail on the domain, a subdomain)
+
+export interface DnsRecord {
+  type: string;
+  name: string; // relative to the registrable domain, "@" for the domain itself
+  value: string;
+}
+
+export interface DomainCheck {
+  name: string;
+  apex: string; // the registrable domain
+  dns: { state: CheckState; type?: "A" | "AAAA" | "CNAME"; values: string[]; target?: string; error?: string };
+  ssl: { state: CheckState; expires?: number; issuer?: string; error?: string };
+  registration: { state: CheckState; expires?: number; registrar?: string; error?: string };
+  mail: { state: CheckState; spf?: boolean; dkim?: boolean; dmarc?: boolean; error?: string };
+  provider?: { name: string; url?: string }; // where the DNS records live
+  fixes: { title: string; record: DnsRecord }[];
+  checkedAt: number;
+}
+
+export interface DomainsOverview {
+  names: string[]; // from .rigora/config.json, in order
+  checks: DomainCheck[]; // last result per name, may be missing or older than names
+  checkedAt?: number;
 }

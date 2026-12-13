@@ -83,10 +83,21 @@ it("follows redirects on the same site only, never to a private address, and cap
   expect(await web.get("https://voorbeeld.nl/weg")).toMatchObject({ status: 301, url: "https://ander.example/", hops: 0 });
   expect(fetch).not.toHaveBeenCalledWith("https://ander.example/", expect.anything());
   expect((await web.get("https://voorbeeld.nl/a")).body.length).toBe(MAX_BODY);
-  // The same site, but its name resolves to a private address: not followed.
-  const viaPrivate = liveWeb(async () => ["127.0.0.1"]);
+  // The same site, but its www name resolves to a private address: not followed.
+  const viaPrivate = liveWeb(async (host) => (host.startsWith("www.") ? ["127.0.0.1"] : ["192.0.2.1"]));
   fetch.mockImplementation(async (url: string) => (url === "https://voorbeeld.nl/b" ? redirect("https://www.voorbeeld.nl/b") : html("ok")));
   expect(await viaPrivate.get("https://voorbeeld.nl/b")).toMatchObject({ status: 301, hops: 0 });
+});
+
+it("never asks a starting address that points inside the network", async () => {
+  const fetch = vi.fn(async () => html("ok"));
+  vi.stubGlobal("fetch", fetch);
+  for (const ip of ["127.0.0.1", "10.0.0.5", "169.254.169.254", "fe80::1"]) {
+    await expect(liveWeb(async () => ["192.0.2.1", ip]).get("https://intern.voorbeeld.nl/")).rejects.toThrow("intern adres");
+  }
+  await expect(liveWeb().get("http://127.0.0.1:3000/")).rejects.toThrow("intern adres");
+  await expect(liveWeb().get("http://[::1]/")).rejects.toThrow("intern adres");
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it("knows private addresses", () => {

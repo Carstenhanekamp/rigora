@@ -43,15 +43,20 @@ async function readCapped(r: Response, max = MAX_BODY): Promise<string> {
 }
 
 export function liveWeb(resolve: Lookup = dnsLookup): Web {
+  // A name that does not resolve, or resolves to a private address anywhere, is never asked.
+  const internal = (host: string) => resolve(host.replace(/^\[|\]$/g, "")).then((ips) => !ips.length || ips.some(isPrivate), () => true);
   return {
     async get(url) {
+      // The starting address too: a configured site or production URL that points inside the network is refused.
+      const start = new URL(url).hostname;
+      if (await resolve(start.replace(/^\[|\]$/g, "")).then((ips) => ips.some(isPrivate), () => false)) throw new Error(`${start} wijst naar een intern adres`);
       let at = url;
       for (let hops = 0; ; hops++) {
         const r = await fetch(at, { redirect: "manual", headers: { "user-agent": UA }, signal: AbortSignal.timeout(15_000) });
         const location = r.headers.get("location");
         const next = location && URL.canParse(location, at) ? new URL(location, at) : undefined;
         // Redirects are followed on the same site only (www or not), never to a private address; otherwise the 3xx is the answer.
-        const follow = r.status >= 300 && r.status < 400 && next && hops < 5 && /^https?:$/.test(next.protocol) && sameHost(next.hostname, new URL(url).hostname) && !(await resolve(next.hostname.replace(/^\[|\]$/g, "")).then((ips) => !ips.length || ips.some(isPrivate), () => true));
+        const follow = r.status >= 300 && r.status < 400 && next && hops < 5 && /^https?:$/.test(next.protocol) && sameHost(next.hostname, new URL(url).hostname) && !(await internal(next.hostname));
         if (follow) {
           await r.body?.cancel(); // free the connection
           at = next!.href;

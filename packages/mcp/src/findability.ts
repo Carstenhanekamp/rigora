@@ -1,6 +1,6 @@
 import { crawlSite, domainOf, liveWeb, type Web } from "@rigora/adapters";
 import { buildReport, type SourceOf } from "@rigora/checks";
-import { readConfig, writeJson } from "@rigora/core";
+import { readConfig, updateConfig, writeJson } from "@rigora/core";
 import { cacheDir, matchesRoute } from "@rigora/index";
 import type { FindabilityOverview, FindabilityReport, FindIssue, StructureRoute } from "@rigora/protocol";
 import { createHash } from "node:crypto";
@@ -10,7 +10,62 @@ import { isUrl, readEnvironments } from "./hosting.ts";
 
 export const FIND_TTL = 86_400_000; // daily, like Domeinen
 
-const cacheFile = (root: string) => join(cacheDir(), `findability-${createHash("sha256").update(root).digest("hex").slice(0, 16)}.json`);
+export const MAX_SITES = 5;
+
+const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
+// One report per project and site (plan 0025); the file of plan 0020 had one per project.
+const cacheFile = (root: string, site: string) => join(cacheDir(), `findability-${hash(root)}-${hash(site)}.json`);
+const oldCacheFile = (root: string) => join(cacheDir(), `findability-${hash(root)}.json`);
+const readJson = (file: string) => readFile(file, "utf8").then((t) => JSON.parse(t) as FindabilityReport);
+const readCache = (root: string, site: string) =>
+  readJson(cacheFile(root, site))
+    .catch(() => readJson(oldCacheFile(root)))
+    .then((r) => (r.site === site ? r : undefined), () => undefined);
+
+const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
+// An http(s) URL as its origin, or undefined.
+export const siteUrlOf = (input: string) => {
+  const s = input.trim();
+  const url = URL.canParse(/^[a-z]+:\/\//i.test(s) ? s : `https://${s}`) ? new URL(/^[a-z]+:\/\//i.test(s) ? s : `https://${s}`) : undefined;
+  return url && /^https?:$/.test(url.protocol) && domainOf(url.hostname) ? url.origin : undefined;
+};
+// One pass: the first entry of each host wins, with or without www.
+const dedupe = (sites: string[]) => {
+  const seen = new Set<string>();
+  return sites.filter((s) => {
+    const host = bare(new URL(s).hostname);
+    return !seen.has(host) && !!seen.add(host);
+  });
+};
+const READ_AT_MOST = 50; // a long hand-edited list is cut before any parsing
+
+// For saving: every entry must be a site, and at most MAX_SITES remain after duplicates go.
+export function cleanSites(input: unknown): string[] {
+  if (!Array.isArray(input)) throw new Error("Geen lijst met sites");
+  if (input.length > READ_AT_MOST) throw new Error(`Hoogstens ${MAX_SITES} sites`);
+  const sites = input.map((x) => {
+    const url = typeof x === "string" ? siteUrlOf(x) : undefined;
+    if (!url) throw new Error(`${String(x)} is geen adres van een site (https://…)`);
+    return url;
+  });
+  const unique = dedupe(sites);
+  if (unique.length > MAX_SITES) throw new Error(`Hoogstens ${MAX_SITES} sites`);
+  return unique;
+}
+
+// As saved in config.json; a hand-edited list is cleaned without failing. undefined: no list saved (also an empty one).
+async function savedSites(root: string): Promise<string[] | undefined> {
+  const value = ((await readConfig(root).catch((): Record<string, unknown> => ({}))).findability as { sites?: unknown } | undefined)?.sites;
+  if (!Array.isArray(value)) return undefined;
+  const sites = dedupe(value.slice(0, READ_AT_MOST).map((x) => (typeof x === "string" ? siteUrlOf(x) : undefined)).filter((x): x is string => !!x)).slice(0, MAX_SITES);
+  return sites.length ? sites : undefined;
+}
+
+export async function setSites(root: string, input: unknown): Promise<string[]> {
+  const sites = cleanSites(input);
+  await updateConfig(root, "findability", (old) => ({ ...(old && typeof old === "object" ? old : {}), sites }));
+  return sites;
+}
 
 // The production address from Hosting; without it, the domains from Domeinen in order (at most 5).
 export async function sitesOf(root: string): Promise<{ production?: string; domains: string[] }> {
@@ -18,19 +73,41 @@ export async function sitesOf(root: string): Promise<{ production?: string; doma
   if (prod) return { production: new URL(prod).origin, domains: [] };
   const list = (await readConfig(root).catch((): Record<string, unknown> => ({}))).domains;
   const names = Array.isArray(list) ? list.map((d) => (typeof d === "string" ? domainOf(d) : undefined)).filter((d): d is string => !!d) : [];
-  return { domains: [...new Set(names)].slice(0, 5).map((d) => `https://${d}`) };
+  return { domains: [...new Set(names)].slice(0, MAX_SITES).map((d) => `https://${d}`) };
 }
 
-const readCache = (root: string) => readFile(cacheFile(root), "utf8").then((t) => JSON.parse(t) as FindabilityReport).catch(() => undefined);
-
-// The site is the production address, else the domain the last crawl settled on, else the first domain.
-export async function readFindability(root: string): Promise<FindabilityOverview> {
-  const [{ production, domains }, report] = await Promise.all([sitesOf(root), readCache(root)]);
-  const site = production ?? (report && domains.includes(report.site) ? report.site : domains[0]);
-  return { site, ...(report ? { report } : {}) };
+// Without a saved list, the automatic choice: the production address, else the domain last crawled, else the first domain.
+async function autoSite(root: string): Promise<string | undefined> {
+  const { production, domains } = await sitesOf(root);
+  if (production) return production;
+  const crawled = (await Promise.all(domains.map((d) => readCache(root, d)))).filter((r): r is FindabilityReport => !!r).sort((a, b) => b.checkedAt - a.checkedAt)[0];
+  return crawled?.site ?? domains[0];
 }
 
-// Only a report of the current site counts (Issues, MCP); an old one of another address is left out.
+// site: one of the list (a URL or its host); default the first.
+export async function readFindability(root: string, site?: string): Promise<FindabilityOverview> {
+  const saved = await savedSites(root);
+  const sites = saved ?? [await autoSite(root)].filter((s): s is string => !!s);
+  const shown = site ? pickSite(sites, site) : sites[0];
+  const report = shown ? await readCache(root, shown) : undefined;
+  return { site: shown, sites, custom: !!saved, ...(report ? { report } : {}) };
+}
+
+export function pickSite(sites: string[], site: string): string {
+  const want = siteUrlOf(site);
+  const hit = want && sites.find((s) => bare(new URL(s).hostname) === bare(new URL(want).hostname));
+  if (!hit) throw new Error(`${site} is geen van de sites: ${sites.join(", ") || "geen"}`);
+  return hit;
+}
+
+// The current report of every site, for the Issues page. primary: the first site in the list; named: more than one site is set.
+export async function readFindabilityReports(root: string): Promise<(FindabilityReport & { primary: boolean; named: boolean })[]> {
+  const { sites } = await readFindability(root);
+  const named = sites.length > 1;
+  return (await Promise.all(sites.map(async (s, i) => ((r) => r && { ...r, primary: i === 0, named })(await readCache(root, s))))).filter((r) => !!r);
+}
+
+// Only a report of the current site counts; an old one of another address is left out.
 export const currentReport = (o: FindabilityOverview) => (o.report && o.report.site === o.site ? o.report : undefined);
 
 // The first domain that serves HTML on its home page, else the first that answers at all.
@@ -60,14 +137,22 @@ export function sourcesOf(routes: Pick<StructureRoute, "path" | "kind" | "file" 
 }
 
 // speed: also measure the home page with PageSpeed Insights; only when the user asked (a click, or fresh in MCP).
-export async function refreshFindability(root: string, routes: Parameters<typeof sourcesOf>[0], web: Web = liveWeb(), speed = false): Promise<FindabilityOverview> {
-  const { production, domains } = await sitesOf(root);
-  const site = production ?? (domains.length > 1 ? await pickDomain(domains, web) : domains[0]);
-  if (!site) return { site };
+// site: one of the saved sites; without a saved list the automatic choice is crawled.
+export async function refreshFindability(root: string, routes: Parameters<typeof sourcesOf>[0], web: Web = liveWeb(), speed = false, site?: string): Promise<FindabilityOverview> {
+  const saved = await savedSites(root);
+  let target: string | undefined;
+  if (saved) target = site ? pickSite(saved, site) : saved[0];
+  else {
+    const { production, domains } = await sitesOf(root);
+    target = production ?? (domains.length > 1 ? await pickDomain(domains, web) : domains[0]);
+  }
+  if (!target) return readFindability(root);
   const { paths, sourceOf } = sourcesOf(routes);
-  const report = buildReport(await crawlSite(site, paths, web, Date.now(), speed), sourceOf);
-  await writeJson(cacheFile(root), report);
-  return { site, report };
+  const report = buildReport(await crawlSite(target, paths, web, Date.now(), speed), sourceOf);
+  // A crawl that started later (a click while the automatic one ran) and finished first is kept.
+  const newer = await readCache(root, target);
+  if (!newer || newer.checkedAt <= report.checkedAt) await writeJson(cacheFile(root, target), report);
+  return readFindability(root, target);
 }
 
 export const isFindStale = (o: FindabilityOverview, now = Date.now()) => !!o.site && (!o.report || o.report.site !== o.site || now - o.report.checkedAt > FIND_TTL);
@@ -76,11 +161,30 @@ const MAX = 20;
 const where = (i: FindIssue) => (i.cms ? `CMS: ${i.cms} (${i.file})` : (i.file ?? ""));
 const pagesText = (i: FindIssue) => (i.paths.length ? (i.paths.length <= 2 ? i.paths.join(", ") : `${i.paths.length} pages`) : "site");
 
-// A summary line, then one line per problem; with a page, that page's rules.
-export function formatFindability(o: FindabilityOverview, page?: string, now = Date.now()): string {
-  if (!o.site) return "No site address. Add the production URL on the Hosting screen or a domain on Domeinen (.rigora/config.json).";
+const age = (at: number, now: number) => {
+  const m = Math.round((now - at) / 60_000);
+  return m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
+};
+
+// With several sites (plan 0025): one line per site, the shown one marked.
+function siteLines(o: FindabilityOverview, all: FindabilityReport[], now: number): string[] {
+  if (o.sites.length < 2) return [];
+  return [
+    `${o.sites.length} sites; pick one with site:`,
+    ...o.sites.map((s) => {
+      const r = all.find((x) => x.site === s);
+      const errors = r?.issues.filter((i) => i.severity === "error").length ?? 0;
+      return `${s === o.site ? "→" : " "} ${new URL(s).host}  ${r ? `health ${r.health ?? "–"} · GEO ${r.geo ?? "–"} · ${errors} errors, ${r.issues.length - errors} warnings · ${age(r.checkedAt, now)} ago` : "not crawled yet"}`;
+    }),
+    "",
+  ];
+}
+
+// A summary line, then one line per problem; with a page, that page's rules. all: the reports of every site.
+export function formatFindability(o: FindabilityOverview, page?: string, now = Date.now(), all: FindabilityReport[] = []): string {
+  if (!o.site) return "No site address. Choose the sites on the Vindbaarheid screen, or add the production URL on Hosting or a domain on Domeinen.";
   const r = o.report;
-  if (!r) return `${o.site} has not been crawled yet; call with fresh.`;
+  if (!r) return [...siteLines(o, all, now), `${o.site} has not been crawled yet; call with fresh.`].join("\n");
   if (page) {
     const p = r.pages.find((x) => x.path === page);
     if (!p) return `No page ${page} in the last crawl. Pages: ${r.pages.slice(0, 30).map((x) => x.path).join(", ")}`;
@@ -90,11 +194,11 @@ export function formatFindability(o: FindabilityOverview, page?: string, now = D
   }
   const scored = r.pages.filter((p) => p.state === "ok").length;
   const errors = r.issues.filter((i) => i.severity === "error").length;
-  const ago = Math.round((now - r.checkedAt) / 60_000);
   const bots = r.bots.filter((b) => b.kind !== "training");
   const speed = !r.speed ? "Speed: not measured (ask with fresh)" : ("error" in r.speed ? `Speed: ${r.speed.error}` : `Speed (home, mobile, ${r.speed.source}): ${[r.speed.lcp !== undefined && `LCP ${(r.speed.lcp / 1000).toFixed(1)} s`, r.speed.inp !== undefined && `INP ${Math.round(r.speed.inp)} ms`, r.speed.cls !== undefined && `CLS ${r.speed.cls.toFixed(2)}`].filter(Boolean).join(" · ")}`);
   return [
-    `${r.site} · ${r.pages.length} pages crawled, ${scored} indexable · health ${r.health ?? "–"}/100 · GEO ${r.geo ?? "–"}/100 · ${errors} errors, ${r.issues.length - errors} warnings · ${ago < 60 ? `${ago} min` : `${Math.round(ago / 60)} h`} ago`,
+    ...siteLines(o, all, now),
+    `${r.site} · ${r.pages.length} pages crawled, ${scored} indexable · health ${r.health ?? "–"}/100 · GEO ${r.geo ?? "–"}/100 · ${errors} errors, ${r.issues.length - errors} warnings · ${age(r.checkedAt, now)} ago`,
     ...r.issues.slice(0, MAX).map((i) => `${i.severity.padEnd(7)}  ${i.title}  ${pagesText(i)}  ${where(i)}`.trimEnd()),
     ...(r.issues.length > MAX ? [`… ${r.issues.length - MAX} more`] : []),
     `AI search crawlers allowed: ${bots.filter((b) => b.allowed).length} of ${bots.length} · llms.txt ${r.llms.found ? "found" : "missing"} · sitemap ${r.sitemap.found ? `${r.sitemap.urls} URLs` : "missing"}`,

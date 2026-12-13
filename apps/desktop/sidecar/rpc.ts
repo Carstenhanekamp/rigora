@@ -3,7 +3,7 @@ import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnore
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
 import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigora/mcp";
-import { currentReport, readFindability, refreshFindability } from "@rigora/mcp";
+import { readFindability, readFindabilityReports, refreshFindability, setSites } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
@@ -140,7 +140,7 @@ const methods: Record<string, Handler> = {
     const overview = await readGitOverview(root, gh).catch(() => undefined); // issues from the index still show
     const domains = (await readDomains(root)).checks;
     const findings = (await readSecurity(root)).runs.flatMap((r) => r.findings);
-    const findability = currentReport(await readFindability(root));
+    const findability = await readFindabilityReports(root);
     return withIgnored(buildIssues(components, overview, domains, findings, findability), await readIgnored(root));
   },
   "issues.ignore": async (params) => {
@@ -210,12 +210,19 @@ const methods: Record<string, Handler> = {
     await setDomain(dir, String(params?.name ?? ""), false);
     return readDomains(dir);
   },
-  "findability.get": async () => (root ? readFindability(root) : null),
+  // { site } picks one of the saved sites; without it, the first.
+  "findability.get": async (params) => (root ? readFindability(root, typeof params?.site === "string" ? params.site : undefined) : null),
+  // Plan 0025: at most 5 http(s) sites, checked here as well as in the screen.
+  "findability.sites": async (params) => {
+    const dir = projectRoot();
+    const sites = await setSites(dir, params?.sites);
+    return readFindability(dir, sites[0]);
+  },
   // { speed: true } only from a click: then the home page's address also goes to PageSpeed Insights.
   "findability.check": async (params) => {
     const dir = projectRoot();
     if (!index) throw new Error("De index is nog niet klaar");
-    return refreshFindability(dir, index.structure().routes, undefined, params?.speed === true);
+    return refreshFindability(dir, index.structure().routes, undefined, params?.speed === true, typeof params?.site === "string" ? params.site : undefined);
   },
   "workflow.get": async () => (root ? readWorkflow(root, await readGitOverview(root, gh).catch(() => undefined)) : null),
   "workflow.run": async (params) => {

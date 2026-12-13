@@ -2,11 +2,17 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Web } from "@rigora/adapters";
-import { buildIssues, updateConfig } from "@rigora/core";
-import { expect, it } from "vitest";
-import { currentReport, formatFindability, isFindStale, readFindability, refreshFindability, sourcesOf } from "./findability.ts";
+import { buildIssues, updateConfig, withIgnored } from "@rigora/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { cleanSites, currentReport, FIND_TTL, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability, setSites, sourcesOf } from "./findability.ts";
+import { createMcpServer } from "./index.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-find-cache-"));
+// The live web in the MCP test asks no DNS server: every name is a public test address.
+vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "192.0.2.1", family: 4 }] }));
+afterEach(() => (vi.unstubAllGlobals(), vi.useRealTimers()));
 
 const page = (title: string, extra = "") =>
   `<html><head><title>${title}</title><link rel="canonical" href="https://voorbeeld.nl/"><meta name="viewport" content="width=device-width"></head><body><main><h1>${title}</h1>${extra}</main></body></html>`;
@@ -67,7 +73,7 @@ it("finds the site from Hosting or Domeinen, crawls, caches and answers in short
   expect(isFindStale(other)).toBe(true); // the last crawl was of another address
   expect(currentReport(other)).toBeUndefined(); // and its issues are left out
 
-  const issues = buildIssues([], null, [], [], r).filter((i) => i.source === "findability");
+  const issues = buildIssues([], null, [], [], [r]).filter((i) => i.source === "findability");
   expect(issues.some((i) => i.key.startsWith("findability:ai-") || i.key.startsWith("findability:links-"))).toBe(false); // screen only
   expect(issues.find((i) => i.key === "findability:description-missing:error")).toMatchObject({ title: "Meta-description ontbreekt (2 pagina's)", area: "findability", place: { url: "https://voorbeeld.nl" } });
 });
@@ -77,4 +83,132 @@ it("static routes are crawled; a dynamic route without a collection is code", ()
   expect(paths).toEqual(["/", "/over"]);
   expect(sourceOf("/over")).toEqual({ kind: "code", file: "app/over/page.tsx" });
   expect(sourceOf("/iets")).toEqual({ kind: "code", file: "app/[slug]/page.tsx" });
+});
+
+describe("several sites (plan 0025)", () => {
+  it("validates: http(s) only, origin, no duplicates with or without www, at most 5", () => {
+    expect(cleanSites(["voorbeeld.nl/blog?x=1", "https://www.Voorbeeld.nl/", "http://docs.voorbeeld.nl:8080/a"])).toEqual(["https://voorbeeld.nl", "http://docs.voorbeeld.nl:8080"]);
+    expect(() => cleanSites(["ftp://voorbeeld.nl"])).toThrow("geen adres van een site");
+    expect(() => cleanSites(["geen site"])).toThrow("geen adres van een site");
+    expect(() => cleanSites([42])).toThrow("geen adres van een site");
+    expect(() => cleanSites("https://voorbeeld.nl")).toThrow("Geen lijst");
+    expect(() => cleanSites(["a.nl", "b.nl", "c.nl", "d.nl", "e.nl", "f.nl"])).toThrow("Hoogstens 5 sites");
+    expect(cleanSites(["a.nl", "b.nl", "c.nl", "d.nl", "e.nl", "www.a.nl"])).toHaveLength(5); // a duplicate does not count
+  });
+
+  it("keeps one report per site, reads issues of every site with the host first, and answers per site in MCP", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rigora-find-sites-"));
+    await updateConfig(root, "environments", () => [{ kind: "production", target: "vercel", url: "https://voorbeeld.nl" }]);
+    // No list yet: the automatic choice, prefilled for the dialog.
+    expect(await readFindability(root)).toMatchObject({ site: "https://voorbeeld.nl", sites: ["https://voorbeeld.nl"], custom: false });
+
+    files["https://docs.voorbeeld.nl/"] = page("Docs");
+    await setSites(root, ["https://voorbeeld.nl", "docs.voorbeeld.nl"]);
+    // A hand-edited list is cleaned on reading.
+    await updateConfig(root, "findability", (v) => ({ ...(v as object), sites: ["https://voorbeeld.nl", "docs.voorbeeld.nl", "WWW.voorbeeld.nl", "geen site", "a.nl", "b.nl", "c.nl", "d.nl"] }));
+    const listed = await readFindability(root);
+    expect(listed).toMatchObject({ site: "https://voorbeeld.nl", custom: true });
+    expect(listed.sites).toEqual(["https://voorbeeld.nl", "https://docs.voorbeeld.nl", "https://a.nl", "https://b.nl", "https://c.nl"]);
+    await setSites(root, ["https://voorbeeld.nl", "docs.voorbeeld.nl"]);
+
+    await refreshFindability(root, routes, web, false, "docs.voorbeeld.nl");
+    expect((await readFindability(root)).report).toBeUndefined(); // the first site has its own cache, still empty
+    expect((await readFindability(root, "https://docs.voorbeeld.nl")).report?.site).toBe("https://docs.voorbeeld.nl");
+    await refreshFindability(root, routes, web);
+    expect((await readFindability(root)).report?.site).toBe("https://voorbeeld.nl");
+    await expect(readFindability(root, "ander.example")).rejects.toThrow("geen van de sites");
+    await expect(refreshFindability(root, routes, web, false, "ander.example")).rejects.toThrow("geen van de sites");
+
+    const reports = await readFindabilityReports(root);
+    expect(reports.map((r) => r.site)).toEqual(["https://voorbeeld.nl", "https://docs.voorbeeld.nl"]);
+    const issues = buildIssues([], null, [], [], reports).filter((i) => i.source === "findability");
+    expect(issues.find((i) => i.key === "findability:docs.voorbeeld.nl:description-missing:error")?.title).toBe("docs.voorbeeld.nl: Meta-description ontbreekt");
+    // The first site keeps the keys it had alone, so an issue ignored then stays ignored.
+    expect(issues.find((i) => i.key === "findability:description-missing:error")?.title).toBe("voorbeeld.nl: Meta-description ontbreekt (2 pagina's)");
+    const before = withIgnored(buildIssues([], null, [], [], [reports[0]]), [{ key: "findability:description-missing:error", at: 1 }]);
+    const after = withIgnored(buildIssues([], null, [], [], reports), [{ key: "findability:description-missing:error", at: 1 }]);
+    expect(before.find((i) => i.key === "findability:description-missing:error")?.ignored).toBe(true);
+    expect(after.find((i) => i.key === "findability:description-missing:error")?.ignored).toBe(true);
+    expect(after.find((i) => i.key === "findability:docs.voorbeeld.nl:description-missing:error")?.ignored).toBe(false);
+
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createMcpServer(root, async () => undefined).connect(serverSide);
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(clientSide);
+    const ask = async (args: Record<string, unknown>) => ((await client.callTool({ name: "rigora_findability", arguments: args })) as { isError?: boolean; content: { text: string }[] });
+    const first = (await ask({})).content[0].text.split("\n");
+    expect(first.slice(0, 3)).toEqual([
+      "2 sites; pick one with site:",
+      expect.stringMatching(/^→ voorbeeld\.nl  health \d+ · GEO \d+ · \d+ errors, \d+ warnings · 0 min ago$/),
+      expect.stringMatching(/^  docs\.voorbeeld\.nl  health/),
+    ]);
+    expect(first[4]).toMatch(/^https:\/\/voorbeeld\.nl · /);
+    const docs = (await ask({ site: "docs.voorbeeld.nl" })).content[0].text.split("\n");
+    expect(docs[2]).toMatch(/^→ docs\.voorbeeld\.nl/);
+    expect(docs[4]).toMatch(/^https:\/\/docs\.voorbeeld\.nl · /);
+    const wrong = await ask({ site: "ander.example" });
+    expect(wrong.isError).toBe(true);
+    await client.close();
+  });
+
+  it("reads a very long hand-edited list fast; an empty list is no list", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rigora-find-long-"));
+    await updateConfig(root, "domains", () => ["voorbeeld.nl"]);
+    await updateConfig(root, "findability", () => ({ sites: [] }));
+    expect(await readFindability(root)).toMatchObject({ site: "https://voorbeeld.nl", custom: false });
+    await updateConfig(root, "findability", () => ({ sites: Array.from({ length: 20_000 }, (_, i) => `site${i % 3}.nl`) }));
+    const start = performance.now();
+    expect((await readFindability(root)).sites).toEqual(["https://site0.nl", "https://site1.nl", "https://site2.nl"]);
+    expect(performance.now() - start).toBeLessThan(500);
+    expect(() => cleanSites(Array.from({ length: 20_000 }, () => "a.nl"))).toThrow("Hoogstens 5 sites");
+  });
+
+  it("names the host of every site once two are set, even when only the second has a report", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rigora-find-second-"));
+    await setSites(root, ["https://voorbeeld.nl", "docs.voorbeeld.nl"]);
+    await refreshFindability(root, routes, web, false, "docs.voorbeeld.nl");
+    const reports = await readFindabilityReports(root);
+    expect(reports.map((r) => r.site)).toEqual(["https://docs.voorbeeld.nl"]);
+    const issue = buildIssues([], null, [], [], reports).find((i) => i.source === "findability");
+    expect(issue?.key).toMatch(/^findability:docs\.voorbeeld\.nl:/);
+    expect(issue?.title).toMatch(/^docs\.voorbeeld\.nl: /);
+  });
+
+  it("keeps the report of a crawl that started later and finished first", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rigora-find-race-"));
+    await setSites(root, ["https://voorbeeld.nl"]);
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const slow: Web = { ...web, get: async (url) => (await gate, web.get(url)) };
+    const early = refreshFindability(root, routes, slow);
+    await new Promise((r) => setTimeout(r, 5));
+    const late = (await refreshFindability(root, routes, web)).report!.checkedAt;
+    release();
+    await early;
+    expect((await readFindability(root)).report?.checkedAt).toBe(late);
+  });
+
+  it("MCP on a stale cache crawls only the asked site, without PageSpeed", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rigora-find-mcp-"));
+    files["https://docs.voorbeeld.nl/"] = page("Docs");
+    await setSites(root, ["https://voorbeeld.nl", "docs.voorbeeld.nl"]);
+    await refreshFindability(root, routes, web);
+    await refreshFindability(root, routes, web, false, "docs.voorbeeld.nl");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 2 * FIND_TTL);
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => (asked.push(url), new Response(files[url] ?? "", { status: files[url] ? 200 : 404, headers: { "content-type": "text/html" } })));
+
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createMcpServer(root, async () => undefined).connect(serverSide);
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(clientSide);
+    const answer = (await client.callTool({ name: "rigora_findability", arguments: { site: "docs.voorbeeld.nl" } })) as { content: { text: string }[] };
+    await client.close();
+    expect(answer.content[0].text).toContain("https://docs.voorbeeld.nl · ");
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((u) => new URL(u).host === "docs.voorbeeld.nl")).toBe(true); // no other site, no PageSpeed Insights
+    expect(isFindStale(await readFindability(root, "docs.voorbeeld.nl"), Date.now())).toBe(false);
+    expect(isFindStale(await readFindability(root), Date.now())).toBe(true); // the first site was not crawled
+  });
 });

@@ -531,8 +531,10 @@ export interface FindabilityReport {
 }
 
 export interface FindabilityOverview {
-  site?: string; // undefined: no production address and no domain
-  report?: FindabilityReport; // last crawl, may be of another address
+  site?: string; // the site shown; undefined: no site set, no production address and no domain
+  sites: string[]; // the saved list (plan 0025), else the automatic choice alone
+  custom: boolean; // the user saved a list in .rigora/config.json
+  report?: FindabilityReport; // last crawl of site
 }
 
 // Visitors (5.3): numbers from the user's own Rybbit; the API key stays in the OS keychain (decision 0022).

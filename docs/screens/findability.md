@@ -4,8 +4,9 @@ How well search engines and AI answers can find the live site, per page and for 
 
 ## Where the data comes from
 
-- **The site address**: the production URL on Hosting. Without it, the domains on Domeinen in order: the first whose home page serves HTML, else the first that answers. Without any, the screen asks for one.
-- **The crawl**: `robots.txt`, `sitemap.xml` (the ones robots.txt names, else `/sitemap.xml`, one level of sitemap index), `llms.txt`, the home page over `http://`, and the pages: the home page, the static routes from the project index and the sitemap's pages, at most 50, four at a time. Sitemaps and redirects are only followed on the site's own host (with or without `www.`), and never to a loopback or private address.
+- **The sites**: the list you set with *Sites* in the top bar, at most 5 addresses, saved in `.rigora/config.json` under `findability.sites` and shared through Git. Each entry is an `https://` or `http://` address, kept as its origin (`https://voorbeeld.nl/blog` becomes `https://voorbeeld.nl`); `www.voorbeeld.nl` and `voorbeeld.nl` count as one site. Rigora refuses anything else, in the app and in the sidecar; a hand-edited list is cleaned when read.
+- **Without a list**: the production URL on Hosting, else the domains on Domeinen in order: the first whose home page serves HTML, else the first that answers. The *Sites* dialog starts with that choice; nothing changes until you save. Without any address, the screen asks for one.
+- **The crawl**: `robots.txt`, `sitemap.xml` (the ones robots.txt names, else `/sitemap.xml`, one level of sitemap index), `llms.txt`, the home page over `http://`, and the pages: the home page, the static routes from the project index and the sitemap's pages, at most 50, four at a time. Sitemaps and redirects are only followed on the site's own host (with or without `www.`), and never to a loopback or private address. A site whose own name points to a loopback, private or link-local address is not crawled at all.
 - **Speed**: PageSpeed Insights without a key, for the home page only, on mobile, and only when you click *Crawlen* or *Opnieuw crawlen* (or ask the MCP tool with `fresh`). Field data from real visitors when Google has it, else one lab run. Without a key Google shares a small daily quota between everyone, so speed is often *Onbekend*; the rest of the crawl does not depend on it.
 
 ### What goes where
@@ -18,7 +19,7 @@ How well search engines and AI answers can find the live site, per page and for 
 No source code, file contents or project data leave the computer. The report stays in Rigora's cache folder.
 - **Where a page lives**: its route in the index. A dynamic route that reads a Payload collection is *CMS* (the collection is named), anything else is *Code* (the route file). *Open in editor* opens that file.
 
-Rigora crawls again when the last crawl is older than a day (without PageSpeed), or on *Opnieuw crawlen*. The last report stays in Rigora's cache folder, on this computer only. Speed shows *Niet gemeten* until you click.
+Every site has its own crawl and its own report. With more than one site, the top bar has a switch (up to 3 sites side by side, a list above that); the automatic crawl only runs for the site shown. Rigora crawls again when the last crawl is older than a day (without PageSpeed), or on *Opnieuw crawlen*. The last report stays in Rigora's cache folder, on this computer only. Speed shows *Niet gemeten* until you click.
 
 ## Tabs
 
@@ -48,11 +49,11 @@ Rigora crawls again when the last crawl is older than a day (without PageSpeed),
 
 The content is read from `<main>`, else from the body without header, nav and footer. Scores follow the board: 100 minus 18 per error and 7 per warning; SEO over Zoekmachines and Techniek, GEO over AI-antwoorden. Pages with noindex, a redirect or an error get no score.
 
-Every problem is one issue on the Issues page (source *findability*), with all pages it hits. The content heuristics (question headings, lists, numbers, external sources, structured data present) and the internal-link counts stay on this screen and in MCP only.
+Every problem is one issue on the Issues page (source *findability*), with all pages it hits, for every site's current report. With more than one site the title starts with the host (`docs.voorbeeld.nl: Meta-description ontbreekt`). The first site in the list keeps the issue keys it had alone, so what you ignored stays ignored when you add a site. The content heuristics (question headings, lists, numbers, external sources, structured data present) and the internal-link counts stay on this screen and in MCP only.
 
 ## MCP
 
-`rigora_findability({ page?, fresh? })`: one line with health and GEO, one line per problem with its pages and file, then AI crawlers, llms.txt and speed. With `page`, that page's rules. On in the Bouwen and Uitrollen profiles.
+`rigora_findability({ site?, page?, fresh? })`: one line with health and GEO, one line per problem with its pages and file, then AI crawlers, llms.txt and speed. With `page`, that page's rules. With several sites, one line per site comes first; `site` (a URL or host from the list) picks one, default the first. The list itself is set only in Rigora. On in the Bouwen and Uitrollen profiles.
 
 ## Not yet
 

@@ -1,6 +1,6 @@
 import type { FindabilityOverview, FindabilityReport, FindCategory, FindIssue, FindPage, FindRule, Project } from "@rigora/protocol";
-import { Badge, Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
-import { useEffect, useState, type ReactNode } from "react";
+import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Mark } from "./Domains.tsx";
 import { openFile } from "./editor.ts";
 import { ago } from "./Git.tsx";
@@ -438,31 +438,143 @@ function Ai({ r }: { r: FindabilityReport }) {
   );
 }
 
-export function FindabilityPage({ project, onChange, onNavigate }: { project: Project; onChange: () => void; onNavigate: (page: string) => void }) {
-  const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [crawling, setCrawling] = useState(false);
-  const [failed, setFailed] = useState<string>(); // shown in the top bar, or in the state when there is no report
-  const [tab, setTab] = useState<Tab>("overview");
+const MAX_SITES = 5; // the sidecar checks this too (plan 0025)
+const hostOf = (site: string) => new URL(site).host;
+const bare = (site: string) => new URL(site).hostname.replace(/^www\./, "");
+// What a user typed as a site's origin, or undefined; the sidecar has the last word.
+const originOf = (input: string) => {
+  const s = input.trim();
+  try {
+    const url = new URL(/^[a-z]+:\/\//i.test(s) ? s : `https://${s}`);
+    return /^https?:$/.test(url.protocol) && url.hostname.includes(".") ? url.origin : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
-  // speed: only from a click; the automatic crawl sends nothing to PageSpeed Insights (plan 0020).
-  const crawl = async (speed: boolean) => {
-    setCrawling(true);
-    setFailed(undefined);
+// Sites en bronnen (board Vindbaarheid): add and remove the addresses Vindbaarheid checks.
+function SitesDialog({ isOpen, initial, onClose, onSaved }: { isOpen: boolean; initial: string[]; onClose: () => void; onSaved: (d: FindabilityOverview) => void }) {
+  const [sites, setSites] = useState(initial);
+  const [input, setInput] = useState("");
+  const [problem, setProblem] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => void (isOpen && (setSites(initial), setInput(""), setProblem(undefined))), [isOpen]);
+
+  const add = (e: FormEvent) => {
+    e.preventDefault();
+    const site = originOf(input);
+    if (!site) return setProblem(`${input.trim()} is geen adres van een site`);
+    if (sites.some((s) => bare(s) === bare(site))) return setProblem(`${hostOf(site)} staat er al`);
+    setSites([...sites, site]);
+    setInput("");
+    setProblem(undefined);
+  };
+  const save = async () => {
+    setBusy(true);
+    setProblem(undefined);
     try {
-      setLoad({ state: "ready", data: await call<FindabilityOverview>("findability.check", { speed }) });
-      onChange(); // the issue list and its badge
+      onSaved(await call<FindabilityOverview>("findability.sites", { sites }));
     } catch (e) {
-      setFailed(`Crawlen mislukt: ${(e as Error).message}`);
+      setProblem((e as Error).message);
     } finally {
-      setCrawling(false);
+      setBusy(false);
     }
   };
-  const fetch = async () => {
+  const full = sites.length >= MAX_SITES;
+
+  return (
+    <Dialog title="Sites" isOpen={isOpen} isBusy={busy} onClose={onClose}>
+      <ul className="m-0 mt-3 list-none border-t border-line p-0">
+        {sites.map((s) => (
+          <li key={s} className="flex items-center gap-2 border-b border-line py-2">
+            <span className={`min-w-0 flex-1 truncate ${mono}`}>{s}</span>
+            <Button variant="ghost" isDisabled={busy} onPress={() => setSites(sites.filter((x) => x !== s))}>
+              Verwijderen
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={add} className="mt-3 flex items-center gap-2">
+        <label htmlFor="site-input" className="sr-only">
+          Site
+        </label>
+        <input
+          id="site-input"
+          value={input}
+          disabled={full || busy}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder={full ? `Hoogstens ${MAX_SITES} sites` : "https://voorbeeld.nl"}
+          spellCheck={false}
+          autoCapitalize="off"
+          className={`h-(--size-button) min-w-0 flex-1 rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4 disabled:bg-surface ${mono}`}
+        />
+        <Button type="submit" isDisabled={full || busy || !input.trim()}>
+          Toevoegen
+        </Button>
+      </form>
+      <div className="mt-1.5 text-(length:--text-sm) text-fg-2 tabular-nums">
+        {sites.length} van {MAX_SITES}
+      </div>
+      {problem && (
+        <div role="alert" className="mt-2 text-(length:--text-sm) text-error-fg">
+          {problem}
+        </div>
+      )}
+      <div className="mt-4 flex justify-end gap-2 border-t border-line pt-3.5">
+        <Button isDisabled={busy} onPress={onClose}>
+          Annuleren
+        </Button>
+        <Button variant="primary" isDisabled={busy || !sites.length} onPress={save}>
+          {busy ? "Opslaan…" : "Opslaan"}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
+export function FindabilityPage({ project, onChange, onNavigate }: { project: Project; onChange: () => void; onNavigate: (page: string) => void }) {
+  const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [crawling, setCrawling] = useState<ReadonlySet<string>>(new Set()); // sites being crawled
+  const [failed, setFailed] = useState<string>(); // shown in the top bar, or in the state when there is no report
+  const [tab, setTab] = useState<Tab>("overview");
+  const [editing, setEditing] = useState(false);
+  const shown = useRef<string | undefined>(undefined); // answers for a site that is no longer shown are dropped
+  const custom = useRef(false); // a saved list is shown: a result of the automatic choice no longer applies
+  const running = useRef(new Set<string>()); // one crawl per site at a time
+
+  // speed: only from a click; the automatic crawl sends nothing to PageSpeed Insights (plan 0020).
+  const crawl = async (d: FindabilityOverview, speed: boolean) => {
+    const site = d.site;
+    if (!site || running.current.has(site)) return;
+    running.current.add(site);
+    setCrawling(new Set(running.current));
+    setFailed(undefined);
     try {
-      const data = await call<FindabilityOverview | null>("findability.get");
-      if (!data) return;
-      setLoad({ state: "ready", data });
-      if (isStale(data)) crawl(false);
+      const data = await call<FindabilityOverview>("findability.check", { speed, ...(d.custom ? { site } : {}) });
+      if (shown.current === site && (d.custom || !custom.current)) {
+        shown.current = data.site;
+        setLoad({ state: "ready", data });
+      }
+      onChange(); // the issue list and its badge
+    } catch (e) {
+      if (shown.current === site && (d.custom || !custom.current)) setFailed(`Crawlen mislukt: ${(e as Error).message}`);
+    } finally {
+      running.current.delete(site);
+      setCrawling(new Set(running.current));
+    }
+  };
+  const show = (data: FindabilityOverview) => {
+    shown.current = data.site;
+    custom.current = data.custom;
+    setFailed(undefined);
+    setLoad({ state: "ready", data });
+    if (isStale(data)) crawl(data, false);
+  };
+  const fetch = async (site?: string) => {
+    shown.current = site;
+    try {
+      const data = await call<FindabilityOverview | null>("findability.get", site ? { site } : {});
+      if (data && (shown.current === site || site === undefined)) show(data);
     } catch (e) {
       setLoad({ state: "error", message: (e as Error).message });
     }
@@ -471,18 +583,47 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
 
   const d = load.state === "ready" ? load.data : undefined;
   const r = d?.report && d.report.site === d.site ? d.report : undefined;
-  const host = d?.site ? new URL(d.site).host : "";
+  const host = d?.site ? hostOf(d.site) : "";
+  const busy = !!d?.site && crawling.has(d.site);
   const onOpen = (file: string) => void openFile(project.path, file).catch((e) => setFailed(String(e)));
+  const many = (d?.sites.length ?? 0) > 1;
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Vindbaarheid"]} detail={r ? (failed ?? `${pagesText(r.pages.length)} op ${host} · gecrawld ${ago(r.checkedAt)}`) : undefined}>
+      <TopBar crumbs={[project.name, "Vindbaarheid"]} detail={r ? (failed ?? `${pagesText(r.pages.length)} · gecrawld ${ago(r.checkedAt)}`) : undefined}>
+        {d && many && d.site && (d.sites.length <= 3 ? (
+          <Segmented label="Site" value={d.site} onChange={(s) => fetch(s)} options={d.sites.map((s) => ({ id: s, label: hostOf(s) }))} />
+        ) : (
+          <label className="flex items-center">
+            <span className="sr-only">Site</span>
+            <select
+              value={d.site}
+              onChange={(e) => fetch(e.target.value)}
+              className={`h-(--size-button) rounded-full border-0 bg-bg px-3 text-(length:--text-ui) font-medium text-fg shadow-[0_0_0_1px_var(--color-line)] outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${mono}`}
+            >
+              {d.sites.map((s) => (
+                <option key={s} value={s}>
+                  {hostOf(s)}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        {d && <Button onPress={() => setEditing(true)}>Sites</Button>}
         {d?.site && (
-          <Button isDisabled={crawling} onPress={() => crawl(true)}>
-            {crawling ? "Crawlen…" : "Opnieuw crawlen"}
+          <Button isDisabled={busy} onPress={() => crawl(d, true)}>
+            {busy ? "Crawlen…" : "Opnieuw crawlen"}
           </Button>
         )}
       </TopBar>
+      {d && (
+        <SitesDialog
+          isOpen={editing}
+          initial={d.sites}
+          onClose={() => setEditing(false)}
+          onSaved={(data) => (setEditing(false), show(data), onChange())}
+        />
+      )}
       {load.state === "loading" ? (
         <Panel title="Vindbaarheid">
           <PanelSkeleton />
@@ -495,19 +636,20 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
         </Panel>
       ) : !d.site ? (
         <Panel title="Vindbaarheid">
-          <PanelState title="Nog geen adres van de site" text="Rigora leest de live site. Voeg het domein toe op Domeinen, of het productie-adres op Hosting.">
-            <Button variant="primary" onPress={() => onNavigate("domains")}>
-              Naar Domeinen
+          <PanelState title="Nog geen adres van de site" text="Rigora leest de live site. Kies de sites hier, of voeg het domein toe op Domeinen of het productie-adres op Hosting.">
+            <Button variant="primary" onPress={() => setEditing(true)}>
+              Sites kiezen
             </Button>
+            <Button onPress={() => onNavigate("domains")}>Naar Domeinen</Button>
           </PanelState>
         </Panel>
       ) : !r ? (
         <Panel title="Vindbaarheid">
-          {crawling ? (
+          {busy ? (
             <PanelSkeleton />
           ) : (
             <PanelState error={!!failed} title={failed ? "Crawlen mislukt" : "Nog niet gecrawld"} text={failed?.replace(/^Crawlen mislukt: /, "")}>
-              <Button variant="primary" onPress={() => crawl(true)}>
+              <Button variant="primary" onPress={() => crawl(d, true)}>
                 {failed ? "Opnieuw" : "Crawlen"}
               </Button>
             </PanelState>
@@ -527,9 +669,9 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
                 { id: "ai", label: "AI-zichtbaarheid" },
               ]}
             />
-            <span className={`text-(length:--text-sm) text-fg-2 ${mono}`}>{host}</span>
+            {!many && <span className={`text-(length:--text-sm) text-fg-2 ${mono}`}>{host}</span>}
           </div>
-          {tab === "overview" ? <Overview r={r} onOpen={onOpen} /> : tab === "pages" ? <Pages r={r} host={host} onOpen={onOpen} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} /> : <Ai r={r} />}
+          {tab === "overview" ? <Overview r={r} onOpen={onOpen} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} onOpen={onOpen} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} /> : <Ai r={r} />}
         </div>
       )}
     </>

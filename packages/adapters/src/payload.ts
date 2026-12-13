@@ -97,9 +97,13 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
   };
   const c = encodeURIComponent(collection);
   return {
+    // The collection's fields as Payload itself reports them to the signed-in user; with drafts on, `_status` is one.
+    fields: async (): Promise<string[]> => Object.keys((await request("/access"))?.collections?.[collection]?.fields ?? {}),
     // shortcut: the newest 200 posts, whole documents; page or use `select` (Payload 3) for blogs larger than that.
     list: async (): Promise<PayloadDoc[]> => (await request(`/${c}?limit=200&depth=0&draft=true&sort=-updatedAt`)).docs ?? [],
     get: (id: string): Promise<PayloadDoc> => request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=true`),
+    // Always a draft: a new post never goes live from Rigora without a click on Publiceren.
+    create: async (data: Record<string, unknown>): Promise<PayloadDoc> => (await request(`/${c}?depth=0&draft=true`, { method: "POST", body: JSON.stringify({ ...data, _status: "draft" }) })).doc,
     // draft: saves a new draft version and leaves the published one as it is.
     update: async (id: string, data: Record<string, unknown>, draft: boolean): Promise<PayloadDoc> =>
       (await request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=${draft}`, { method: "PATCH", body: JSON.stringify(data) })).doc,

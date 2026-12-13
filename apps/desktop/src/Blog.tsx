@@ -1,6 +1,8 @@
 import { blogChecks, blogScore } from "@rigora/mcp/blog-checks";
-import type { Blog, BlogCheck, BlogFields, BlogPost, BlogPostDetail, IndexStatus, Project } from "@rigora/protocol";
-import { Badge, Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { payloadKeyName } from "@rigora/mcp/blog-key";
+import { needsTitle } from "@rigora/mcp/blog-templates";
+import type { Blog, BlogCheck, BlogFields, BlogPost, BlogPostDetail, BlogTemplate, IndexStatus, Project } from "@rigora/protocol";
+import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "./sidecar.ts";
@@ -16,13 +18,8 @@ const card = "rounded-(--radius-md) border border-line bg-bg";
 const mono = "font-(family-name:--font-mono)";
 const input = "h-(--size-input) w-full rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4";
 const label = "mb-1 block text-(length:--text-sm) font-medium text-fg-2";
-// The keychain entry (service "rigora"): short and stable per project folder.
-async function nameOf(project: Project) {
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(project.path)));
-  return `payload:${[...hash.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
-}
 const readSecret = async (project: Project): Promise<Secret | undefined> => {
-  const stored = await invoke<string | null>("secret_get", { name: await nameOf(project) });
+  const stored = await invoke<string | null>("secret_get", { name: await payloadKeyName(project.path) });
   try {
     return stored ? (JSON.parse(stored) as Secret) : undefined;
   } catch {
@@ -43,6 +40,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
   const [failed, setFailed] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [, rerender] = useState(0);
+  const [creating, setCreating] = useState(false);
   const [keychain, setKeychain] = useState<string>(); // a keychain error: the sign-in form shows it
   const ticket = useRef(0);
   const ready = index?.state === "ready";
@@ -115,7 +113,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
   };
   const drop = (id: string) => setPosts(({ [id]: _, ...rest }) => rest);
   const signOut = async () => {
-    await invoke("secret_delete", { name: await nameOf(project) }).catch((e) => setKeychain(String(e)));
+    await invoke("secret_delete", { name: await payloadKeyName(project.path) }).catch((e) => setKeychain(String(e)));
     setPosts({});
     fetchBlog();
   };
@@ -132,6 +130,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
             <Button variant="ghost" onPress={signOut}>
               Afmelden
             </Button>
+            {withDrafts && <Button onPress={() => setCreating(true)}>Nieuwe post</Button>}
             {dirty && <Button onPress={() => (drafts.delete(key), setFailed(undefined), drop(current!.id))}>Herstellen</Button>}
             {detail && withDrafts ? (
               <>
@@ -144,7 +143,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
               </>
             ) : (
               detail && (
-                <Button variant="primary" isDisabled={!dirty || busy} onPress={() => save(false)}>
+                <Button variant="primary" isDisabled={!dirty || busy} onPress={() => save(true)}>
                   Opslaan
                 </Button>
               )
@@ -152,6 +151,18 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
           </>
         )}
       </TopBar>
+      {creating && secret && (
+        <NewPost
+          onClose={() => setCreating(false)}
+          onCreate={async (template, title) => {
+            const made = await call<BlogPostDetail>("blog.create", { template, title, secret });
+            setPosts((all) => ({ ...all, [made.id]: made }));
+            setLoad((l) => (l.state === "ready" && l.blog.state === "ready" ? { state: "ready", blog: { ...l.blog, posts: [strip(made), ...l.blog.posts] } } : l));
+            setSelected(made.id);
+            setCreating(false);
+          }}
+        />
+      )}
 
       {load.state === "loading" ? (
         <Panel title="Blog">
@@ -182,7 +193,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
               const answer = await call<Blog | null>("blog.get", { secret: s });
               if (answer?.state !== "ready") return answer?.state === "login" ? (answer.message ?? "Payload vraagt nog steeds om in te loggen") : "De dev-server antwoordt niet meer";
               // Signed in either way; a keychain that refuses only means signing in again next time.
-              await invoke("secret_set", { name: await nameOf(project), value: JSON.stringify(s) }).then(
+              await invoke("secret_set", { name: await payloadKeyName(project.path), value: JSON.stringify(s) }).then(
                 () => setKeychain(undefined),
                 (e) => setKeychain(`Niet bewaard in de sleutelhanger: ${String(e)}`),
               );
@@ -213,8 +224,8 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
 
           <section aria-label="Post" className={`${card} flex min-w-0 flex-1 flex-col overflow-hidden`}>
             {!current ? (
-              <PanelState title="Nog geen posts" text={`Maak de eerste post in Payload (${blog!.url}/admin); hij verschijnt dan hier.`}>
-                <Button onPress={fetchBlog}>Opnieuw</Button>
+              <PanelState title="Nog geen posts" text={withDrafts ? "Begin een concept vanuit een sjabloon." : `Maak de eerste post in Payload (${blog!.url}/admin); hij verschijnt dan hier.`}>
+                {withDrafts ? <Button variant="primary" onPress={() => setCreating(true)}>Nieuwe post</Button> : <Button onPress={fetchBlog}>Opnieuw</Button>}
               </PanelState>
             ) : !fields && failed ? (
               <PanelState error title="Deze post kon niet worden gelezen" text={failed} />
@@ -245,7 +256,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
                     <textarea
                       value={fields.body}
                       onChange={(e) => edit({ body: e.target.value })}
-                      onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "s" && (e.preventDefault(), dirty && save(false))}
+                      onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "s" && (e.preventDefault(), dirty && save(!withDrafts))}
                       className="block w-full flex-1 resize-none border-0 bg-transparent p-0 text-(length:--text-md) leading-relaxed outline-none"
                     />
                   </label>
@@ -363,6 +374,71 @@ function CheckRow({ check: c }: { check: BlogCheck }) {
         <span className="text-fg-3"> · {c.group.toUpperCase()}</span>
       </span>
     </li>
+  );
+}
+
+// Nieuwe post: a template and a title; Rigora makes a draft, never a published post.
+function NewPost({ onClose, onCreate }: { onClose: () => void; onCreate: (template: string, title: string) => Promise<void> }) {
+  const [templates, setTemplates] = useState<BlogTemplate[]>();
+  const [chosen, setChosen] = useState<string>();
+  const [title, setTitle] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    call<BlogTemplate[]>("blog.templates").then(
+      (list) => (setTemplates(list), setChosen(list[0]?.name)),
+      (e) => setError((e as Error).message),
+    );
+  }, []);
+  const template = templates?.find((t) => t.name === chosen);
+  const shown = title ?? (template && !needsTitle(template) ? template.title : ""); // an example title stays a placeholder
+  const submit = async () => {
+    if (!template || !shown.trim()) return;
+    setBusy(true);
+    setError(undefined);
+    await onCreate(template.name, shown.trim())
+      .catch((e) => setError((e as Error).message))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Dialog title="Nieuwe post" isOpen isBusy={busy} onClose={onClose}>
+      <form onSubmit={(e) => (e.preventDefault(), submit())} className="mt-4">
+        {!templates && !error ? (
+          <PanelSkeleton rows={4} />
+        ) : (
+          <fieldset className="m-0 grid grid-cols-2 gap-2 border-0 p-0">
+            <legend className={label}>Sjabloon</legend>
+            {templates?.map((t) => (
+              <label key={t.name} className={`flex cursor-pointer flex-col rounded-(--radius-sm) border px-3 py-2 ${t.name === chosen ? "border-fg" : "border-line hover:bg-surface"}`}>
+                <span className="flex items-center gap-2">
+                  <input type="radio" name="blog-template" checked={t.name === chosen} onChange={() => setChosen(t.name)} className="accent-fg" />
+                  <span className="font-medium">{t.label}</span>
+                  {t.source === "project" && <Badge>project</Badge>}
+                </span>
+                <span className="mt-0.5 truncate text-(length:--text-sm) text-fg-2">{t.title}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <label className="mt-4 block">
+          <span className={label}>Titel</span>
+          <input value={shown} onChange={(e) => setTitle(e.target.value)} placeholder={template?.title} className={input} />
+        </label>
+        {error && (
+          <div role="alert" className="mt-2.5 text-(length:--text-sm) text-error-fg">
+            {error}
+          </div>
+        )}
+        <div className="mt-5 flex justify-end gap-2">
+          <Button onPress={onClose} isDisabled={busy}>
+            Annuleren
+          </Button>
+          <Button type="submit" variant="primary" isDisabled={busy || !template || !shown.trim()}>
+            Concept maken
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

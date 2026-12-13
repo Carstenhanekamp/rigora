@@ -2,7 +2,7 @@ import { cachedRun, fetchRemote, ghRun, GIT_PERIODS, readCommitFiles, readGitOve
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
-import { readBlog, readPost, savePost } from "@rigora/mcp";
+import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigora/mcp";
 import { readFindability, readFindabilityReports, refreshFindability, setSites } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
@@ -194,6 +194,9 @@ const methods: Record<string, Handler> = {
   // Blog (plan 0023): the UI reads the login from the OS keychain and sends it with every call; only the JWT stays in memory.
   "blog.get": async (params) => (root && index ? readBlog(root, index.structure().collections, secretOf(params?.secret)) : null),
   "blog.post": async (params) => readPost(projectRoot(), blogCollections(), String(params?.id ?? ""), secretOf(params?.secret)),
+  "blog.templates": async () => readTemplates(projectRoot()),
+  // Nieuwe post: always a draft (plan 0024).
+  "blog.create": async (params) => createDraft(projectRoot(), blogCollections(), { template: String(params?.template ?? ""), title: String(params?.title ?? "") }, secretOf(params?.secret)),
   "blog.save": async (params) => savePost(projectRoot(), blogCollections(), String(params?.id ?? ""), { fields: params?.fields, base: String(params?.base ?? ""), publish: params?.publish === true }, secretOf(params?.secret)),
   "domains.get": async () => (root ? readDomains(root) : null),
   "domains.check": async () => refreshDomains(projectRoot()),

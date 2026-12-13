@@ -452,6 +452,18 @@ export type Blog =
   | { state: "login"; url: string; collection: string; message?: string } // Payload wants a login, or the stored one failed
   | { state: "ready"; url: string; collection: string; file: string; mapping: BlogMapping; signedIn: boolean; drafts: boolean; posts: BlogPost[] };
 
+// A template for a new post (plan 0024): built in, or `.rigora/templates/blog/<name>.md` in the project.
+export interface BlogTemplate {
+  name: string; // file name without .md; a project template overrides a built-in with the same name
+  label: string;
+  title: string;
+  excerpt?: string;
+  description?: string;
+  slug: string; // pattern with {title} and {date}
+  body: string; // Markdown
+  source: "built-in" | "project";
+}
+
 // Vindbaarheid (5.1, 5.2, plan 0020): rules over the live site's pages and public files.
 export type FindGroup = "seo" | "tech" | "ai"; // Zoekmachines, Techniek, AI-antwoorden
 export type FindCategory = "index" | "sitemap" | "canonical" | "redirect" | "robots" | "speed" | "schema" | "links" | "img" | "meta" | "mobile" | "https" | "content";

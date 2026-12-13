@@ -7,13 +7,12 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { skillOrder } from "./skills.ts";
 
 // Werkwijzen (plan 0012): features from the plans, their step and checklist, the skills and the AGENTS.md block.
 
 export const STEPS: StepId[] = ["design", "build", "check", "test", "ship"];
 export const stepLabel: Record<StepId, string> = { design: "Ontwerpen", build: "Bouwen", check: "Checken", test: "Testen", ship: "Uitrollen" };
-// Skill folders in step order, English or Dutch names.
-const stepOfSkill: Record<string, number> = { design: 0, ontwerpen: 0, build: 1, bouwen: 1, check: 2, checken: 2, test: 3, testen: 3, ship: 4, uitrollen: 4 };
 
 const resultsFile = (root: string) => join(cacheDir(), `checks-${createHash("sha256").update(root).digest("hex").slice(0, 16)}.json`);
 type Results = Record<string, ScriptResult & { head: string; dirty?: boolean }>; // by branch + script; dirty: run with uncommitted changes
@@ -25,18 +24,20 @@ export async function readSkills(root: string): Promise<WorkflowOverview["skills
   const skills = await Promise.all(
     names.map(async (name) => {
       const text = await readFile(join(dir, name, "SKILL.md"), "utf8").catch(() => undefined);
-      return text === undefined ? undefined : { name, path: `.claude/skills/${name}/SKILL.md`, description: frontmatter(text).description ?? "" };
+      if (text === undefined) return undefined;
+      const fm = frontmatter(text);
+      return { name, path: `.claude/skills/${name}/SKILL.md`, description: fm.description ?? "", ...(fm["disable-model-invocation"] === "true" ? { off: true as const } : {}) };
     }),
   );
-  const order = (n: string) => stepOfSkill[n.toLowerCase()] ?? 99;
-  return skills.filter((s) => !!s).sort((a, b) => order(a.name) - order(b.name) || a.name.localeCompare(b.name));
+  const found = skills.filter((s) => !!s);
+  return (await skillOrder(root, found.map((s) => s.name))).map((n) => found.find((s) => s.name === n)!);
 }
 
 // The block Codex and other tools read: the same steps, short (2.7).
 export const START = "<!-- rigora:workflow:start -->";
 export const END = "<!-- rigora:workflow:end -->";
 export const agentsBlock = (skills: WorkflowOverview["skills"]) =>
-  [START, "## Werkwijze", "", "Volg bij elke wijziging deze stappen, in deze volgorde. Claude Code laadt ze als skills uit `.claude/skills/`.", "", ...skills.map((s, i) => `${i + 1}. **${s.name}**: ${s.description}`), END].join("\n");
+  [START, "## Werkwijze", "", "Volg bij elke wijziging deze stappen, in deze volgorde. Claude Code laadt ze als skills uit `.claude/skills/`.", "", ...skills.filter((s) => !s.off).map((s, i) => `${i + 1}. **${s.name}**: ${s.description}`), END].join("\n");
 
 function agentsState(text: string | undefined, skills: WorkflowOverview["skills"]): WorkflowOverview["agents"] {
   const lf = text?.replace(/\r\n/g, "\n");

@@ -14,6 +14,7 @@ import { GitPage, type GitLoad } from "./Git.tsx";
 import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
 import { McpPage } from "./Mcp.tsx";
 import { MemoryPage, type Drafts, type MemoryLoad } from "./Memory.tsx";
+import { WorkflowEditPage, type WorkflowDraft } from "./WorkflowEdit.tsx";
 import { OverviewPage } from "./Overview.tsx";
 import { StructurePage } from "./Structure.tsx";
 
@@ -185,6 +186,7 @@ export function App() {
   const [issues, setIssues] = useState<IssuesLoad>({ state: "loading" });
   const [memory, setMemory] = useState<MemoryLoad>({ state: "loading" });
   const [drafts, setDrafts] = useState<Drafts>({}); // unsaved edits survive a page or project switch
+  const [workflowDrafts, setWorkflowDrafts] = useState<Record<string, WorkflowDraft>>({});
   const [focus, setFocus] = useState<{ route: string; component: string }>();
 
   async function openProject(path: string) {
@@ -296,7 +298,7 @@ export function App() {
         onOpenProject={pickFolder}
         onSwitchProject={openProject}
         nav={nav}
-        active={page}
+        active={page === "workflow-edit" ? "workflows" : page}
         onNavigate={navigate}
         user={user}
         status={project ? indexLine(index, now) : undefined}
@@ -332,7 +334,15 @@ export function App() {
         ) : project && page === "database" ? (
           <DatabasePage key={project.path} project={project} index={index} git={git} />
         ) : project && page === "workflows" ? (
-          <WorkflowsPage key={project.path} project={project} />
+          <WorkflowsPage key={project.path} project={project} onEdit={() => setPage("workflow-edit")} />
+        ) : project && page === "workflow-edit" ? (
+          <WorkflowEditPage
+            key={project.path}
+            project={project}
+            draft={workflowDrafts[project.path]}
+            setDraft={(d) => setWorkflowDrafts(({ [project.path]: _, ...rest }) => (d ? { ...rest, [project.path]: d } : rest))}
+            onDone={() => setPage("workflows")}
+          />
         ) : project && page === "security" ? (
           <SecurityPage key={project.path} project={project} onChange={fetchIssues} />
         ) : project && page === "hosting" ? (

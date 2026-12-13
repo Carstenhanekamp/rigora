@@ -1,0 +1,7 @@
+{
+  "data": [
+    { "time": "2026-12-07 00:00:00", "sessions": 210, "pageviews": 640, "users": 170, "pages_per_session": 3.05, "bounce_rate": 40.1, "session_duration": 150.2 },
+    { "time": "2026-12-09 00:00:00", "sessions": 260, "pageviews": 790, "users": 205, "pages_per_session": 3.04, "bounce_rate": 42.3, "session_duration": 160.8 },
+    { "time": "2026-12-13 00:00:00", "sessions": 190, "pageviews": 520, "users": 150, "pages_per_session": 2.74, "bounce_rate": 44.0, "session_duration": 140.0 }
+  ]
+}

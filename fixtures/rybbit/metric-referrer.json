@@ -1,0 +1,10 @@
+{
+  "data": {
+    "data": [
+      { "value": "google.com", "count": 640, "percentage": 49.6 },
+      { "value": "", "count": 410, "percentage": 31.8 },
+      { "value": "news.example.com", "count": 88, "percentage": 6.8 }
+    ],
+    "totalCount": 12
+  }
+}

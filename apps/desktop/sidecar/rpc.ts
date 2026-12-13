@@ -2,6 +2,7 @@ import { cachedRun, fetchRemote, ghRun, GIT_PERIODS, readCommitFiles, readGitOve
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
+import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
@@ -68,6 +69,7 @@ async function memoryItem(dir: string, id: unknown) {
   if (!item) throw new Error(`No memory item ${String(id)}`);
   return { m, item, text: m.texts.get(item.id)! };
 }
+const layouts = () => (index ? [...new Set(index.structure().routes.flatMap((r) => r.layouts))] : []);
 const listed = async (dir: string) => {
   const { texts: _, ...m } = await memory(dir);
   return m;
@@ -210,6 +212,14 @@ const methods: Record<string, Handler> = {
     const dir = projectRoot();
     await removeEnvironment(dir, params?.kind);
     return readHosting(dir, (await readGitOverview(dir, gh).catch(() => undefined))?.defaultBranch, gh);
+  },
+  // Visitors (plan 0021): the key comes from the app's keychain with each call and is never kept here.
+  "visitors.get": async (params) => (root ? readVisitors(root, layouts(), typeof params?.key === "string" ? params.key : undefined, params?.days) : null),
+  "visitors.connect": async (params) => connectVisitors(projectRoot(), layouts(), params ?? {}, params?.days),
+  "visitors.disconnect": async () => {
+    const dir = projectRoot();
+    await disconnectVisitors(dir);
+    return readVisitors(dir, layouts());
   },
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.

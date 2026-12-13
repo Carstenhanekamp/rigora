@@ -144,6 +144,7 @@ export interface GitBranch {
   current: boolean;
   ahead: number; // commits not on the default branch
   behind: number;
+  remote?: "only" | "newer"; // the row shows origin's copy: no local branch, or the local one is behind it
   pr?: PullRequest;
   ci?: Ci;
 }

@@ -50,6 +50,38 @@ describe("git", () => {
     await expect(readCommitFiles(dir, "HEAD; rm -rf /")).rejects.toThrow("Not a commit");
   });
 
+  it("adds branches only on origin, shows origin's copy when it is newer, and reads a longer period", async () => {
+    const { dir, git } = repo();
+    const commit = (file: string, message: string) => (writeFileSync(join(dir, file), message), git("add", "."), git("commit", "-q", "-m", message));
+    // feature/blog is pushed with one more commit than the local copy has.
+    git("checkout", "-q", "feature/blog");
+    commit("e.txt", "Blog search");
+    git("update-ref", "refs/remotes/origin/feature/blog", "HEAD");
+    git("checkout", "-q", "main");
+    git("branch", "-f", "feature/blog", "feature/blog~1");
+    // A branch that only exists on GitHub.
+    git("checkout", "-q", "-b", "tmp");
+    commit("f.txt", "Remote work");
+    git("update-ref", "refs/remotes/origin/gh-only", "HEAD");
+    git("checkout", "-q", "main");
+    git("branch", "-q", "-D", "tmp");
+    // An old branch: 40 days ago, outside the 14-day window.
+    git("checkout", "-q", "-b", "old");
+    const old = `${Math.floor(Date.now() / 1000) - 40 * 86400} +0000`;
+    writeFileSync(join(dir, "g.txt"), "old");
+    git("add", ".");
+    execFileSync("git", ["commit", "-q", "-m", "Old work"], { cwd: dir, env: { ...process.env, GIT_AUTHOR_DATE: old, GIT_COMMITTER_DATE: old } });
+    git("checkout", "-q", "main");
+
+    const o = (await readGitOverview(dir))!;
+    expect(o.branches.find((b) => b.name === "feature/blog")).toMatchObject({ remote: "newer", subject: "Blog search", ahead: 3, current: false });
+    expect(o.branches.find((b) => b.name === "gh-only")).toMatchObject({ remote: "only", ahead: 1, current: false });
+    expect(o.branches.find((b) => b.name === "main")!.remote).toBeUndefined();
+    expect(o.commits.some((c) => c.subject === "Old work")).toBe(false);
+    const all = (await readGitOverview(dir, undefined, 0))!;
+    expect(all.commits.find((c) => c.subject === "Old work")).toMatchObject({ lane: "old" });
+  });
+
   it("keeps the commits of a merged branch on its own lane", async () => {
     const { dir, git } = repo();
     git("merge", "-q", "--no-ff", "-m", "Merge feature/blog", "feature/blog");

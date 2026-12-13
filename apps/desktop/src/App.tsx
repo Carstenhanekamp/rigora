@@ -2,6 +2,7 @@ import type { ComponentInfo, GitOverview, IndexStatus, Issue, Memory, Project } 
 import { Button, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
+import { groupNav } from "./nav.ts";
 import { addRecent, loadRecent } from "./recent.ts";
 import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
@@ -298,7 +299,7 @@ export function App() {
     security: { count: securityIssues.length, countTone: securityIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     memory: { count: memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "inbox").length : 0 },
   };
-  const nav = navItems.map((item) => ({ ...item, ...counts[item.id] }));
+  const nav = groupNav(navItems.map((item) => ({ ...item, ...counts[item.id] })));
   const navigate = (id: string) => (setFocus(undefined), setPage(id));
 
   return (

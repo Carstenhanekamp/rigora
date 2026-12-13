@@ -158,8 +158,11 @@ const methods: Record<string, Handler> = {
     await setDomain(dir, String(params?.name ?? ""), false);
     return readDomains(dir);
   },
-  "security.get": async () => (root ? readSecurity(root) : null),
-  "security.scan": async () => scanSecurity(projectRoot()),
+  "security.get": async () => (root ? { ...(await readSecurity(root)), ignored: (await readIgnored(root)).map((i) => i.key) } : null),
+  "security.scan": async () => {
+    const dir = projectRoot();
+    return { ...(await scanSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
+  },
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.
   "mcp.set": async (params) => {

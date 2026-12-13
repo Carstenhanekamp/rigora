@@ -7,6 +7,7 @@ import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { DatabasePage } from "./Database.tsx";
 import { DomainsPage } from "./Domains.tsx";
+import { SecurityPage } from "./Security.tsx";
 import { GitPage, type GitLoad } from "./Git.tsx";
 import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
 import { McpPage } from "./Mcp.tsx";
@@ -107,6 +108,15 @@ const navItems: NavItem[] = [
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="10" cy="10" r="7.5" />
         <path d="M2.5 10h15M10 2.5c2.2 2.1 3.3 4.6 3.3 7.5s-1.1 5.4-3.3 7.5c-2.2-2.1-3.3-4.6-3.3-7.5S7.8 4.6 10 2.5z" />
+      </svg>
+    ),
+  },
+  {
+    id: "security",
+    label: "Beveiliging",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10 2.5 16 5v4.8c0 3.6-2.5 6.3-6 7.7-3.5-1.4-6-4.1-6-7.7V5z" />
       </svg>
     ),
   },
@@ -243,11 +253,13 @@ export function App() {
   const failing = git.state === "ready" ? (git.git?.branches.filter((b) => b.ci === "failed").length ?? 0) : 0;
   const openIssues = issues.state === "ready" ? issues.issues.filter((i) => !i.ignored) : [];
   const domainIssues = openIssues.filter((i) => i.area === "domains");
+  const securityIssues = openIssues.filter((i) => i.area === "security");
   const counts: Record<string, Partial<NavItem>> = {
     issues: { count: openIssues.length, countTone: openIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     components: { count: duplicates },
     git: { count: failing },
     domains: { count: domainIssues.length, countTone: domainIssues.some((i) => i.severity === "error") ? "error" : "warning" },
+    security: { count: securityIssues.length, countTone: securityIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     memory: { count: memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "inbox").length : 0 },
   };
   const nav = navItems.map((item) => ({ ...item, ...counts[item.id] }));
@@ -296,6 +308,8 @@ export function App() {
           <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} onRetry={fetchMemory} onChange={(m) => setMemory({ state: "ready", memory: m })} />
         ) : project && page === "database" ? (
           <DatabasePage key={project.path} project={project} index={index} git={git} />
+        ) : project && page === "security" ? (
+          <SecurityPage key={project.path} project={project} onChange={fetchIssues} />
         ) : project && page === "domains" ? (
           <DomainsPage key={project.path} project={project} onChange={fetchIssues} />
         ) : project && page === "mcp" ? (

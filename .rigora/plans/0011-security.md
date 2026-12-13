@@ -1,6 +1,6 @@
 ---
 status: approved
-step: build
+step: check
 branch: feat/security
 ---
 
@@ -31,7 +31,7 @@ Severity mapping is a decision: `.rigora/memory/` gets one file for it.
 
 ## Screen
 
-Board Beveiliging: top bar with the count and last scan, *Scan nu* and *Alles naar Claude*; key figures per severity; the table with issue and place, severity, source, status, *Naar Claude*; filter Open or Alles; detail with the description, the fix (fixed version, rule) and *Negeren als vals positief*; Bronnen with each source's last run, or *Niet geïnstalleerd* with the install command to copy. States: loading, empty (no scanner installed and no report), error, scanning.
+Board Beveiliging: top bar with the count and last scan, *Scan nu* and *Alles naar Claude*; key figures per severity; the table with issue and place, severity, source, status, *Naar Claude*; filter Open or Alles; detail with the description, the fix (fixed version, rule) and *Negeren als vals positief*; Bronnen with each source's last run, or *Installeren*, which opens the scanner's install page. States: loading, empty (no scanner installed and no report), error, scanning.
 
 *Naar Claude* copies a prompt with the finding, the place and the request to fix it and scan again. The real task flow (2.6: branch, task via MCP, re-check) comes later.
 
@@ -45,8 +45,8 @@ Board Beveiliging: top bar with the count and last scan, *Scan nu* and *Alles na
 
 ## Done when
 
-- [ ] Scanner parsing with tests on recorded output
-- [ ] Store, issues and MCP tools with short answers
-- [ ] Screen with loading, empty and error states, matches the board
-- [ ] Docs page `docs/screens/security.md`
+- [x] Scanner parsing with tests on recorded output
+- [x] Store, issues and MCP tools with short answers
+- [x] Screen with loading, empty and error states, matches the board
+- [x] Docs page `docs/screens/security.md`
 - [ ] Review (subagent)

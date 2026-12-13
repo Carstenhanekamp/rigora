@@ -306,4 +306,5 @@ export interface SourceRun {
 export interface SecurityOverview {
   runs: SourceRun[]; // last run per source that ever ran or reported
   installed: Record<"semgrep" | "gitleaks" | "osv", boolean>;
+  ignored?: string[]; // issue keys (`scanner:` + finding key) ignored as false positives
 }

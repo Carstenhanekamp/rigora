@@ -153,11 +153,11 @@ export interface GitFile {
   removed: number;
 }
 
-export type IssueArea = "structure" | "components" | "git" | "domains";
+export type IssueArea = "structure" | "components" | "git" | "domains" | "security";
 
 export interface Issue {
   key: string; // source + rule + place, stable across scans
-  source: "index" | "git" | "domain";
+  source: "index" | "git" | "domain" | "scanner";
   severity: "error" | "warning";
   title: string;
   place: { file?: string; line?: number; branch?: string; url?: string };
@@ -239,4 +239,35 @@ export interface DomainsOverview {
   names: string[]; // from .rigora/config.json, in order
   checks: DomainCheck[]; // last result per name, may be missing or older than names
   checkedAt?: number;
+}
+
+// Beveiliging (6.1): findings of local scanners and AI audits.
+export type Severity = "critical" | "high" | "medium" | "low";
+export type SecuritySource = "semgrep" | "gitleaks" | "osv" | "security-review" | "cloudflare-audit" | "aikido";
+
+export interface Finding {
+  key: string; // source + rule + place, stable across runs
+  source: SecuritySource;
+  rule: string;
+  title: string;
+  severity: Severity;
+  file?: string;
+  line?: number;
+  commit?: string; // gitleaks: where the secret was committed
+  package?: string; // osv: name@version
+  detail?: string;
+  fix?: string; // what to change, for example "update to 0.33.5"
+}
+
+export interface SourceRun {
+  source: SecuritySource;
+  ranAt?: number;
+  error?: string;
+  findings: Finding[];
+  resolved: Finding[]; // in the run before this one, not in this one
+}
+
+export interface SecurityOverview {
+  runs: SourceRun[]; // last run per source that ever ran or reported
+  installed: Record<"semgrep" | "gitleaks" | "osv", boolean>;
 }

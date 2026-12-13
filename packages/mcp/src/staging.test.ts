@@ -6,10 +6,12 @@ import { readEnvironments } from "./hosting.ts";
 import { applyStaging, groupEnv, planStaging } from "./staging.ts";
 
 it("groups env names: secrets are never plain", () => {
-  expect(groupEnv(["PAYLOAD_SECRET", "DATABASE_URI", "NEXT_PUBLIC_SITE_URL", "SMTP_HOST", "SMTP_PASS", "STRIPE_KEY", "RESEND_API_KEY", "REDIS_URL", "SITE_NAME", "SMTP_HOST"])).toEqual({
-    plain: ["NEXT_PUBLIC_SITE_URL", "SITE_NAME", "SMTP_HOST"],
-    secret: ["PAYLOAD_SECRET", "RESEND_API_KEY", "SMTP_PASS", "STRIPE_KEY"],
-    database: ["DATABASE_URI", "REDIS_URL"],
+  expect(
+    groupEnv(["PAYLOAD_SECRET", "DATABASE_URI", "NEXT_PUBLIC_SITE_URL", "SMTP_HOST", "SMTP_PASS", "STRIPE_KEY", "RESEND_API_KEY", "REDIS_URL", "SITE_NAME", "SMTP_HOST", "OPENAI_APIKEY", "APP_KEYS", "STRIPE_SK", "AZURE_CONNECTION_STRING", "SMTP_URL", "MAIL_PW", "WHATEVER", "SMTP_PORT"]),
+  ).toEqual({
+    plain: ["NEXT_PUBLIC_SITE_URL", "SITE_NAME", "SMTP_HOST", "SMTP_PORT"],
+    secret: ["APP_KEYS", "MAIL_PW", "OPENAI_APIKEY", "PAYLOAD_SECRET", "RESEND_API_KEY", "SMTP_PASS", "SMTP_URL", "STRIPE_KEY", "STRIPE_SK", "WHATEVER"],
+    database: ["AZURE_CONNECTION_STRING", "DATABASE_URI", "REDIS_URL"],
   });
 });
 
@@ -20,10 +22,10 @@ it("plans and sets up staging through gh, with the rules it sends", async () => 
   const run = async (args: string[]) => {
     calls.push(args);
     const path = args.find((a) => a.startsWith("repos/")) ?? "";
-    if (path.endsWith("branches/main")) return JSON.stringify({ commit: { sha: "3f9c2a1aaaa" } });
+    if (path.endsWith("branches/main")) return JSON.stringify({ commit: { sha: "3f9c2a1aaaa" }, protected: false });
+    if (path.includes("/pulls?")) return JSON.stringify([{ head: { sha: "prhead" } }]);
     if (path.endsWith("branches/staging")) throw Object.assign(new Error("fail"), { stderr: 'gh: Branch not found (HTTP 404)' });
-    if (path.includes("check-runs")) return JSON.stringify({ check_runs: [{ name: "build" }, { name: "guard" }, { name: "build" }, { name: "@/etc/passwd" }, { name: "true" }] });
-    if (path.endsWith("/protection") && !args.includes("PUT")) throw new Error("404");
+    if (path.includes("commits/prhead/check-runs")) return JSON.stringify({ check_runs: [{ name: "build" }, { name: "guard" }, { name: "build" }, { name: "@/etc/passwd" }, { name: "true" }, { name: "x {owner}" }] });
     if (path.endsWith("git/refs")) return "{}";
     if (path.endsWith("/protection")) throw Object.assign(new Error("fail"), { stderr: '{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature.","status":"403"}' });
     throw new Error(`unexpected ${args.join(" ")}`);
@@ -32,6 +34,8 @@ it("plans and sets up staging through gh, with the rules it sends", async () => 
   expect(plan).toEqual({ defaultBranch: "main", sha: "3f9c2a1aaaa", exists: false, checks: ["build", "guard"], protected: false, env: { plain: ["SITE_NAME"], secret: ["PAYLOAD_SECRET"], database: ["DATABASE_URI"], example: ".env.example" } });
 
   await expect(applyStaging(root, plan, { branch: "main", target: "vercel", protect: false, review: false }, run)).rejects.toThrow("andere branchnaam");
+  await expect(applyStaging(root, plan, { branch: "staging", target: "vercel", url: "staging.example.nl", protect: false, review: false }, run)).rejects.toThrow("https://");
+  expect(calls.some((c) => c.includes("POST"))).toBe(false); // refused before anything changed
   const steps = await applyStaging(root, plan, { branch: "staging", target: "homeserver", url: "https://staging.example.nl", protect: true, review: true }, run);
   expect(steps.map((s) => `${s.id}:${s.state}:${s.detail}`)).toEqual([
     "branch:done:staging gemaakt vanaf main · 3f9c2a1",
@@ -45,7 +49,7 @@ it("plans and sets up staging through gh, with the rules it sends", async () => 
     "required_status_checks[strict]=true",
     "required_status_checks[contexts][]=build",
     "required_status_checks[contexts][]=guard",
-    "enforce_admins=false",
+    "enforce_admins=true",
     "required_pull_request_reviews[required_approving_review_count]=1",
     "required_pull_request_reviews[dismiss_stale_reviews]=true",
     "restrictions=null",

@@ -26,6 +26,7 @@
   --color-live-fg: var(--live-fg);
   --color-live-bg: var(--live-bg);
   --color-live-dot: var(--live-dot);
+  --color-overlay: var(--overlay);
 }
 
 html,

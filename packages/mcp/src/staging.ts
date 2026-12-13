@@ -3,7 +3,7 @@ import type { HostTarget } from "@rigora/protocol";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { addEnvironment } from "./hosting.ts";
+import { addEnvironment, isUrl, TARGETS } from "./hosting.ts";
 
 // Staging wizard (plan 0015): what it would do, and doing it after the user's click.
 
@@ -22,29 +22,38 @@ export interface StagingStep {
   detail: string;
 }
 
-const DATABASE = /(DATABASE|^DB_|_DB$|POSTGRES|MYSQL|MONGO|REDIS|SUPABASE_URL|_URI$)/;
-const SECRET = /(SECRET|PASSWORD|PASSWD|(^|_)PASS($|_)|TOKEN|PRIVATE|(^|_)KEY$|API_KEY|_KEY_|DSN|WEBHOOK|SALT|CREDENTIAL|AUTH)/;
+const DATABASE = /(DATABASE|^DB_|_DB$|POSTGRES|MYSQL|MONGO|REDIS|SUPABASE_URL|_URI$|CONNECTION_STRING)/i;
+const SECRET = /(SECRET|PASS|PWD|_PW$|TOKEN|PRIVATE|KEY|DSN|WEBHOOK|SALT|CREDENTIAL|AUTH|CERT|PEM|_SK$|SERVICE_ACCOUNT|SIGNING)/i;
+// Only names that are clearly not secret are copied; anything unknown gets a new value (4.2: secrets are never copied by default).
+const PLAIN = /(^|_)(HOST|HOSTNAME|PORT|NAME|REGION|BUCKET|DOMAIN|SITE_URL|BASE_URL|APP_URL|SERVER_URL|PUBLIC_URL|ENV|MODE|LEVEL|LOCALE|LANG|TIMEZONE|TZ|FROM|EMAIL|ID|ENABLED|DISABLED|FLAG|VERSION|PATH|DIR)$/i;
 export function groupEnv(names: string[]): Omit<StagingPlan["env"], "example"> {
   const env = { plain: [] as string[], secret: [] as string[], database: [] as string[] };
-  for (const n of [...new Set(names)].sort()) (n.startsWith("NEXT_PUBLIC_") ? env.plain : DATABASE.test(n) ? env.database : SECRET.test(n) ? env.secret : env.plain).push(n);
+  for (const n of [...new Set(names)].sort()) (DATABASE.test(n) ? env.database : SECRET.test(n) ? env.secret : n.startsWith("NEXT_PUBLIC_") || PLAIN.test(n) ? env.plain : env.secret).push(n);
   return env;
 }
 
 const enc = encodeURIComponent;
 // gh -F reads "@file" from disk and turns true/false/null/numbers into JSON values: such check names are left out.
-const safeField = (name: string) => !!name && !name.startsWith("@") && !/^(true|false|null|-?\d+(\.\d+)?)$/.test(name);
+// It also fills in {owner}, {repo} and {branch}, so names with braces are left out too.
+const safeField = (name: string) => !!name && !name.startsWith("@") && !/[{}]/.test(name) && !/^(true|false|null|-?\d+(\.\d+)?)$/.test(name);
 const json = async (run: Run, args: string[], root: string) => JSON.parse(await run(args, root));
 
 export async function planStaging(root: string, defaultBranch: string, branch = "staging", run: Run = ghRun): Promise<StagingPlan> {
   const example = [".env.example", ".env.sample", ".env.template", ".env.local.example"].find((f) => existsSync(join(root, f)));
   const names = example ? exampleNames(await readFile(join(root, example), "utf8")) : [];
-  const [head, exists, checks, isProtected] = await Promise.all([
+  // Required checks come from the last pull request: jobs that only run on a push to main (deploy, release) would never pass on a PR.
+  const prHead = json(run, ["api", `repos/{owner}/{repo}/pulls?state=all&base=${enc(defaultBranch)}&per_page=1`], root).then((p: { head?: { sha?: string } }[]) => p[0]?.head?.sha, () => undefined);
+  const [head, exists, checks] = await Promise.all([
     json(run, ["api", `repos/{owner}/{repo}/branches/${enc(defaultBranch)}`], root),
     run(["api", `repos/{owner}/{repo}/branches/${enc(branch)}`, "--silent"], root).then(() => true, () => false),
-    json(run, ["api", `repos/{owner}/{repo}/commits/${enc(defaultBranch)}/check-runs?per_page=100`], root).then((r: { check_runs?: { name: string }[] }) => [...new Set((r.check_runs ?? []).map((c) => c.name).filter(safeField))].sort(), () => [] as string[]),
-    run(["api", `repos/{owner}/{repo}/branches/${enc(defaultBranch)}/protection`, "--silent"], root).then(() => true, () => false),
+    prHead.then((sha) =>
+      sha
+        ? json(run, ["api", `repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100`], root).then((r: { check_runs?: { name: string }[] }) => [...new Set((r.check_runs ?? []).map((c) => c.name).filter(safeField))].sort(), () => [] as string[])
+        : ([] as string[]),
+    ),
   ]);
-  return { defaultBranch, sha: head?.commit?.sha, exists, checks, protected: isProtected, env: { ...groupEnv(names), ...(example ? { example } : {}) } };
+  // "protected" on the branch is visible without admin rights; the protection endpoint is not.
+  return { defaultBranch, sha: head?.commit?.sha, exists, checks, protected: head?.protected === true, env: { ...groupEnv(names), ...(example ? { example } : {}) } };
 }
 
 // gh prints GitHub's message on failure; keep the first line, short.
@@ -64,6 +73,8 @@ export interface StagingChoice {
 
 export async function applyStaging(root: string, plan: StagingPlan, choice: StagingChoice, run: Run = ghRun): Promise<StagingStep[]> {
   if (!/^[\w./-]+$/.test(choice.branch) || choice.branch === plan.defaultBranch) throw new Error("Kies een andere branchnaam dan de hoofdbranch");
+  if (!TARGETS.includes(choice.target)) throw new Error("Kies een hostingdoel");
+  if (choice.url && !isUrl(choice.url)) throw new Error("Het adres moet met https:// beginnen"); // before anything changes on GitHub
   const steps: StagingStep[] = [];
   // 1. Branch on GitHub, from the default branch's commit; the working tree stays as it is.
   if (!plan.sha) steps.push({ id: "branch", label: "Branch", state: "error", detail: `geen commit gevonden op ${plan.defaultBranch}` });
@@ -94,7 +105,7 @@ export async function applyStaging(root: string, plan: StagingPlan, choice: Stag
     // gh -F: typed fields (true, false, null, numbers), nested with [key], arrays with [].
     const fields = [
       ...(plan.checks.length ? ["required_status_checks[strict]=true", ...plan.checks.map((c) => `required_status_checks[contexts][]=${c}`)] : ["required_status_checks=null"]),
-      "enforce_admins=false",
+      "enforce_admins=true", // also for admins: a solo owner and an AI with their token are admins
       `required_pull_request_reviews[required_approving_review_count]=${choice.review ? 1 : 0}`,
       "required_pull_request_reviews[dismiss_stale_reviews]=true",
       "restrictions=null",
@@ -104,7 +115,7 @@ export async function applyStaging(root: string, plan: StagingPlan, choice: Stag
     steps.push(
       await run(["api", "-X", "PUT", `repos/{owner}/{repo}/branches/${enc(plan.defaultBranch)}/protection`, ...fields, "--silent"], root).then(
         (): StagingStep => ({ id: "protect", label: "Bescherming", state: "done", detail: `${plan.defaultBranch} alleen via een PR${plan.checks.length ? ` met ${plan.checks.length} groene checks` : ""}${choice.review ? " en een review" : ""}` }),
-        (e): StagingStep => ({ id: "protect", label: "Bescherming", state: "error", detail: reason(e) }),
+        (e): StagingStep => ({ id: "protect", label: "Bescherming", state: "error", detail: /not found|404|must have admin/i.test(reason(e)) ? "Je hebt geen beheerrechten op deze repository" : reason(e) }),
       ),
     );
   }

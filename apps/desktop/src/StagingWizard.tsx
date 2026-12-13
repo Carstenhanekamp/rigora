@@ -60,7 +60,10 @@ export function StagingWizard({ isOpen, onClose, onDone }: { isOpen: boolean; on
     setPlan(undefined);
     setSteps(undefined);
     setProblem(undefined);
-    call<Plan>("staging.plan").then(setPlan, (e) => setProblem((e as Error).message));
+    call<Plan>("staging.plan").then(
+      (p) => (setPlan(p), setProtect(!p.protected)), // an existing protection is not replaced unless asked
+      (e) => setProblem((e as Error).message),
+    );
   }, [isOpen]);
 
   const apply = async () => {
@@ -92,7 +95,13 @@ export function StagingWizard({ isOpen, onClose, onDone }: { isOpen: boolean; on
         </div>
       )}
       {!plan ? (
-        <div className="py-6 text-fg-2">{problem ? "" : "GitHub wordt gelezen…"}</div>
+        problem ? (
+          <div className="flex justify-end border-t border-line pt-3.5">
+            <Button onPress={onClose}>Sluiten</Button>
+          </div>
+        ) : (
+          <div className="py-6 text-fg-2">GitHub wordt gelezen…</div>
+        )
       ) : steps ? (
         <>
           <ul className="m-0 mt-3 list-none border-t border-line p-0">
@@ -171,21 +180,22 @@ export function StagingWizard({ isOpen, onClose, onDone }: { isOpen: boolean; on
             </Section>
             <Section n={4} title="Bescherming">
               <label className="flex cursor-pointer items-center gap-2.5 py-1">
-                <input type="checkbox" checked={protect} onChange={(e) => setProtect(e.target.checked)} className="size-[15px] accent-fg" />
+                <input type="checkbox" checked={protect} onChange={(e) => setProtect(e.target.checked)} className="size-4 accent-fg" />
                 <span>
                   <span className={mono}>{plan.defaultBranch}</span> beschermen
                 </span>
               </label>
               {protect && (
                 <>
-                  <ul className="m-0 mt-1 mb-1.5 list-disc pl-[46px] text-(length:--text-sm) text-fg-2">
+                  <ul className="m-0 mt-1 mb-1.5 list-disc pl-12 text-(length:--text-sm) text-fg-2">
                     <li>alleen via een pull request</li>
                     <li>{plan.checks.length ? <>groene checks: <span className={mono}>{plan.checks.join(", ")}</span>, en bijgewerkt met {plan.defaultBranch}</> : "geen checks gevonden om te eisen"}</li>
                     <li>geen force-push, niet verwijderen</li>
+                    <li>geldt ook voor beheerders</li>
                     {plan.protected && <li>vervangt de huidige bescherming</li>}
                   </ul>
-                  <label className="flex cursor-pointer items-center gap-2.5 py-1 pl-[25px]">
-                    <input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} className="size-[15px] accent-fg" />
+                  <label className="flex cursor-pointer items-center gap-2.5 py-1 pl-6">
+                    <input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} className="size-4 accent-fg" />
                     <span>Eén goedkeurende review verplicht</span>
                   </label>
                 </>
@@ -196,7 +206,7 @@ export function StagingWizard({ isOpen, onClose, onDone }: { isOpen: boolean; on
             <Button isDisabled={busy} onPress={onClose}>
               Annuleren
             </Button>
-            <Button variant="primary" isDisabled={busy || !branch.trim() || branch.trim() === plan.defaultBranch} onPress={apply}>
+            <Button variant="primary" isDisabled={busy || !branch.trim() || branch.trim() === plan.defaultBranch || (!!url.trim() && !/^https?:\/\/\S+$/.test(url.trim()))} onPress={apply}>
               {busy ? "Instellen…" : "Instellen"}
             </Button>
           </div>

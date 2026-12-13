@@ -1,6 +1,6 @@
 ---
 status: approved
-step: check
+step: ship
 branch: feat/staging-wizard
 ---
 
@@ -19,11 +19,12 @@ Project document 4.2, board StagingWizard: one wizard that sets up staging next 
 3. **Omgeving**: the names from `.env.example` split into plain variables (copy from production), secrets (make new ones; never copied by default) and database (a separate staging database). Rigora cannot set them on the host without its API, so this step is a checklist with *Kopieer lijst*.
 4. **Bescherming**: branch protection on the default branch through the GitHub API, with the rules visible before the click:
    - changes only through a pull request
-   - the checks that ran on the default branch must be green, and the branch must be up to date
+   - the checks that ran on the last pull request must be green, and the branch must be up to date
    - no force pushes, no deleting
+   - also for admins (a solo owner, and an AI using their login, are admins)
    - optionally one approving review
    
-   An existing protection is replaced; the wizard says so.
+   When the branch is already protected the box starts off; ticking it replaces that protection.
 
 Each step shows done, skipped, to do by hand, or failed with GitHub's reason (for example: branch protection needs GitHub Pro for a private repo).
 
@@ -43,4 +44,4 @@ Each step shows done, skipped, to do by hand, or failed with GitHub's reason (fo
 - [x] Plan and apply with tests (fake `gh`)
 - [x] Wizard dialog over Hosting with progress and errors
 - [x] Docs in `docs/screens/hosting.md`
-- [ ] Review (subagent)
+- [x] Review (subagent): protection also binds admins, unknown env names count as secrets, address checked before anything changes on GitHub, `protected` read from the branch (no admin rights needed) and the box starts off when protected, required checks from the last pull request instead of main, brace check names left out, close button when the plan fails, overlay token

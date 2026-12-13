@@ -25,8 +25,8 @@ Where each environment of the project runs (production, staging, previews), whet
 
 1. **Branch**: creates the branch (default `staging`) on GitHub from the latest commit of the main branch. Your working tree is not touched. If the branch exists, this step is skipped.
 2. **Hostingdoel**: saves the staging environment (host and address), as *Nieuw doel* does.
-3. **Omgeving**: splits the names in `.env.example` into variables to copy from production, secrets that get a new value for staging, and the database, which should be a separate one. Secrets are never copied. Rigora cannot set them on the host yet, so this step stays on your list; *Kopieer lijst* copies it.
-4. **Bescherming**: protects the main branch through GitHub. Changes only come in through a pull request, the checks that ran on the main branch must be green, and force pushes and deleting are blocked. One approving review is optional. An existing protection is replaced; the wizard says so before you click. For private repositories on a free plan GitHub refuses this, and the wizard shows GitHub's reason.
+3. **Omgeving**: splits the names in `.env.example` into variables to copy from production, secrets that get a new value for staging, and the database, which should be a separate one. Secrets are never copied; a name Rigora does not recognise counts as a secret. Rigora cannot set them on the host yet, so this step stays on your list; *Kopieer lijst* copies it.
+4. **Bescherming**: protects the main branch through GitHub. Changes only come in through a pull request, the checks that ran on the last pull request must be green, force pushes and deleting are blocked, and this holds for admins too (so also for an AI tool that uses your GitHub login). One approving review is optional. When main is already protected the box starts off; ticking it replaces that protection. For private repositories on a free plan GitHub refuses this, and the wizard shows GitHub's reason.
 
 ## Where it comes from
 

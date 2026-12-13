@@ -1,0 +1,27 @@
+{
+  "id": "rybbit",
+  "name": "Rybbit-tracking",
+  "category": "Analytics",
+  "detect": {
+    "packages": ["@rybbit/js"],
+    "files": ["{{src}}components/RybbitScript.tsx"]
+  },
+  "files": [
+    {
+      "path": "{{src}}components/RybbitScript.tsx",
+      "lines": [
+        "import Script from \"next/script\";",
+        "",
+        "// Rybbit analytics. Without a site id nothing loads, so local development is not counted.",
+        "export function RybbitScript() {",
+        "  const site = process.env.NEXT_PUBLIC_RYBBIT_SITE_ID;",
+        "  const host = process.env.NEXT_PUBLIC_RYBBIT_HOST || \"https://app.rybbit.io\";",
+        "  if (!site) return null;",
+        "  return <Script src={`${host}/api/script.js`} data-site-id={site} strategy=\"afterInteractive\" />;",
+        "}"
+      ]
+    }
+  ],
+  "env": ["NEXT_PUBLIC_RYBBIT_SITE_ID", "NEXT_PUBLIC_RYBBIT_HOST"],
+  "manual": ["Zet <RybbitScript /> in de body van je root layout", "Vul de site-id van je Rybbit-site in bij de host"]
+}

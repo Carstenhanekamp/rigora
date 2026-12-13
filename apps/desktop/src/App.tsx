@@ -11,6 +11,7 @@ import { DatabasePage } from "./Database.tsx";
 import { DomainsPage } from "./Domains.tsx";
 import { WorkflowsPage } from "./Workflows.tsx";
 import { HostingPage } from "./Hosting.tsx";
+import { VisitorsPage } from "./Visitors.tsx";
 import { SecurityPage } from "./Security.tsx";
 import { GitPage, type GitLoad } from "./Git.tsx";
 import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
@@ -18,6 +19,7 @@ import { McpPage } from "./Mcp.tsx";
 import { MemoryPage, type Drafts, type MemoryLoad } from "./Memory.tsx";
 import { WorkflowEditPage, type WorkflowDraft } from "./WorkflowEdit.tsx";
 import { OverviewPage } from "./Overview.tsx";
+import { PackagesPage } from "./Packages.tsx";
 import { StructurePage } from "./Structure.tsx";
 
 type State =
@@ -153,6 +155,26 @@ const navItems: NavItem[] = [
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M13.5 3.5 16.5 6.5 8 15H5v-3z" />
         <path d="M11.5 5.5l3 3M4 17.5h12" />
+      </svg>
+    ),
+  },
+  {
+    id: "visitors",
+    label: "Bezoekers",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 16.5h14" />
+        <path d="M5.5 13V9M10 13V5M14.5 13v-6" />
+      </svg>
+    ),
+  },
+  {
+    id: "packages",
+    label: "Pakketten",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10 2.5 17 6v8l-7 3.5L3 14V6z" />
+        <path d="m3 6 7 3.5L17 6M10 9.5v8" />
       </svg>
     ),
   },
@@ -363,6 +385,10 @@ export function App() {
           <DomainsPage key={project.path} project={project} onChange={fetchIssues} />
         ) : project && page === "blog" ? (
           <BlogPage key={project.path} project={project} index={index} />
+        ) : project && page === "visitors" ? (
+          <VisitorsPage key={project.path} project={project} />
+        ) : project && page === "packages" ? (
+          <PackagesPage key={project.path} project={project} />
         ) : project && page === "mcp" ? (
           <McpPage key={project.path} project={project} />
         ) : project && page === "overview" ? (

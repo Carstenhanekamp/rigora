@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { writeJson } from "./write.ts";
 
 // Every finding as one kind of object (project document 2.5). Errors first, then newest first.
-export function buildIssues(components: ComponentInfo[] | undefined, git: GitOverview | null | undefined, domains: DomainCheck[] = [], findings: Finding[] = [], findability: { issues: FindIssue[]; site: string; checkedAt: number } | undefined = undefined): Issue[] {
-  const issues: Issue[] = [...findings.map(findingIssue), ...domains.flatMap(domainIssues), ...(findability ? findabilityIssues(findability) : [])];
+export function buildIssues(components: ComponentInfo[] | undefined, git: GitOverview | null | undefined, domains: DomainCheck[] = [], findings: Finding[] = [], findability: { issues: FindIssue[]; site: string; checkedAt: number }[] = []): Issue[] {
+  const issues: Issue[] = [...findings.map(findingIssue), ...domains.flatMap(domainIssues), ...findability.flatMap((r) => findabilityIssues(r, findability.length > 1))];
   for (const b of git?.branches ?? [])
     if (b.ci === "failed")
       issues.push({
@@ -51,13 +51,14 @@ export function domainIssues(d: DomainCheck): Issue[] {
   return out;
 }
 
-// One issue per failing findability rule, with all pages it hits (plan 0020).
-export const findabilityIssues = (r: { issues: FindIssue[]; site: string; checkedAt: number }): Issue[] =>
+// One issue per failing findability rule, with all pages it hits (plan 0020). With several sites (plan 0025)
+// the host leads the title and is in the key, so one rule on two sites stays two issues.
+export const findabilityIssues = (r: { issues: FindIssue[]; site: string; checkedAt: number }, named = false): Issue[] =>
   r.issues.filter((i) => !i.screenOnly).map((i) => ({
-    key: `findability:${i.rule}:${i.severity}`,
+    key: named ? `findability:${new URL(r.site).host}:${i.rule}:${i.severity}` : `findability:${i.rule}:${i.severity}`,
     source: "findability",
     severity: i.severity,
-    title: i.paths.length > 1 ? `${i.title} (${i.paths.length} pagina's)` : i.title,
+    title: (named ? `${new URL(r.site).host}: ` : "") + (i.paths.length > 1 ? `${i.title} (${i.paths.length} pagina's)` : i.title),
     place: { ...(i.file ? { file: i.file } : {}), url: r.site + (i.paths.length === 1 ? i.paths[0] : "") },
     area: "findability",
     at: r.checkedAt,

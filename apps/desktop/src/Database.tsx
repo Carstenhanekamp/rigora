@@ -103,7 +103,7 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
   const model = load.state === "ready" ? load.model : undefined;
   const diff = model?.compare;
   const changes = diff?.changes ?? {};
-  const branches = git.state === "ready" ? (git.git?.branches.map((b) => b.name) ?? []) : [];
+  const branches = git.state === "ready" ? (git.git?.branches.filter((b) => !b.remote).map((b) => b.name) ?? []) : [];
   const { boxes, width, height } = layout(model?.tables ?? [], diff?.onlyThere ?? [], changes);
   const current = boxes.find((b) => b.t.name === selected) ?? boxes[0];
   const byName = new Map(boxes.map((b) => [b.t.name, b]));

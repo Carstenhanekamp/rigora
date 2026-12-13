@@ -54,13 +54,15 @@ export async function readGit(root: string, days = 14): Promise<GitLocal | undef
   for (const r of (await read("refs/remotes/origin")).filter((r) => r.name !== "HEAD" && r.name !== defaultBranch)) {
     const mine = refs.find((l) => l.name === r.name);
     if (!mine) refs.push({ ...r, remote: "only" });
-    else if (mine.head !== r.head && (await git(root, ["merge-base", "--is-ancestor", mine.head, r.head]).then(() => true, () => false))) Object.assign(mine, { ...r, remote: "newer" });
+    // The checked-out branch stays local: checks run on the working tree and are stored under this head.
+    else if (mine.head !== r.head && mine.name !== current && (await git(root, ["merge-base", "--is-ancestor", mine.head, r.head]).then(() => true, () => false))) Object.assign(mine, { ...r, remote: "newer" });
   }
   refs.sort((a, b) => b.date - a.date);
-  const order = (n: string) => (n === defaultBranch ? 0 : n === "staging" ? 1 : 2);
+  // The current branch and local branches go before branches only on GitHub, so the slice never drops them.
+  const order = (r: (typeof refs)[number]) => (r.name === defaultBranch ? 0 : r.name === "staging" ? 1 : r.name === current ? 2 : r.remote === "only" ? 4 : 3);
   // Compare with what the remote has: a local default branch is often behind after merging on GitHub.
   const base = (await ok(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${defaultBranch}`])) ? `origin/${defaultBranch}` : defaultBranch;
-  const picked = refs.sort((a, b) => order(a.name) - order(b.name)).slice(0, MAX_BRANCHES); // sort is stable: recency stays within a group
+  const picked = refs.sort((a, b) => order(a) - order(b)).slice(0, MAX_BRANCHES); // sort is stable: recency stays within a group
 
   // The default branch row shows what the remote has, for the same reason, unless it has commits of its own
   // that are not pushed yet: then it stays local, and says how far it is ahead.

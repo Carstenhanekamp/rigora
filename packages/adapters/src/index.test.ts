@@ -78,6 +78,12 @@ describe("git", () => {
     expect(o.branches.find((b) => b.name === "gh-only")).toMatchObject({ remote: "only", ahead: 1, current: false });
     expect(o.branches.find((b) => b.name === "main")!.remote).toBeUndefined();
     expect(o.commits.some((c) => c.subject === "Old work")).toBe(false);
+    // The checked-out branch keeps its local head even when GitHub has a newer copy.
+    git("checkout", "-q", "feature/blog");
+    const mine = (await readGitOverview(dir))!.branches.find((b) => b.name === "feature/blog")!;
+    expect(mine).toMatchObject({ current: true, subject: "Blog filters" });
+    expect(mine.remote).toBeUndefined();
+    git("checkout", "-q", "main");
     const all = (await readGitOverview(dir, undefined, 0))!;
     expect(all.commits.find((c) => c.subject === "Old work")).toMatchObject({ lane: "old" });
   });

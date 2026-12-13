@@ -47,14 +47,15 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
   const [fetching, setFetching] = useState(false);
   // The graph's period; App keeps the 14-day overview the other screens use, a longer one is read here.
   const [period, setPeriod] = useState("14");
-  const [longer, setLonger] = useState<{ period: string; git: GitOverview | null } | "loading" | { error: string }>();
+  // A reload after a file save keeps the graph it has; only a new period shows the loading text.
+  const [longer, setLonger] = useState<{ period: string; git?: GitOverview | null; busy?: boolean; error?: string }>();
   useEffect(() => {
     if (period === "14") return setLonger(undefined);
     let live = true;
-    setLonger("loading");
+    setLonger((l) => (l?.period === period ? l : { period, busy: true }));
     call<GitOverview | null>("git.get", { days: Number(period) }).then(
       (g) => live && setLonger({ period, git: g }),
-      (e) => live && setLonger({ error: (e as Error).message }),
+      (e) => live && setLonger((l) => ({ ...l, period, busy: false, error: (e as Error).message })),
     );
     return () => void (live = false);
   }, [period, load]);
@@ -94,7 +95,7 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
           <Environments git={git} main={main} />
-          <Graph git={longer && typeof longer === "object" && "git" in longer && longer.git ? longer.git : git} period={period} onPeriod={setPeriod} busy={longer === "loading"} failed={longer && typeof longer === "object" && "error" in longer ? longer.error : undefined} />
+          <Graph git={longer?.git ?? git} period={longer?.git ? period : "14"} onPeriod={setPeriod} picked={period} busy={!!longer?.busy} failed={longer?.error} />
           <Branches git={git} />
         </div>
       )}
@@ -126,7 +127,8 @@ function Environments({ git, main }: { git: GitOverview; main: GitBranch }) {
   );
 }
 
-function Graph({ git, period, onPeriod, busy, failed }: { git: GitOverview; period: string; onPeriod: (p: string) => void; busy: boolean; failed?: string }) {
+// period: what `git` holds; picked: the period chosen, which may still be loading.
+function Graph({ git, period, picked: chosen, onPeriod, busy, failed }: { git: GitOverview; period: string; picked: string; onPeriod: (p: string) => void; busy: boolean; failed?: string }) {
   const [hover, setHover] = useState<string>();
   const [picked, setPicked] = useState<string>();
   const scroller = useRef<HTMLDivElement>(null); // the tooltip sits outside it, so it is not clipped
@@ -174,9 +176,17 @@ function Graph({ git, period, onPeriod, busy, failed }: { git: GitOverview; peri
   // Open at the newest commits, also after switching to a longer period.
   useEffect(() => {
     if (scroller.current) scroller.current.scrollLeft = scroller.current.scrollWidth;
-  }, [git]);
+  }, [period]);
   // A day label above the first commit of each day.
-  const days = commits.filter((c, i) => i === 0 || day(c.date) !== day(commits[i - 1].date));
+  // Longer periods label with the month; a label too close to the last one shown is left out.
+  const label = (ms: number) => (period === "14" ? day(ms) : new Date(ms).toLocaleDateString("nl-NL", { day: "numeric", month: "short" }));
+  let lastX = -Infinity;
+  const days = commits.filter((c, i) => {
+    if (i > 0 && day(c.date) === day(commits[i - 1].date)) return false;
+    if (period !== "14" && x.get(c.hash)! - lastX < 2 * SLOT) return false;
+    lastX = x.get(c.hash)!;
+    return true;
+  });
 
   const dot = (c: GitCommit) => {
     const head = heads.has(c.hash);
@@ -229,7 +239,7 @@ function Graph({ git, period, onPeriod, busy, failed }: { git: GitOverview; peri
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 pt-3.5 pb-1.5">
         <div className="flex items-center gap-3">
           <h2 className="m-0 text-(length:--text-ui) font-semibold">Branchgraaf</h2>
-          <Segmented label="Periode" options={PERIODS} value={period} onChange={onPeriod} />
+          <Segmented label="Periode" options={PERIODS} value={chosen} onChange={onPeriod} />
           {busy && <span className="text-(length:--text-sm) text-fg-2">Laden…</span>}
           {failed && <span role="alert" className="text-(length:--text-sm) text-error-fg">{failed}</span>}
         </div>
@@ -272,7 +282,7 @@ function Graph({ git, period, onPeriod, busy, failed }: { git: GitOverview; peri
                 <div key={c.hash} aria-hidden="true">
                   <div className="absolute bottom-0 border-l border-dashed border-line" style={{ left: x.get(c.hash)! - SLOT / 2, top: TOP }} />
                   <div className="absolute top-2 text-(length:--text-xs) whitespace-nowrap text-fg-2 tabular-nums" style={{ left: x.get(c.hash)! - SLOT / 2 + 4 }}>
-                    {period === "14" ? day(c.date) : new Date(c.date).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "2-digit" })}
+                    {label(c.date)}
                   </div>
                 </div>
               ))}

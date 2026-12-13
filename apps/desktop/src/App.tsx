@@ -2,6 +2,7 @@ import type { ComponentInfo, GitOverview, IndexStatus, Issue, Memory, Project } 
 import { Button, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
+import { groupNav } from "./nav.ts";
 import { addRecent, loadRecent } from "./recent.ts";
 import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
@@ -9,6 +10,7 @@ import { DatabasePage } from "./Database.tsx";
 import { DomainsPage } from "./Domains.tsx";
 import { WorkflowsPage } from "./Workflows.tsx";
 import { HostingPage } from "./Hosting.tsx";
+import { VisitorsPage } from "./Visitors.tsx";
 import { SecurityPage } from "./Security.tsx";
 import { GitPage, type GitLoad } from "./Git.tsx";
 import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
@@ -16,6 +18,7 @@ import { McpPage } from "./Mcp.tsx";
 import { MemoryPage, type Drafts, type MemoryLoad } from "./Memory.tsx";
 import { WorkflowEditPage, type WorkflowDraft } from "./WorkflowEdit.tsx";
 import { OverviewPage } from "./Overview.tsx";
+import { PackagesPage } from "./Packages.tsx";
 import { StructurePage } from "./Structure.tsx";
 
 type State =
@@ -141,6 +144,26 @@ const navItems: NavItem[] = [
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M10 2.5 16 5v4.8c0 3.6-2.5 6.3-6 7.7-3.5-1.4-6-4.1-6-7.7V5z" />
+      </svg>
+    ),
+  },
+  {
+    id: "visitors",
+    label: "Bezoekers",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 16.5h14" />
+        <path d="M5.5 13V9M10 13V5M14.5 13v-6" />
+      </svg>
+    ),
+  },
+  {
+    id: "packages",
+    label: "Pakketten",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10 2.5 17 6v8l-7 3.5L3 14V6z" />
+        <path d="m3 6 7 3.5L17 6M10 9.5v8" />
       </svg>
     ),
   },
@@ -287,7 +310,7 @@ export function App() {
     security: { count: securityIssues.length, countTone: securityIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     memory: { count: memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "inbox").length : 0 },
   };
-  const nav = navItems.map((item) => ({ ...item, ...counts[item.id] }));
+  const nav = groupNav(navItems.map((item) => ({ ...item, ...counts[item.id] })));
   const navigate = (id: string) => (setFocus(undefined), setPage(id));
 
   return (
@@ -349,6 +372,10 @@ export function App() {
           <HostingPage key={project.path} project={project} />
         ) : project && page === "domains" ? (
           <DomainsPage key={project.path} project={project} onChange={fetchIssues} />
+        ) : project && page === "visitors" ? (
+          <VisitorsPage key={project.path} project={project} />
+        ) : project && page === "packages" ? (
+          <PackagesPage key={project.path} project={project} />
         ) : project && page === "mcp" ? (
           <McpPage key={project.path} project={project} />
         ) : project && page === "overview" ? (

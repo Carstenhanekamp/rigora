@@ -44,3 +44,11 @@ Known limits: CSS that only applies under a class on the page around the compone
 ## For AI tools
 
 `rigora_list_components` gives the same list in a few lines: the counts, then one line per component with its file, the number of pages that use it and, once the app has tried, `renders` or `no preview, <reason>` (50 at a time, then `cursor`). `duplicates: true` lists only probable copies. With `name`, it gives the props with types, variants, the pages that use it, its look-alikes and the preview: the props it renders with, or the error.
+
+## Echte pagina
+
+A screen's details have *Toon echte pagina*. Only after that click, Rigora starts the project's own dev script (`dev`, `develop` or `start:dev` from `package.json`, with the package manager of the lockfile), waits until it answers and shows the route live, scaled to the panel. *Annuleren* stops the start. A dev server of the project that already runs (on the port in the script or 3000–3003) is used instead; Rigora recognises it by up to three files from `public/` that are not template files (`next.svg`, favicons and the like). Without such files it always starts its own.
+
+A dynamic route such as `/blog/[slug]` gets the first matching link on `/`, on `/blog` or in `/sitemap.xml`. Without one, the panel says so. A page that forbids frames shows its address instead.
+
+Rigora stops a server it started when you open another project or quit the app, and never one it did not start. A missing dev script, a port in use or a server that stops shows a short message with *Opnieuw*. Rigora takes no screenshots in the background. Decision 0020.

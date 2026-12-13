@@ -3,6 +3,7 @@ import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@ri
 import { useState } from "react";
 import { openFile } from "./editor.ts";
 import { LivePreview, PreviewDetails } from "./Preview.tsx";
+import { LivePage } from "./LivePage.tsx";
 
 export type ComponentsLoad = { state: "loading" } | { state: "ready"; components: ComponentInfo[] } | { state: "error"; message: string };
 type Kind = "all" | "components" | "screens";
@@ -191,6 +192,7 @@ function Details({
         <div className="mb-1.5 font-semibold">Gebruikt in</div>
         <div className={`${mono} text-(length:--text-sm) leading-[1.7] whitespace-pre-line`}>{c.usedIn.join("\n") || "geen pagina"}</div>
       </div>
+      {c.screen && c.usedIn[0] && <LivePage key={c.usedIn[0]} route={c.usedIn[0]} />}
       {c.similar.length > 0 && (
         <div className={section}>
           <div className="mb-1.5 font-semibold">Lijkt op</div>

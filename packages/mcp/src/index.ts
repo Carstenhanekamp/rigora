@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
-import { readGitOverview } from "@rigora/adapters";
+import { keyName, readGitOverview, readKeychain } from "@rigora/adapters";
 import { buildIssues, logDecision, readIgnored, readMemory, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -10,6 +10,8 @@ import { activeTools, readMcpConfig } from "./tools.ts";
 import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
 import { formatHosting, readHosting } from "./hosting.ts";
+import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts";
+import { formatPackages, readPackages } from "./packages.ts";
 import { formatWorkflow, readWorkflow } from "./workflow.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
 import { cacheDir, ProjectIndex, readPreviews } from "@rigora/index";
@@ -499,6 +501,47 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
   );
 
+  register(
+    "rigora_visitors",
+    {
+      description:
+        "Visitor numbers of the project's site from the user's own Rybbit: visitors, pageviews, sessions, bounce rate and visit duration, then the top pages and sources. When Rybbit is not connected, which analytics script the code has.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        days: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional().describe("Period, default 7"),
+      },
+    },
+    async ({ path, days }) => {
+      try {
+        const [project, layouts] = await withIndex(cwd, path, (project, index) => [project, [...new Set(index.structure().routes.flatMap((r) => r.layouts))]] as const);
+        const config = await readVisitorsConfig(project.path);
+        const key = config ? await readKeychain(keyName(config.url)) : undefined;
+        return text(formatVisitors(await readVisitors(project.path, layouts, key, days), !!config && !key));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  register(
+    "rigora_packages",
+    {
+      description:
+        "Recipes of the quick installer (sitemap and robots.txt, llms.txt, Playwright, Rybbit) and which ones the project already has. Without id, one line each; with an id, exactly what installing it would change. Read-only: installing is a click in Rigora.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        id: z.string().optional().describe('Recipe id, for example "playwright"'),
+      },
+    },
+    async ({ path, id }) => {
+      try {
+        return text(await withIndex(cwd, path, async (project, index) => formatPackages(await readPackages(project.path, index.structure().routes), id)));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
   return server;
 }
 
@@ -528,5 +571,7 @@ export { applyStaging, planStaging, type StagingChoice, type StagingPlan, type S
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";
 export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";
 export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, STEPS, stepLabel, syncAgents } from "./workflow.ts";
+export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, readVisitors } from "./visitors.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
+export { formatPackages, installRecipe, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

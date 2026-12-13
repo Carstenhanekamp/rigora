@@ -1,7 +1,7 @@
 import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
-import { connectClient, mcpTools, PROFILES, readMcpOverview, setTool, updateMcpConfig } from "@rigora/mcp";
+import { connectClient, mcpTools, PROFILES, readDomains, readMcpOverview, refreshDomains, setDomain, setTool, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -94,7 +94,8 @@ const methods: Record<string, Handler> = {
     if (!root || !index) return null;
     const components = index.componentInfo();
     const overview = await readGitOverview(root, gh).catch(() => undefined); // issues from the index still show
-    return withIgnored(buildIssues(components, overview), await readIgnored(root));
+    const domains = (await readDomains(root)).checks;
+    return withIgnored(buildIssues(components, overview, domains), await readIgnored(root));
   },
   "issues.ignore": async (params) => {
     const key = String(params?.key ?? "");
@@ -138,6 +139,18 @@ const methods: Record<string, Handler> = {
     if (params?.action === "agents") await writeText(join(dir, "AGENTS.md"), addNote(m.texts.get("AGENTS.md") ?? "", noteOf(text)));
     await handle(dir, inboxKey(item));
     return listed(dir);
+  },
+  "domains.get": async () => (root ? readDomains(root) : null),
+  "domains.check": async () => refreshDomains(projectRoot()),
+  "domains.add": async (params) => {
+    const dir = projectRoot();
+    const name = await setDomain(dir, String(params?.name ?? ""), true);
+    return refreshDomains(dir, [name]);
+  },
+  "domains.remove": async (params) => {
+    const dir = projectRoot();
+    await setDomain(dir, String(params?.name ?? ""), false);
+    return readDomains(dir);
   },
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.

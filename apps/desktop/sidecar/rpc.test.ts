@@ -25,6 +25,16 @@ it("opens a project and reports the index", async () => {
   expect(structure.result.routes.find((r: any) => r.path === "/api/orders").collections).toEqual(["orders"]);
 });
 
+it("builds previews only for components in the index", async () => {
+  const rpc = async (method: string, params: object) => JSON.parse((await handleLine(JSON.stringify({ jsonrpc: "2.0", id: 6, method, params })))!);
+  expect((await rpc("preview.build", { file: "package.json", name: "x" })).error.message).toContain("No component");
+  // The fixture has no node_modules, so React cannot be found: the card keeps its sketch with the reason.
+  const button = (await rpc("preview.build", { file: "components/Button.tsx", name: "Button" })).result;
+  expect(button).toMatchObject({ ok: false, code: "build", detail: expect.stringContaining('Could not resolve "react') });
+  expect((await rpc("preview.build", { file: "app/page.tsx", name: "Page" })).result).toEqual({ ok: false, code: "screen" });
+  expect((await rpc("preview.result", { file: "components/Nav.tsx", name: "Nav", status: { ok: false, code: "evil", detail: 1 } })).result).toBe(true);
+});
+
 it("reports unknown methods, bad JSON and failures", async () => {
   const unknown = JSON.parse((await handleLine('{"jsonrpc":"2.0","id":2,"method":"nope"}'))!);
   expect(unknown.error.code).toBe(-32601);

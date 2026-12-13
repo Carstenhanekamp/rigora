@@ -2,6 +2,7 @@ import type { ComponentInfo, Project, SimilarComponent } from "@rigora/protocol"
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useState } from "react";
 import { openFile } from "./editor.ts";
+import { LivePreview, PreviewDetails } from "./Preview.tsx";
 
 export type ComponentsLoad = { state: "loading" } | { state: "ready"; components: ComponentInfo[] } | { state: "error"; message: string };
 type Kind = "all" | "components" | "screens";
@@ -95,7 +96,9 @@ function Card({ component: c, selected, onSelect }: { component: ComponentInfo; 
       className={`flex flex-col overflow-hidden rounded-(--radius-md) border bg-bg text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${border}`}
     >
       <div aria-hidden="true" className="flex h-24 items-center justify-center overflow-hidden bg-surface px-3">
-        <Sketch component={c} />
+        <LivePreview component={c}>
+          <Sketch component={c} />
+        </LivePreview>
       </div>
       <div className="w-full px-3 py-2.5">
         <div className="flex items-center justify-between gap-1.5">
@@ -110,7 +113,7 @@ function Card({ component: c, selected, onSelect }: { component: ComponentInfo; 
   );
 }
 
-// Decision 0009: a sketch from the JSX (outermost tag and first text), not a live render.
+// Decision 0009: a sketch from the JSX (outermost tag and first text); since decision 0017 the fallback for the live render.
 function Sketch({ component: c }: { component: ComponentInfo }) {
   const text = c.text ?? c.name;
   switch (c.root) {
@@ -179,6 +182,7 @@ function Details({
           </div>
         </div>
       )}
+      <PreviewDetails key={keyOf(c)} component={c} />
       <div className={section}>
         <div className="mb-1.5 font-semibold">Props</div>
         <div className={`${mono} text-(length:--text-sm) leading-[1.7] break-words whitespace-pre-line`}>{c.propTypes.join("\n") || "geen"}</div>

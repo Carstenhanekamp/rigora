@@ -118,6 +118,16 @@ describe("components", () => {
     expect(get("PrimaryButton")).toMatchObject({ usedIn: [], duplicate: true, similar: [{ key: "components/Button.tsx#Button", reason: "props" }] });
     expect(get("CtaButton")).toMatchObject({ duplicate: true, similar: [{ key: "components/Button.tsx#Button", reason: "name" }] });
     expect(list.filter((c) => c.screen).map((c) => c.usedIn[0]).sort()).toEqual(["/", "/docs/[...slug]", "/products/[slug]"]);
+    // Button's only use passes a function, so its preview props come from its type.
+    expect(get("Button").example).toEqual({ props: { variant: "primary", children: "Tekst" }, from: "type" });
+    expect(get("CtaButton").example).toEqual({ props: { href: "href" }, from: "type" });
+  });
+
+  it("takes preview props from the first use with only literal props", () => {
+    const button = parseFile("components/Button.tsx", "export function Button({ label }: { label: string }) { return <button>{label}</button>; }");
+    const page = parseFile("app/page.tsx", 'export default function Page() { return <main><Button label={x} /><Button label="Koop" size={2} wide>Nu</Button></main>; }');
+    const [info] = buildComponents([button, page], { routes: [], components: [], collections: [] }).filter((c) => c.name === "Button");
+    expect(info.example).toEqual({ props: { label: "Koop", size: 2, wide: true, children: "Nu" }, from: "usage" });
   });
 });
 
@@ -133,6 +143,7 @@ describe("look-alikes", () => {
     client: false,
     named: {},
     byExport: {},
+    uses: {},
   });
   const empty = { routes: [], components: [], collections: [] };
 
@@ -205,6 +216,12 @@ describe("parseFile", () => {
     expect(file.components[0]).toMatchObject({ propTypes: ["variant?: 'a' | \"b\"", "size: number"], variants: ["a", "b"], shape: "button>span", root: "button", text: "Save now" });
   });
 
+  it("reads literal uses of components and async components", () => {
+    const file = parseFile("p.tsx", 'export default async function Page() { return <A x="1" y={2} z={false}>Hi</A>; }\nconst B = () => <><C {...p} /><D><E /></D><F t={`s`} /></>;');
+    expect(file.uses).toEqual({ A: { x: "1", y: 2, z: false, children: "Hi" }, E: {}, F: { t: "s" } });
+    expect(file.components.map((c) => [c.name, c.async])).toEqual([["Page", true], ["B", undefined]]);
+  });
+
   it("knows which data each export reaches", () => {
     const file = parseFile("lib/x.ts", `import a, { b as c } from "./a"; import * as ns from "./n";\nexport const getA = () => p.find({ collection: "a" });\nfunction getB() { return p.findGlobal({ slug: "b" }); }\nexport { getB as loadB };\nexport const plain = 1;\nexport const latest = async () => (await getA()).slice(0, 3);`);
     expect(file.named).toEqual({ "./a": ["default", "b"], "./n": ["*"] });
@@ -218,7 +235,7 @@ describe("parseFile", () => {
 });
 
 describe("routeOf", () => {
-  const route = (path: string, exports: string[] = []) => routeOf({ path, imports: [], exports, components: [], collections: [], fetches: [], collectionRefs: [], client: false, named: {}, byExport: {} });
+  const route = (path: string, exports: string[] = []) => routeOf({ path, imports: [], exports, components: [], collections: [], fetches: [], collectionRefs: [], client: false, named: {}, byExport: {}, uses: {} });
 
   it("follows the app router conventions", () => {
     expect(route("src/app/(marketing)/blog/[[...slug]]/page.tsx")).toEqual({ path: "/blog/[[...slug]]", kind: "page", file: "src/app/(marketing)/blog/[[...slug]]/page.tsx" });

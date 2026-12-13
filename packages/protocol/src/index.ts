@@ -23,6 +23,7 @@ export interface Component {
   shape: string; // intrinsic JSX tags in source order, "button>span"
   root?: string; // outermost intrinsic tag
   text?: string; // first literal text in the JSX
+  async?: boolean; // an async (server) component: never previewed
 }
 
 export interface Route {
@@ -60,6 +61,7 @@ export interface IndexedFile {
   client: boolean; // starts with "use client"
   named: Record<string, string[]>; // per import specifier the names it takes: "default", "*" for a namespace
   byExport: Record<string, { fetches: string[]; collectionRefs: string[] }>; // data per exported function, when it has any
+  uses: Record<string, PreviewProps>; // per JSX tag name, the first use with only literal props (plan 0018)
 }
 
 // Structure of a project (plan 0003). Components are referred to by `${file}#${name}`.
@@ -108,7 +110,13 @@ export interface ComponentInfo extends Component {
   usedIn: string[]; // page routes that reach it through any chain of imports
   similar: SimilarComponent[];
   duplicate: boolean; // looks like a component that is used more: probably a copy
+  example: { props: PreviewProps; from: "usage" | "type" }; // props for the live preview (plan 0018)
 }
+
+// Live component preview (plan 0018). `children` is text; other values are literal props.
+export type PreviewProps = Record<string, string | number | boolean>;
+// Why a component has no live preview: a screen or async component (never tried), a build or render failure.
+export type PreviewStatus = { ok: true } | { ok: false; code: "screen" | "async" | "private" | "build" | "render" | "timeout"; detail?: string };
 
 export type Ci = "passed" | "failed" | "running";
 export type Who = "you" | "claude" | "other";

@@ -1,4 +1,4 @@
-import type { ComponentInfo, IndexedFile, SimilarComponent, Structure } from "@rigora/protocol";
+import type { Component, ComponentInfo, IndexedFile, PreviewProps, SimilarComponent, Structure } from "@rigora/protocol";
 import { aliasesOf, resolveImport } from "./structure.ts";
 
 const key = (c: { file: string; name: string }) => `${c.file}#${c.name}`;
@@ -26,11 +26,18 @@ export function buildComponents(list: IndexedFile[], structure: Structure, tscon
   }
   const pageOf = new Map(pages.map((p) => [p.file, p.path]));
 
+  // Plan 0018: preview props from the first use with only literal props, by tag name.
+  // shortcut: matched by name, not through the import; a component imported under another name falls back to its type.
+  const uses = new Map<string, PreviewProps>();
+  for (const f of [...list].sort((a, b) => a.path.localeCompare(b.path))) for (const [tag, props] of Object.entries(f.uses)) if (!uses.has(tag)) uses.set(tag, props);
+
   const all = list.flatMap((f) => f.components).sort((a, b) => a.file.localeCompare(b.file) || a.name.localeCompare(b.name));
   const infos = all.map((c): ComponentInfo => {
     const page = pageOf.get(c.file);
     const screen = page !== undefined && c.exported;
-    return { ...c, screen, usedIn: screen ? [page] : (usedIn.get(c.file) ?? []), similar: [], duplicate: false };
+    const used = uses.get(c.name);
+    const example = used ? { props: used, from: "usage" as const } : { props: typeProps(c), from: "type" as const };
+    return { ...c, screen, usedIn: screen ? [page] : (usedIn.get(c.file) ?? []), similar: [], duplicate: false, example };
   });
 
   const parts = infos.filter((c) => !c.screen);
@@ -73,4 +80,21 @@ export function buildComponents(list: IndexedFile[], structure: Structure, tscon
   const byKey = new Map(infos.map((c) => [key(c), c]));
   for (const c of parts) c.duplicate = c.similar.some(({ key: k }) => byKey.get(k)!.usedIn.length > c.usedIn.length);
   return infos;
+}
+
+// Without a use: strings get the prop name, a string union its first value, required booleans false, `children` a word.
+export function typeProps(c: Component): PreviewProps {
+  const out: PreviewProps = {};
+  for (const t of c.propTypes) {
+    const [, name, optional, type = ""] = /^(\w+)(\??)(?:: (.*))?$/.exec(t) ?? [];
+    if (!name) continue;
+    const first = /^["']([^"']*)["']/.exec(type)?.[1];
+    if (name === "children") out.children = "Tekst";
+    else if (type === "string") out[name] = name;
+    else if (first !== undefined) out[name] = first;
+    else if (type === "boolean" && !optional) out[name] = false;
+    else if (type === "number" && !optional) out[name] = 0;
+  }
+  if (c.props.includes("children") && !("children" in out)) out.children = "Tekst";
+  return out;
 }

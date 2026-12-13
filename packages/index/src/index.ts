@@ -1,4 +1,4 @@
-import type { Collection, Component, ComponentInfo, IndexedFile, IndexSummary, Route, Structure } from "@rigora/protocol";
+import type { Collection, Component, ComponentInfo, IndexedFile, IndexSummary, PreviewStatus, Route, Structure } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -16,7 +16,7 @@ export { buildComponents } from "./components.ts";
 export { diffTables, parsePrisma, payloadTables, payloadTablesOf } from "./datamodel.ts";
 
 // Bump when parseFile's output changes, so old cache rows are thrown away.
-const SCHEMA = 7;
+const SCHEMA = 8;
 const sourceFile = /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/;
 const skipDirs = new Set(["node_modules", "dist", "build", "out", "coverage", "target"]);
 // Hidden folders (.git, .next, .claude/worktrees, ...) and the folders above are never app source.
@@ -33,6 +33,16 @@ export function cacheDir(): string {
   if (process.platform === "darwin") return join(homedir(), "Library", "Caches", "rigora");
   if (process.platform === "win32") return join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "rigora", "cache");
   return join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "rigora");
+}
+
+// Plan 0018: the last live-preview outcome per component (`file#Name`), written by the app, read by `rigora mcp`.
+export const previewsFile = (root: string) => join(cacheDir(), `previews-${createHash("sha256").update(resolve(root)).digest("hex").slice(0, 16)}.json`);
+export function readPreviews(root: string): Record<string, PreviewStatus> {
+  try {
+    return JSON.parse(readFileSync(previewsFile(root), "utf8"));
+  } catch {
+    return {};
+  }
 }
 
 export class ProjectIndex {

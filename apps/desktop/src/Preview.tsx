@@ -1,0 +1,153 @@
+import type { ComponentInfo, PreviewStatus } from "@rigora/protocol";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { call } from "./sidecar.ts";
+
+// Plan 0018: the component as it really looks, bundled by the sidecar and rendered in a sandboxed iframe
+// (no same-origin, no network). Until it is ready, or when it cannot render, the sketch shows.
+
+type Failure = Exclude<PreviewStatus, { ok: true }>;
+type Build = { ok: true; url: string } | Failure;
+type State = { state: "idle" | "loading" } | { state: "frame" | "ready"; url: string } | { state: "failed"; failure: Failure };
+
+const TIMEOUT = 8000;
+const mono = "font-(family-name:--font-mono)";
+const reasons: Record<Failure["code"], string> = {
+  screen: "Scherm",
+  async: "Async servercomponent",
+  private: "Niet geëxporteerd",
+  build: "Bouwen mislukt",
+  render: "Renderen mislukt",
+  timeout: "Renderen duurde te lang",
+};
+
+// One build per component per index load: a new component list (after a save) asks again.
+const builds = new WeakMap<ComponentInfo, Promise<Build>>();
+function build(c: ComponentInfo): Promise<Build> {
+  let b = builds.get(c);
+  if (!b) {
+    b = call<Build>("preview.build", { file: c.file, name: c.name }).catch((error: Error) => ({ ok: false, code: "build", detail: error.message }));
+    builds.set(c, b);
+  }
+  return b;
+}
+
+function usePreview(c: ComponentInfo, active: boolean) {
+  const [s, setS] = useState<State>({ state: "idle" });
+  const frame = useRef<HTMLIFrameElement>(null);
+  const url = s.state === "frame" || s.state === "ready" ? s.url : undefined;
+
+  useEffect(() => {
+    if (!active || c.screen) return setS({ state: "idle" });
+    let live = true;
+    setS({ state: "loading" });
+    build(c).then((b) => live && setS(b.ok ? { state: "frame", url: b.url } : { state: "failed", failure: b }));
+    return () => void (live = false);
+  }, [c, active]);
+
+  // The frame tells how the render went; no answer in time counts as a failure and removes the frame.
+  useEffect(() => {
+    if (!url) return;
+    const report = (status: PreviewStatus) => call("preview.result", { file: c.file, name: c.name, status }).catch(() => {});
+    let settled = false;
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow || e.data?.rigora !== true) return;
+      if (e.data.type === "ready" && !settled) {
+        settled = true;
+        setS({ state: "ready", url });
+        report({ ok: true });
+      } else if (e.data.type === "error") {
+        settled = true;
+        const failure: Failure = { ok: false, code: "render", detail: String(e.data.message ?? "").slice(0, 200) };
+        setS({ state: "failed", failure });
+        report(failure);
+      }
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      setS({ state: "failed", failure: { ok: false, code: "timeout" } });
+      report({ ok: false, code: "timeout" });
+    }, TIMEOUT);
+    addEventListener("message", onMessage);
+    return () => {
+      clearTimeout(timer);
+      removeEventListener("message", onMessage);
+    };
+  }, [url, c]);
+
+  return { s, url, frame };
+}
+
+// Cards out of view stay sketches; a card scrolled away drops its frame.
+function useVisible<T extends Element>() {
+  const ref = useRef<T>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return { ref, visible };
+}
+
+function Frame({ url, ready, frame, label }: { url: string; ready: boolean; frame: React.RefObject<HTMLIFrameElement | null>; label: string }) {
+  return (
+    <iframe
+      ref={frame}
+      src={url}
+      title={label}
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      tabIndex={-1}
+      className={`pointer-events-none absolute inset-0 size-full border-0 ${ready ? "" : "opacity-0"}`}
+    />
+  );
+}
+
+// The preview area of a card: the live render when visible and working, otherwise `children` (the sketch).
+export function LivePreview({ component: c, children }: { component: ComponentInfo; children: ReactNode }) {
+  const { ref, visible } = useVisible<HTMLSpanElement>();
+  const { s, url, frame } = usePreview(c, visible);
+  return (
+    <span ref={ref} className="relative flex size-full items-center justify-center">
+      {s.state !== "ready" && children}
+      {url && <Frame url={url} ready={s.state === "ready"} frame={frame} label={c.name} />}
+    </span>
+  );
+}
+
+// Detail panel: the same render at the panel's width, the props it used, or why there is none.
+export function PreviewDetails({ component: c }: { component: ComponentInfo }) {
+  const { s, url, frame } = usePreview(c, true);
+  if (c.screen) return null;
+  const props = Object.entries(c.example.props);
+  const failed = s.state === "failed" ? s.failure : undefined;
+  return (
+    <div className="border-t border-line pt-3">
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <span className="font-semibold">Voorbeeld</span>
+        {!failed && props.length > 0 && <span className="text-(length:--text-sm) text-fg-2">{c.example.from === "usage" ? "props uit gebruik" : "props uit type"}</span>}
+      </div>
+      {failed ? (
+        <div className="text-(length:--text-sm)">
+          <div className="text-fg-2">{reasons[failed.code]}</div>
+          {failed.detail && <div className={`${mono} mt-1 break-words text-fg-2`}>{failed.detail}</div>}
+        </div>
+      ) : (
+        <>
+          <div className="relative h-40 overflow-hidden rounded-(--radius-sm) border border-line bg-surface">
+            {s.state !== "ready" && <div className="absolute inset-0 animate-pulse bg-surface-hover" />}
+            {url && <Frame url={url} ready={s.state === "ready"} frame={frame} label={`Voorbeeld van ${c.name}`} />}
+          </div>
+          {props.length > 0 && (
+            <div className={`${mono} mt-2 text-(length:--text-sm) leading-[1.7] break-words whitespace-pre-line`}>
+              {props.map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

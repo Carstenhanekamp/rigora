@@ -6,6 +6,7 @@ import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpO
 import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { buildPreview, record } from "./preview/index.ts";
 
 // JSON-RPC 2.0 over stdio, one message per line. Notifications (no id) go out through `notify`.
 export type Notify = (method: string, params: unknown) => void;
@@ -73,6 +74,17 @@ const listed = async (dir: string) => {
   return m;
 };
 
+// Plan 0018: only a component in the index can be previewed, so no other file is ever bundled.
+// The list is kept per index update: every visible card asks for its preview.
+let previewList: { index: ProjectIndex; at: number; list: ReturnType<ProjectIndex["componentInfo"]> } | undefined;
+function previewComponent(params: any) {
+  if (!index) throw new Error("No project open");
+  if (previewList?.index !== index || previewList.at !== index.indexedAt) previewList = { index, at: index.indexedAt, list: index.componentInfo() };
+  const c = previewList.list.find((x) => x.file === params?.file && x.name === params?.name);
+  if (!c) throw new Error(`No component ${String(params?.file)}#${String(params?.name)}`);
+  return { index, c };
+}
+
 const methods: Record<string, Handler> = {
   "project.open": async (params, notify) => {
     const ticket = ++opens;
@@ -86,6 +98,20 @@ const methods: Record<string, Handler> = {
   "index.status": async () => status,
   "structure.get": async () => index?.structure() ?? null,
   "components.get": async () => index?.componentInfo() ?? null,
+  "preview.build": async (params) => {
+    const dir = projectRoot();
+    const { index, c } = previewComponent(params);
+    return buildPreview(dir, c, index.structure());
+  },
+  // How the render in the app's iframe went: { ok: true } or { ok: false, code: "render" | "timeout", detail }.
+  "preview.result": async (params) => {
+    const dir = projectRoot();
+    const { c } = previewComponent(params);
+    const s = params?.status;
+    const status = s?.ok === true ? { ok: true as const } : { ok: false as const, code: s?.code === "timeout" ? ("timeout" as const) : ("render" as const), detail: String(s?.detail ?? "").slice(0, 200) };
+    record(dir, `${c.file}#${c.name}`, status);
+    return true;
+  },
   "git.get": async (params) => {
     if (!root) return null;
     if (params?.fresh) gh.clear();

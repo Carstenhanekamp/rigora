@@ -397,3 +397,47 @@ export interface HostingOverview {
   environments: HostingEnv[];
   github: { state: "ok" } | { state: "off"; reason: string };
 }
+
+// Blog (plan 0023): posts of the project's own Payload, read and written through its running dev server.
+export interface BlogMapping {
+  title: string; // field names in the posts collection
+  slug?: string;
+  excerpt?: string;
+  body: string; // the richText field (Lexical)
+  seo?: string; // group with title and description (the SEO plugin's `meta`)
+  date?: string;
+}
+
+export interface BlogPost {
+  id: string;
+  title: string;
+  slug?: string;
+  status?: "draft" | "published"; // only when the collection has drafts
+  date?: string;
+  updatedAt: string;
+}
+
+export interface BlogFields {
+  title: string;
+  slug?: string;
+  excerpt?: string;
+  description?: string; // meta description
+  body: string; // Markdown; nodes it cannot show are kept as `<!-- type n -->` lines
+}
+
+export interface BlogCheck {
+  group: "seo" | "geo";
+  state: "ok" | "warn" | "bad";
+  text: string;
+}
+
+export interface BlogPostDetail extends BlogPost {
+  fields: BlogFields;
+  checks: BlogCheck[];
+}
+
+export type Blog =
+  | { state: "none" } // no posts collection in the index
+  | { state: "offline"; url: string; collection: string } // no dev server answers
+  | { state: "login"; url: string; collection: string; message?: string } // Payload wants a login, or the stored one failed
+  | { state: "ready"; url: string; collection: string; file: string; mapping: BlogMapping; signedIn: boolean; drafts: boolean; posts: BlogPost[] };

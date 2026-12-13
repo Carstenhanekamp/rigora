@@ -27,6 +27,7 @@ export async function readDeployments(root: string, run: Run = ghRun, now = Date
     if (kind && !newest.has(kind)) newest.set(kind, d); // the list is newest first
   }
   // Many previews can push production off the first page: ask for it by name.
+  // shortcut: exact names only; Vercel monorepos use "Production – <project>", read more pages when that misses.
   if (!newest.has("production")) {
     const prod = (await deploys("&environment=Production").catch(() => []))[0] ?? (await deploys("&environment=production").catch(() => []))[0];
     if (prod) newest.set("production", prod);
@@ -131,7 +132,7 @@ export async function readiness(env: EnvironmentConfig, facts: ProjectFacts, url
   else if (!address) items.push({ id: "health", label: "Health-check-route", state: "ok", detail: `${facts.health} in de code` });
   else {
     const code = await probe(new URL(facts.health, address).toString());
-    items.push({ id: "health", label: "Health-check-route", state: code >= 200 && code < 300 ? "ok" : "error", detail: code ? `${facts.health}: ${code}` : `${facts.health} niet bereikbaar` });
+    items.push({ id: "health", label: "Health-check-route", state: code >= 200 && code < 400 ? "ok" : "error", detail: code ? `${facts.health}: ${code}${code >= 300 && code < 400 ? " (doorverwijzing)" : ""}` : `${facts.health} niet bereikbaar` }); // redirects are not followed, but answering one means it is up
   }
   if (env.target === "homeserver") {
     const host = address?.hostname;

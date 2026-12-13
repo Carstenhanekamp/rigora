@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-14
 ---
 
-# 0025: Vindbaarheid sites live in config.json, at most five
+# 0027: Vindbaarheid sites live in config.json, at most five
 
 **Decision.** The sites Vindbaarheid checks are a list in `.rigora/config.json` under `findability.sites`, at most five origins, set only from the app. Without a list, the automatic choice of plan 0020 stays. Each site has its own cached report.
 

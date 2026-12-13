@@ -90,10 +90,10 @@ export function pickSite(sites: string[], site: string): string {
   return hit;
 }
 
-// The current report of every site, for the Issues page.
-export async function readFindabilityReports(root: string): Promise<FindabilityReport[]> {
+// The current report of every site, for the Issues page; the first site in the list is marked primary.
+export async function readFindabilityReports(root: string): Promise<(FindabilityReport & { primary: boolean })[]> {
   const { sites } = await readFindability(root);
-  return (await Promise.all(sites.map((s) => readCache(root, s)))).filter((r): r is FindabilityReport => !!r);
+  return (await Promise.all(sites.map(async (s, i) => ((r) => r && { ...r, primary: i === 0 })(await readCache(root, s))))).filter((r) => !!r);
 }
 
 // Only a report of the current site counts; an old one of another address is left out.

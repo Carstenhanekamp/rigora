@@ -49,7 +49,7 @@ Every site has its own crawl and its own report. With more than one site, the to
 
 The content is read from `<main>`, else from the body without header, nav and footer. Scores follow the board: 100 minus 18 per error and 7 per warning; SEO over Zoekmachines and Techniek, GEO over AI-antwoorden. Pages with noindex, a redirect or an error get no score.
 
-Every problem is one issue on the Issues page (source *findability*), with all pages it hits, for every site's current report. With more than one site the title starts with the host (`docs.voorbeeld.nl: Meta-description ontbreekt`). The content heuristics (question headings, lists, numbers, external sources, structured data present) and the internal-link counts stay on this screen and in MCP only.
+Every problem is one issue on the Issues page (source *findability*), with all pages it hits, for every site's current report. With more than one site the title starts with the host (`docs.voorbeeld.nl: Meta-description ontbreekt`). The first site in the list keeps the issue keys it had alone, so what you ignored stays ignored when you add a site. The content heuristics (question headings, lists, numbers, external sources, structured data present) and the internal-link counts stay on this screen and in MCP only.
 
 ## MCP
 

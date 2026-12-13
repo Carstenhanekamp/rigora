@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Web } from "@rigora/adapters";
-import { buildIssues, updateConfig } from "@rigora/core";
+import { buildIssues, updateConfig, withIgnored } from "@rigora/core";
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -120,7 +120,13 @@ describe("several sites (plan 0025)", () => {
     expect(reports.map((r) => r.site)).toEqual(["https://voorbeeld.nl", "https://docs.voorbeeld.nl"]);
     const issues = buildIssues([], null, [], [], reports).filter((i) => i.source === "findability");
     expect(issues.find((i) => i.key === "findability:docs.voorbeeld.nl:description-missing:error")?.title).toBe("docs.voorbeeld.nl: Meta-description ontbreekt");
-    expect(issues.some((i) => i.key === "findability:voorbeeld.nl:description-missing:error")).toBe(true);
+    // The first site keeps the keys it had alone, so an issue ignored then stays ignored.
+    expect(issues.find((i) => i.key === "findability:description-missing:error")?.title).toBe("voorbeeld.nl: Meta-description ontbreekt (2 pagina's)");
+    const before = withIgnored(buildIssues([], null, [], [], [reports[0]]), [{ key: "findability:description-missing:error", at: 1 }]);
+    const after = withIgnored(buildIssues([], null, [], [], reports), [{ key: "findability:description-missing:error", at: 1 }]);
+    expect(before.find((i) => i.key === "findability:description-missing:error")?.ignored).toBe(true);
+    expect(after.find((i) => i.key === "findability:description-missing:error")?.ignored).toBe(true);
+    expect(after.find((i) => i.key === "findability:docs.voorbeeld.nl:description-missing:error")?.ignored).toBe(false);
 
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await createMcpServer(root, async () => undefined).connect(serverSide);

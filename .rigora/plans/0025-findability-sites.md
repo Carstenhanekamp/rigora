@@ -17,7 +17,7 @@ The user chooses which sites Vindbaarheid checks, at most five (a website, a doc
 - `.rigora/config.json` → `findability.sites: string[]`, shared through Git. Each entry is an http(s) URL kept as its origin; duplicates are dropped with or without `www.`; at most 5. The sidecar and `setSites` refuse anything else; a hand-edited file is cleaned on reading (invalid entries left out, the first 5 kept).
 - No list saved: the automatic choice of plan 0020 (production URL, else the first domain that serves HTML) is the only site, and the edit dialog starts with it. Nothing changes until the user saves.
 - One crawl and one cached report per site (cache file per project and site). The automatic crawl on open is for the site shown, without PageSpeed (plan 0020).
-- Issues: the current report of every site. With more than one site the title starts with the host and the key holds it (`findability:<host>:<rule>:<severity>`), so the same rule on two sites stays two issues.
+- Issues: the current report of every site. With more than one site the title starts with the host. The first site keeps the key it had alone (`findability:<rule>:<severity>`), so an ignored issue stays ignored; the other sites' keys hold the host (`findability:<host>:<rule>:<severity>`). Decision 0027.
 
 ## Screen
 

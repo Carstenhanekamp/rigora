@@ -31,3 +31,11 @@ Not read yet: prop types imported from another file (only names show), live prev
 ## For AI tools
 
 `rigora_list_components` gives the same list in a few lines: the counts, then one line per component with its file and the number of pages that use it (50 at a time, then `cursor`). `duplicates: true` lists only probable copies. With `name`, it gives the props with types, variants, the pages that use it and its look-alikes.
+
+## Echte pagina
+
+A screen's details have *Toon echte pagina*. Only after that click, Rigora starts the project's own dev script (`dev`, `develop` or `start:dev` from `package.json`, with the package manager of the lockfile), waits until it answers and shows the route live, scaled to the panel. A dev server of the project that already runs (on the port in the script or 3000–3003) is used instead; Rigora recognises it by a file from `public/`.
+
+A dynamic route such as `/blog/[slug]` gets the first matching link on `/`, on `/blog` or in `/sitemap.xml`. Without one, the panel says so.
+
+Rigora stops a server it started when you open another project or quit the app, and never one it did not start. A missing dev script, a port in use or a server that stops shows a short message with *Opnieuw*. Rigora takes no screenshots in the background. Decision 0020.

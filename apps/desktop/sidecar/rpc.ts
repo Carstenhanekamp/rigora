@@ -1,7 +1,7 @@
 import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
-import { connectClient, mcpTools, PROFILES, readDomains, readMcpOverview, refreshDomains, setDomain, setTool, updateMcpConfig } from "@rigora/mcp";
+import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, refreshDomains, setDomain, setTool, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -139,6 +139,11 @@ const methods: Record<string, Handler> = {
     if (params?.action === "agents") await writeText(join(dir, "AGENTS.md"), addNote(m.texts.get("AGENTS.md") ?? "", noteOf(text)));
     await handle(dir, inboxKey(item));
     return listed(dir);
+  },
+  "database.get": async (params) => {
+    const dir = projectRoot();
+    if (!index) return null;
+    return readDataModel(dir, index.structure().collections, typeof params?.compare === "string" && params.compare ? params.compare : undefined);
   },
   "domains.get": async () => (root ? readDomains(root) : null),
   "domains.check": async () => refreshDomains(projectRoot()),

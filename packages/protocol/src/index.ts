@@ -32,10 +32,20 @@ export interface Route {
   methods?: string[];
 }
 
+export interface Field {
+  name: string;
+  type: string;
+  relationTo?: string[]; // relationship, upload, or a Prisma model
+  options?: string[]; // select, radio, or a Prisma enum
+  required?: boolean;
+  unique?: boolean;
+  list?: boolean; // hasMany, or a Prisma list
+}
+
 export interface Collection {
   slug: string;
   file: string;
-  fields: { name: string; type: string }[];
+  fields: Field[];
   global?: boolean; // a Payload global (GlobalConfig), not a collection
 }
 
@@ -212,6 +222,32 @@ export interface Memory {
   items: MemoryItem[];
   budget: number; // bytes that every AI session loads: AGENTS.md and the always items
   advised: number; // bytes
+}
+
+// Database (3.2): the data model from Payload and Prisma, read only.
+export interface DataTable {
+  name: string;
+  kind: "collection" | "global" | "model";
+  source: "payload" | "prisma";
+  file: string;
+  fields: Field[];
+}
+
+export interface FieldChange {
+  field: string;
+  change: "only-here" | "only-there" | "type";
+  here?: string; // type here
+  there?: string; // type on the other branch
+}
+
+export interface DataModel {
+  tables: DataTable[];
+  compare?: {
+    ref: string;
+    changes: Record<string, FieldChange[]>; // by table name
+    onlyHere: string[]; // tables
+    onlyThere: DataTable[];
+  };
 }
 
 // Domeinen (4.6): only checking, never changing DNS.

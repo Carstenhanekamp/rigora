@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { activeTools, readMcpConfig } from "./tools.ts";
+import { formatDataModel, readDataModel } from "./datamodel.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import type { Ci, ComponentInfo, GitOverview, IndexSummary, Issue, IssueArea, Structure, Who } from "@rigora/protocol";
@@ -345,6 +346,27 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
   );
 
   register(
+    "rigora_get_db_schema",
+    {
+      description:
+        "The app's data model, read only, from Payload collections and Prisma schemas: without a table, one line per table with its field count and relations; with a table, its fields with type and rules (relation, options, unique, required). With compare, the differences with that branch (fields or tables only on one side, changed types), for checking a migration.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        table: z.string().optional().describe('Collection slug or Prisma model, for example "orders"'),
+        compare: z.string().optional().describe('Branch to compare with, for example "staging" or "main"'),
+      },
+    },
+    async ({ path, table, compare }) => {
+      try {
+        const [project, collections] = await withIndex(cwd, path, (project, index) => [project, index.structure().collections] as const);
+        return text(formatDataModel(await readDataModel(project.path, collections, compare), table));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  register(
     "rigora_check_domains",
     {
       description:
@@ -388,5 +410,6 @@ function recordCall(client: string, tool: string) {
 }
 
 export { connectClient, mcpTools, readMcpOverview } from "./clients.ts";
+export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

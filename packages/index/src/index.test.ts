@@ -94,7 +94,8 @@ describe("ProjectIndex", () => {
     const index = new ProjectIndex(project, temp());
     await index.update();
 
-    const changed = new Promise<void>((resolve, reject) => index.watch(resolve, reject));
+    // macOS can still report the copy above first: wait for the update that has the new file.
+    const changed = new Promise<void>((resolve, reject) => index.watch(() => index.components.some((c) => c.name === "Badge") && resolve(), reject));
     writeFileSync(join(project, "components", "Badge.tsx"), "export function Badge() { return <span />; }\n");
     await changed;
     index.close();

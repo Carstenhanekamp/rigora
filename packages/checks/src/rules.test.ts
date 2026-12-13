@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { scanHtml } from "./html.ts";
+import { decode, scanHtml } from "./html.ts";
 import { isAllowed, parseRobots } from "./robots.ts";
-import { buildReport, pageRules, score, type Crawl, type Fetched } from "./rules.ts";
+import { buildReport, isFaqPath, pageRules, score, type Crawl, type Fetched } from "./rules.ts";
 
 const URL_ = "https://voorbeeld.nl/blog/eerste-post";
 // A page that passes every rule; each test below breaks one thing.
@@ -45,7 +45,7 @@ describe("page rules, one HTML example each", () => {
     expect(failing(good().replace('href="https://voorbeeld.nl/blog/eerste-post"', 'href="/blog"'))).toEqual(["canonical-other:error"]);
   });
   it("sitemap, robots.txt and redirect chains come from the crawl", () => {
-    expect(failing(good(), { inSitemap: false })).toEqual(["sitemap:error"]);
+    expect(failing(good(), { inSitemap: false })).toEqual(["sitemap:warning"]);
     expect(failing(good(), { allowed: false })).toEqual(["blocked:error"]);
     expect(failing(good(), { hops: 2 })).toEqual(["redirect:warning"]);
   });
@@ -136,4 +136,33 @@ it("a sitemap and canonicals of another domain are named once, not as missing on
   expect(r.issues.find((i) => i.rule === "sitemap-host")?.title).toBe("sitemap.xml noemt alleen ander.example");
   expect(r.issues.some((i) => i.rule === "sitemap")).toBe(false);
   expect(r.pages[0].rules.find((x) => x.id === "canonical-other")?.text).toBe("Canonical wijst naar https://ander.example/");
+});
+
+describe("scanner edge cases", () => {
+  it("an invalid character reference stays as written instead of throwing", () => {
+    expect(decode("a &#xFFFFFFF; b &#1114112; &amp; &#x41;")).toBe("a &#xFFFFFFF; b &#1114112; & A");
+    expect(scanHtml("<html><head><title>&#xFFFFFFF;</title></head></html>", URL_).title).toBe("&#xFFFFFFF;");
+  });
+  it('reads attributes with ">" inside quotes', () => {
+    const f = scanHtml('<html><head><meta name="description" content="Meer > minder, dat is het idee van deze pagina hier"></head><body><main><img title="1 > 0" src="/a.png"><a title="x > y" href="/prijzen">p</a><h2 data-x="a>b">Hoe?</h2></main></body></html>', URL_);
+    expect(f.description).toBe("Meer > minder, dat is het idee van deze pagina hier");
+    expect(f.imagesWithoutAlt).toBe(1);
+    expect(f.internal).toEqual(["/prijzen"]);
+    expect(f.headings).toEqual(["Hoe?"]);
+  });
+  it("a FAQ page is a whole path segment, not any word with vragen in it", () => {
+    expect(isFaqPath("/veelgestelde-vragen")).toBe(true);
+    expect(isFaqPath("/support/faq")).toBe(true);
+    expect(isFaqPath("/offerte-aanvragen")).toBe(false);
+    expect(isFaqPath("/blog/faqtory")).toBe(false);
+  });
+  it("www and the bare domain are the same site", () => {
+    expect(failing(good().replace('href="https://voorbeeld.nl/blog/eerste-post"', 'href="https://www.voorbeeld.nl/blog/eerste-post/"'))).toEqual([]);
+  });
+});
+
+it("content heuristics are marked screen-only; the rest reach the Issues page", () => {
+  const r = buildReport({ site: "https://voorbeeld.nl", at: 1, sitemap: { found: false, urls: [] }, pages: [{ path: "/a", res: { status: 200, url: "https://voorbeeld.nl/a", hops: 0, headers: {}, body: "<html><head></head><body><main><h1>x</h1></main></body></html>" } }] });
+  expect(r.issues.filter((i) => i.screenOnly).map((i) => i.rule).sort()).toEqual(["ai-lists", "ai-numbers", "ai-questions", "ai-schema", "ai-sources", "links-in", "links-out"]);
+  expect(r.issues.find((i) => i.rule === "title-missing")?.screenOnly).toBeUndefined();
 });

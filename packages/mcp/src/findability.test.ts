@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Web } from "@rigora/adapters";
 import { buildIssues, updateConfig } from "@rigora/core";
 import { expect, it } from "vitest";
-import { formatFindability, isFindStale, readFindability, refreshFindability, sourcesOf } from "./findability.ts";
+import { currentReport, formatFindability, isFindStale, readFindability, refreshFindability, sourcesOf } from "./findability.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-find-cache-"));
 
@@ -16,9 +16,13 @@ const files: Record<string, string> = {
   "https://voorbeeld.nl/sitemap.xml": "<urlset><url><loc>https://voorbeeld.nl/</loc></url><url><loc>https://voorbeeld.nl/blog/hamer</loc></url></urlset>",
   "https://voorbeeld.nl/blog/hamer": page("Hamer"),
 };
+let psiCalls = 0;
 const web: Web = {
-  get: async (url) => ({ status: files[url] ? 200 : 404, url, hops: 0, headers: { "content-type": "text/html" }, body: files[url] ?? "" }),
-  pagespeed: async () => Promise.reject(new Error("offline")),
+  get: async (url) => {
+    if (url.startsWith("https://dood.example")) throw new Error("ENOTFOUND");
+    return { status: files[url] ? 200 : 404, url, hops: 0, headers: { "content-type": "text/html" }, body: files[url] ?? "" };
+  },
+  pagespeed: async () => (psiCalls++, Promise.reject(new Error("offline"))),
 };
 const routes = [
   { path: "/", kind: "page" as const, file: "app/page.tsx", collections: [] },
@@ -29,12 +33,20 @@ const routes = [
 it("finds the site from Hosting or Domeinen, crawls, caches and answers in short lines", async () => {
   const root = mkdtempSync(join(tmpdir(), "rigora-find-"));
   expect(formatFindability(await readFindability(root))).toMatch(/^No site address/);
-  await updateConfig(root, "domains", () => ["Voorbeeld.nl"]);
+  // The first domain does not answer: the next one that serves HTML is the site.
+  await updateConfig(root, "domains", () => ["dood.example", "Voorbeeld.nl"]);
   const before = await readFindability(root);
-  expect(before.site).toBe("https://voorbeeld.nl");
+  expect(before.site).toBe("https://dood.example");
   expect(isFindStale(before)).toBe(true);
 
-  const o = await refreshFindability(root, routes, web);
+  const auto = await refreshFindability(root, routes, web);
+  expect(auto.site).toBe("https://voorbeeld.nl");
+  expect(psiCalls).toBe(0); // automatic: nothing to PageSpeed Insights
+  expect(formatFindability(auto)).toContain("Speed: not measured");
+  expect((await readFindability(root)).site).toBe("https://voorbeeld.nl"); // the crawl's choice sticks
+
+  const o = await refreshFindability(root, routes, web, true);
+  expect(psiCalls).toBe(1);
   expect(isFindStale(await readFindability(root))).toBe(false);
   const r = o.report!;
   expect(r.pages.map((p) => [p.path, p.source?.kind])).toEqual([["/", "code"], ["/blog/hamer", "cms"]]);
@@ -51,9 +63,12 @@ it("finds the site from Hosting or Domeinen, crawls, caches and answers in short
   // The production address on Hosting wins over the domain.
   await updateConfig(root, "environments", () => [{ kind: "production", target: "vercel", url: "https://www.voorbeeld.nl/" }]);
   expect((await readFindability(root)).site).toBe("https://www.voorbeeld.nl");
-  expect(isFindStale(await readFindability(root))).toBe(true); // the last crawl was of another address
+  const other = await readFindability(root);
+  expect(isFindStale(other)).toBe(true); // the last crawl was of another address
+  expect(currentReport(other)).toBeUndefined(); // and its issues are left out
 
   const issues = buildIssues([], null, [], [], r).filter((i) => i.source === "findability");
+  expect(issues.some((i) => i.key.startsWith("findability:ai-") || i.key.startsWith("findability:links-"))).toBe(false); // screen only
   expect(issues.find((i) => i.key === "findability:description-missing:error")).toMatchObject({ title: "Meta-description ontbreekt (2 pagina's)", area: "findability", place: { url: "https://voorbeeld.nl" } });
 });
 

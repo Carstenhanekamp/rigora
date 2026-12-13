@@ -12,7 +12,7 @@ import { formatDataModel, readDataModel } from "./datamodel.ts";
 import { formatHosting, readHosting } from "./hosting.ts";
 import { formatWorkflow, readWorkflow } from "./workflow.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
-import { formatFindability, isFindStale, readFindability, refreshFindability } from "./findability.ts";
+import { currentReport, formatFindability, isFindStale, readFindability, refreshFindability } from "./findability.ts";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import type { Ci, ComponentInfo, GitOverview, IndexSummary, Issue, IssueArea, Structure, Who } from "@rigora/protocol";
 import { z } from "zod";
@@ -279,7 +279,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         const overview = await readGit(project.path).catch(() => undefined);
         const domains = (await readDomains(project.path)).checks;
         const findings = (await readSecurity(project.path)).runs.flatMap((r) => r.findings);
-        const findability = (await readFindability(project.path)).report;
+        const findability = currentReport(await readFindability(project.path));
         return text(formatIssues(withIgnored(buildIssues(components, overview, domains, findings, findability), await readIgnored(project.path)), severity, ignored));
       } catch (error) {
         return failure(error);
@@ -506,7 +506,8 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
       try {
         const [project, routes] = await withIndex(cwd, path, (project, index) => [project, index.structure().routes] as const);
         const known = await readFindability(project.path);
-        return text(formatFindability(fresh || isFindStale(known) ? await refreshFindability(project.path, routes) : known, page));
+        // PageSpeed only on fresh: the automatic daily crawl sends nothing to Google.
+        return text(formatFindability(fresh || isFindStale(known) ? await refreshFindability(project.path, routes, undefined, !!fresh) : known, page));
       } catch (error) {
         return failure(error);
       }
@@ -543,5 +544,5 @@ export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./sk
 export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";
 export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, STEPS, stepLabel, syncAgents } from "./workflow.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
-export { formatFindability, isFindStale, readFindability, refreshFindability, siteOf, sourcesOf } from "./findability.ts";
+export { currentReport, formatFindability, isFindStale, readFindability, refreshFindability, sitesOf, sourcesOf } from "./findability.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

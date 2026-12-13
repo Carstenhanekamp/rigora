@@ -21,19 +21,23 @@ export interface PageFacts {
 }
 
 const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const codePoint = (m: string, n: number) => (n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m); // &#xFFFFFFF; stays as written
 export const decode = (s: string) =>
   s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) =>
-    e[0] === "#" ? String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (entities[e.toLowerCase()] ?? m),
+    e[0] === "#" ? codePoint(m, e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (entities[e.toLowerCase()] ?? m),
   );
+// A start tag's attributes, with ">" allowed inside quotes.
+const ATTRS = `(?:[^>"']|"[^"]*"|'[^']*')*`;
+export const sameHost = (a: string, b: string) => a.toLowerCase().replace(/^www\./, "") === b.toLowerCase().replace(/^www\./, "");
 const text = (html: string) => decode(html.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
 
 export function attrs(tag: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const m of tag.replace(/^<[\w-]+/, "").matchAll(/([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) out[m[1].toLowerCase()] = decode(m[2] ?? m[3] ?? m[4] ?? "");
+  for (const m of tag.replace(/^<[\w-]+/, "").replace(/\/?>$/, "").matchAll(/([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) out[m[1].toLowerCase()] = decode(m[2] ?? m[3] ?? m[4] ?? "");
   return out;
 }
-const tags = (html: string, name: string) => [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, "gi"))].map((m) => attrs(m[0]));
-const inner = (html: string, name: string) => [...html.matchAll(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`, "gi"))].map((m) => m[1]);
+const tags = (html: string, name: string) => [...html.matchAll(new RegExp(`<${name}\\b${ATTRS}>`, "gi"))].map((m) => attrs(m[0]));
+const inner = (html: string, name: string) => [...html.matchAll(new RegExp(`<${name}\\b${ATTRS}>([\\s\\S]*?)</${name}>`, "gi"))].map((m) => m[1]);
 
 const ARTICLE = ["Article", "BlogPosting", "NewsArticle", "TechArticle"];
 
@@ -57,7 +61,7 @@ function jsonLd(scripts: string[]) {
 
 export function scanHtml(html: string, url: string): PageFacts {
   const clean = html.replace(/<!--[\s\S]*?-->/g, "");
-  const ld = [...clean.matchAll(/<script\b[^>]*type\s*=\s*["']?application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
+  const ld = [...clean.matchAll(new RegExp(`(<script\\b${ATTRS}>)([\\s\\S]*?)</script>`, "gi"))].filter((m) => /application\/ld\+json/i.test(attrs(m[1]).type ?? "")).map((m) => m[2]);
   const doc = clean.replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/gi, "");
   const head = /<head\b[\s\S]*?<\/head>/i.exec(doc)?.[0] ?? doc;
   const meta = (key: string) => tags(head, "meta").find((m) => (m.name ?? m.property)?.toLowerCase() === key)?.content;
@@ -70,7 +74,7 @@ export function scanHtml(html: string, url: string): PageFacts {
     if (!a.href || /^(#|mailto:|tel:|javascript:)/i.test(a.href)) continue;
     const to = URL.canParse(a.href, url) ? new URL(a.href, base) : undefined;
     if (!to || !/^https?:$/.test(to.protocol)) continue;
-    if (to.hostname.replace(/^www\./, "") === base.hostname.replace(/^www\./, "")) internal.push(to.pathname.replace(/(.)\/$/, "$1"));
+    if (sameHost(to.hostname, base.hostname)) internal.push(to.pathname.replace(/(.)\/$/, "$1"));
     else external++;
   }
   const images = tags(doc, "img");
@@ -85,7 +89,7 @@ export function scanHtml(html: string, url: string): PageFacts {
     canonical: canonicalHref && URL.canParse(canonicalHref, url) ? new URL(canonicalHref, base).href : undefined,
     viewport: !!meta("viewport"),
     h1: inner(doc, "h1").length,
-    headings: [...doc.matchAll(/<h([23])\b[^>]*>([\s\S]*?)<\/h\1>/gi)].map((m) => text(m[2])),
+    headings: [...doc.matchAll(new RegExp(`<h([23])\\b${ATTRS}>([\\s\\S]*?)</h\\1>`, "gi"))].map((m) => text(m[2])),
     images: images.length,
     imagesWithoutAlt: images.filter((i) => !("alt" in i)).length,
     internal,

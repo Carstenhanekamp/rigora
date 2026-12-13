@@ -53,7 +53,7 @@ export function domainIssues(d: DomainCheck): Issue[] {
 
 // One issue per failing findability rule, with all pages it hits (plan 0020).
 export const findabilityIssues = (r: { issues: FindIssue[]; site: string; checkedAt: number }): Issue[] =>
-  r.issues.map((i) => ({
+  r.issues.filter((i) => !i.screenOnly).map((i) => ({
     key: `findability:${i.rule}:${i.severity}`,
     source: "findability",
     severity: i.severity,

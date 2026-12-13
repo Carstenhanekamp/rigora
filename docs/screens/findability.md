@@ -4,12 +4,21 @@ How well search engines and AI answers can find the live site, per page and for 
 
 ## Where the data comes from
 
-- **The site address**: the production URL on Hosting, else the first domain on Domeinen. Without either, the screen asks for one.
-- **The crawl**: `robots.txt`, `sitemap.xml` (the ones robots.txt names, else `/sitemap.xml`, one level of sitemap index), `llms.txt`, the home page over `http://`, and the pages: the home page, the static routes from the project index and the sitemap's pages on the same host, at most 50, four at a time.
-- **Speed**: PageSpeed Insights without a key, for the home page only, on mobile. Field data from real visitors when Google has it, else one lab run. Without a key Google shares a small daily quota between everyone, so speed is often *Onbekend*; the rest of the crawl does not depend on it.
+- **The site address**: the production URL on Hosting. Without it, the domains on Domeinen in order: the first whose home page serves HTML, else the first that answers. Without any, the screen asks for one.
+- **The crawl**: `robots.txt`, `sitemap.xml` (the ones robots.txt names, else `/sitemap.xml`, one level of sitemap index), `llms.txt`, the home page over `http://`, and the pages: the home page, the static routes from the project index and the sitemap's pages, at most 50, four at a time. Sitemaps and redirects are only followed on the site's own host (with or without `www.`), and never to a loopback or private address.
+- **Speed**: PageSpeed Insights without a key, for the home page only, on mobile, and only when you click *Crawlen* or *Opnieuw crawlen* (or ask the MCP tool with `fresh`). Field data from real visitors when Google has it, else one lab run. Without a key Google shares a small daily quota between everyone, so speed is often *Onbekend*; the rest of the crawl does not depend on it.
+
+### What goes where
+
+| When | Sent to | What |
+|---|---|---|
+| Automatic crawl (first visit, or the last crawl is older than a day) | the site's own host only | plain GET requests for the files and pages above, as a crawler with the user agent `Rigora` |
+| *Crawlen* / *Opnieuw crawlen* click, or MCP with `fresh` | the site's own host, and `www.googleapis.com` (PageSpeed Insights) | the same GET requests; Google gets the home page's public address, nothing else |
+
+No source code, file contents or project data leave the computer. The report stays in Rigora's cache folder.
 - **Where a page lives**: its route in the index. A dynamic route that reads a Payload collection is *CMS* (the collection is named), anything else is *Code* (the route file). *Open in editor* opens that file.
 
-Rigora crawls again when the last crawl is older than a day, or on *Opnieuw crawlen*. The last report stays in Rigora's cache folder, on this computer only.
+Rigora crawls again when the last crawl is older than a day (without PageSpeed), or on *Opnieuw crawlen*. The last report stays in Rigora's cache folder, on this computer only. Speed shows *Niet gemeten* until you click.
 
 ## Tabs
 
@@ -29,7 +38,7 @@ Rigora crawls again when the last crawl is older than a day, or on *Opnieuw craw
 | | Internal links | | fewer than 2 in the content, or fewer than 2 pages linking here |
 | Techniek | Status | not 200 | |
 | | Canonical | points to another page | missing |
-| | Sitemap | page missing from sitemap.xml | |
+| | Sitemap | | page missing from sitemap.xml |
 | | robots.txt | page blocked for Googlebot | |
 | | Redirects | | a chain of 2 or more |
 | | Mobile, HTTPS | | no viewport; `http://` resources on an https page |
@@ -39,7 +48,7 @@ Rigora crawls again when the last crawl is older than a day, or on *Opnieuw craw
 
 The content is read from `<main>`, else from the body without header, nav and footer. Scores follow the board: 100 minus 18 per error and 7 per warning; SEO over Zoekmachines and Techniek, GEO over AI-antwoorden. Pages with noindex, a redirect or an error get no score.
 
-Every problem is one issue on the Issues page (source *findability*), with all pages it hits.
+Every problem is one issue on the Issues page (source *findability*), with all pages it hits. The content heuristics (question headings, lists, numbers, external sources, structured data present) and the internal-link counts stay on this screen and in MCP only.
 
 ## MCP
 

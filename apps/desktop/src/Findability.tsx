@@ -104,7 +104,7 @@ function IssueRows({ issues, onOpen, showCategory }: { issues: FindIssue[]; onOp
 }
 
 function speedText(r: FindabilityReport) {
-  if (!r.speed) return { value: "–", sub: "niet gemeten", tone: "text-fg-2" };
+  if (!r.speed) return { value: "Niet gemeten", sub: "PageSpeed Insights", tone: "text-fg-2" };
   if ("error" in r.speed) return { value: "Onbekend", sub: r.speed.error, tone: "text-fg-2" };
   const s = r.speed;
   const bad = (s.lcp ?? 0) > 4000 || (s.inp ?? 0) > 500 || (s.cls ?? 0) > 0.25;
@@ -122,7 +122,7 @@ function Overview({ r, onOpen }: { r: FindabilityReport; onOpen: (file: string) 
     ["robots.txt", r.robots.found ? "Gevonden" : "Niet gevonden", r.robots.found],
     ["sitemap.xml", r.sitemap.found ? `${r.sitemap.urls} URL's` : "Niet gevonden", r.sitemap.found],
     ["llms.txt", r.llms.found ? "Gevonden" : "Niet gevonden", r.llms.found],
-    ["PageSpeed Insights", r.speed && !("error" in r.speed) ? "Openbaar, zonder sleutel" : "Geen antwoord", !!r.speed && !("error" in r.speed)],
+    ["PageSpeed Insights", !r.speed ? "Niet gemeten" : "error" in r.speed ? "Geen antwoord" : "Gemeten, zonder sleutel", !!r.speed && !("error" in r.speed)],
     ["Google Search Console", "Niet gekoppeld", false],
     ["Bing Webmaster Tools", "Niet gekoppeld", false],
   ];
@@ -248,7 +248,7 @@ function PageDetail({ p, host, onOpen }: { p: FindPage; host: string; onOpen: (f
       <div>
         <div className="truncate text-(length:--text-sm) text-fg-2">{[host, ...p.path.split("/").filter(Boolean)].join(" › ")}</div>
         <div className="mt-0.5 text-(length:--text-md) font-medium">{p.title ? (t > 60 ? `${p.title.slice(0, 57)}…` : p.title) : "Geen titel"}</div>
-        <div className={`mt-0.5 ${p.description ? "text-fg-2" : "text-error-fg"}`}>{p.description ?? "Geen meta-description. Google toont een stuk tekst uit de pagina."}</div>
+        <div className={`mt-0.5 ${p.description ? "text-fg-2" : "text-error-fg"}`}>{p.description ?? "Geen meta-description"}</div>
         {p.state === "ok" && (
           <div className="mt-2 flex gap-4 text-(length:--text-sm) text-fg-2 tabular-nums">
             <span className={t > 60 || (t > 0 && t < 30) ? "text-warning-fg" : t ? "" : "text-error-fg"}>Titel {t} / 60</span>
@@ -285,7 +285,6 @@ function PageDetail({ p, host, onOpen }: { p: FindPage; host: string; onOpen: (f
                 {rules.map((x) => (
                   <li key={x.id}>
                     <Mark state={x.state}>{x.text}</Mark>
-                    {x.sub && <div className="pl-[18px] text-(length:--text-sm) text-fg-2">{x.sub}</div>}
                   </li>
                 ))}
               </ul>
@@ -442,17 +441,18 @@ function Ai({ r }: { r: FindabilityReport }) {
 export function FindabilityPage({ project, onChange, onNavigate }: { project: Project; onChange: () => void; onNavigate: (page: string) => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [crawling, setCrawling] = useState(false);
-  const [failed, setFailed] = useState<string>();
+  const [failed, setFailed] = useState<string>(); // shown in the top bar, or in the state when there is no report
   const [tab, setTab] = useState<Tab>("overview");
 
-  const crawl = async () => {
+  // speed: only from a click; the automatic crawl sends nothing to PageSpeed Insights (plan 0020).
+  const crawl = async (speed: boolean) => {
     setCrawling(true);
     setFailed(undefined);
     try {
-      setLoad({ state: "ready", data: await call<FindabilityOverview>("findability.check") });
+      setLoad({ state: "ready", data: await call<FindabilityOverview>("findability.check", { speed }) });
       onChange(); // the issue list and its badge
     } catch (e) {
-      setFailed((e as Error).message);
+      setFailed(`Crawlen mislukt: ${(e as Error).message}`);
     } finally {
       setCrawling(false);
     }
@@ -462,7 +462,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
       const data = await call<FindabilityOverview | null>("findability.get");
       if (!data) return;
       setLoad({ state: "ready", data });
-      if (isStale(data)) crawl();
+      if (isStale(data)) crawl(false);
     } catch (e) {
       setLoad({ state: "error", message: (e as Error).message });
     }
@@ -476,9 +476,9 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Vindbaarheid"]} detail={r ? `${pagesText(r.pages.length)} op ${host} · gecrawld ${ago(r.checkedAt)}` : undefined}>
+      <TopBar crumbs={[project.name, "Vindbaarheid"]} detail={r ? (failed ?? `${pagesText(r.pages.length)} op ${host} · gecrawld ${ago(r.checkedAt)}`) : undefined}>
         {d?.site && (
-          <Button isDisabled={crawling} onPress={crawl}>
+          <Button isDisabled={crawling} onPress={() => crawl(true)}>
             {crawling ? "Crawlen…" : "Opnieuw crawlen"}
           </Button>
         )}
@@ -506,8 +506,8 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
           {crawling ? (
             <PanelSkeleton />
           ) : (
-            <PanelState error={!!failed} title={failed ? "Crawlen mislukt" : "Nog niet gecrawld"} text={failed}>
-              <Button variant="primary" onPress={crawl}>
+            <PanelState error={!!failed} title={failed ? "Crawlen mislukt" : "Nog niet gecrawld"} text={failed?.replace(/^Crawlen mislukt: /, "")}>
+              <Button variant="primary" onPress={() => crawl(true)}>
                 {failed ? "Opnieuw" : "Crawlen"}
               </Button>
             </PanelState>
@@ -529,11 +529,6 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
             />
             <span className={`text-(length:--text-sm) text-fg-2 ${mono}`}>{host}</span>
           </div>
-          {failed && (
-            <div role="alert" className="text-(length:--text-sm) text-error-fg">
-              {failed}
-            </div>
-          )}
           {tab === "overview" ? <Overview r={r} onOpen={onOpen} /> : tab === "pages" ? <Pages r={r} host={host} onOpen={onOpen} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} /> : <Ai r={r} />}
         </div>
       )}

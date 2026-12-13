@@ -408,14 +408,13 @@ export interface FindRule {
   category: FindCategory;
   state: "ok" | "warning" | "error";
   text: string; // "Titel 72 tekens"
-  sub?: string;
 }
 
 export interface FindPage {
   path: string; // "/blog/hello"
   state: "ok" | "noindex" | "redirect" | "error"; // only ok pages get scores
   status: number;
-  to?: string; // where a redirect ends
+  to?: string; // where a redirect ends: a path, or a full URL on another host
   title?: string;
   description?: string;
   schema: string[]; // JSON-LD @types
@@ -433,6 +432,7 @@ export interface FindIssue {
   paths: string[]; // pages it hits; empty for the site as a whole
   file?: string; // the file to change, when all pages share one
   cms?: string; // the Payload collection, when the content comes from there
+  screenOnly?: boolean; // a content heuristic: shown on the screen, not on the Issues page
 }
 
 export interface FindBot {

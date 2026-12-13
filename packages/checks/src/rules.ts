@@ -1,5 +1,5 @@
 import type { FindabilityReport, FindCategory, FindGroup, FindIssue, FindPage, FindRule, FindSpeed } from "@rigora/protocol";
-import { scanHtml, type PageFacts } from "./html.ts";
+import { sameHost, scanHtml, type PageFacts } from "./html.ts";
 import { AI_BOTS, isAllowed, parseRobots } from "./robots.ts";
 
 // Vindbaarheid (plan 0020): rules over the live pages and the site's public files, scores as on the board.
@@ -55,13 +55,18 @@ const TITLES: Record<string, string> = {
   "schema-modified": "Article zonder dateModified",
 };
 
-const rule = (id: string, group: FindGroup, category: FindCategory, ok: boolean, okText: string, bad: { id?: string; state?: "warning" | "error"; text: string; sub?: string }): FindRule =>
-  ok ? { id: id, group, category, state: "ok", text: okText } : { id: bad.id ?? id, group, category, state: bad.state ?? "warning", text: bad.text, ...(bad.sub ? { sub: bad.sub } : {}) };
+const rule = (id: string, group: FindGroup, category: FindCategory, ok: boolean, okText: string, bad: { id?: string; state?: "warning" | "error"; text: string }): FindRule =>
+  ok ? { id: id, group, category, state: "ok", text: okText } : { id: bad.id ?? id, group, category, state: bad.state ?? "warning", text: bad.text };
 
 const plural = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
-const same = (a: string, b: string) => a.replace(/\/$/, "") === b.replace(/\/$/, "");
+const same = (a: string, b: string) => {
+  const [x, y] = [new URL(a), new URL(b)];
+  return sameHost(x.hostname, y.hostname) && x.pathname.replace(/(.)\/$/, "$1") === y.pathname.replace(/(.)\/$/, "$1");
+};
+// Content heuristics: on the screen and in MCP, not on the Issues page (too much noise there).
+const SCREEN_ONLY = new Set(["ai-questions", "ai-lists", "ai-numbers", "ai-sources", "ai-schema", "links-in", "links-out"]);
 const ARTICLE = ["Article", "BlogPosting", "NewsArticle", "TechArticle"];
-const isFaqPath = (path: string) => /faq|veelgestelde|vragen|questions/i.test(path);
+export const isFaqPath = (path: string) => /(^|\/)(faqs?|veelgestelde-vragen|frequently-asked-questions)(\/|$)/i.test(path);
 
 // Rules for one indexable page. linksIn: other crawled pages that link here; inSitemap undefined: no sitemap.
 export function pageRules(f: PageFacts, ctx: { url: string; path: string; hops: number; linksIn: number; inSitemap?: boolean; allowed: boolean }): FindRule[] {
@@ -71,28 +76,28 @@ export function pageRules(f: PageFacts, ctx: { url: string; path: string; hops: 
   const rules: FindRule[] = [
     !f.title
       ? rule("title", "seo", "meta", false, "", { id: "title-missing", state: "error", text: "Titel ontbreekt" })
-      : rule("title", "seo", "meta", t >= 30 && t <= 60, `Titel ${t} tekens`, { id: t > 60 ? "title-long" : "title-short", text: `Titel ${t} tekens`, sub: t > 60 ? "Wordt afgekapt in Google" : "Kort; ruimte voor een zoekterm" }),
+      : rule("title", "seo", "meta", t >= 30 && t <= 60, `Titel ${t} tekens`, { id: t > 60 ? "title-long" : "title-short", text: `Titel ${t} tekens` }),
     !f.description
-      ? rule("description", "seo", "meta", false, "", { id: "description-missing", state: "error", text: "Meta-description ontbreekt", sub: "Google kiest zelf een stuk tekst" })
-      : rule("description", "seo", "meta", m >= 50 && m <= 155, `Meta-description ${m} tekens`, { id: m > 155 ? "description-long" : "description-short", text: `Meta-description ${m} tekens`, sub: m > 155 ? "Te lang" : "Mag langer" }),
+      ? rule("description", "seo", "meta", false, "", { id: "description-missing", state: "error", text: "Meta-description ontbreekt" })
+      : rule("description", "seo", "meta", m >= 50 && m <= 155, `Meta-description ${m} tekens`, { id: m > 155 ? "description-long" : "description-short", text: `Meta-description ${m} tekens` }),
     rule("h1", "seo", "meta", f.h1 === 1, "Eén H1-kop", { state: "error", text: f.h1 ? `${f.h1} H1-koppen` : "Geen H1-kop" }),
     ...(f.images ? [rule("alt", "seo", "img", !f.imagesWithoutAlt, `Alt-tekst bij alle ${plural(f.images, "afbeelding", "afbeeldingen")}`, { text: `Alt-tekst bij ${f.images - f.imagesWithoutAlt} van ${f.images} afbeeldingen` })] : []),
-    rule("links-out", "seo", "links", f.internal.length >= 2, `${plural(f.internal.length, "interne link", "interne links")} in de tekst`, { text: `${plural(f.internal.length, "interne link", "interne links")} in de tekst`, sub: "Minstens 2" }),
-    ...(ctx.path === "/" ? [] : [rule("links-in", "seo", "links", ctx.linksIn >= 2, `${plural(ctx.linksIn, "pagina linkt", "pagina's linken")} hierheen`, { text: `${plural(ctx.linksIn, "pagina linkt", "pagina's linken")} hierheen`, sub: "Minstens 2 helpt zoekmachines de pagina te vinden" })]),
+    rule("links-out", "seo", "links", f.internal.length >= 2, `${plural(f.internal.length, "interne link", "interne links")} in de tekst`, { text: `${plural(f.internal.length, "interne link", "interne links")} in de tekst` }),
+    ...(ctx.path === "/" ? [] : [rule("links-in", "seo", "links", ctx.linksIn >= 2, `${plural(ctx.linksIn, "pagina linkt", "pagina's linken")} hierheen`, { text: `${plural(ctx.linksIn, "pagina linkt", "pagina's linken")} hierheen` })]),
     !f.canonical
       ? rule("canonical", "tech", "canonical", false, "", { id: "canonical-missing", text: "Geen canonical" })
-      : rule("canonical", "tech", "canonical", same(f.canonical, ctx.url), "Canonical klopt", { id: "canonical-other", state: "error", text: `Canonical wijst naar ${new URL(f.canonical).host === new URL(ctx.url).host ? new URL(f.canonical).pathname : f.canonical}` }),
-    ...(ctx.inSitemap === undefined ? [] : [rule("sitemap", "tech", "sitemap", ctx.inSitemap, "In sitemap.xml", { state: "error", text: "Ontbreekt in sitemap.xml" })]),
+      : rule("canonical", "tech", "canonical", same(f.canonical, ctx.url), "Canonical klopt", { id: "canonical-other", state: "error", text: `Canonical wijst naar ${sameHost(new URL(f.canonical).hostname, new URL(ctx.url).hostname) ? new URL(f.canonical).pathname : f.canonical}` }),
+    ...(ctx.inSitemap === undefined ? [] : [rule("sitemap", "tech", "sitemap", ctx.inSitemap, "In sitemap.xml", { text: "Ontbreekt in sitemap.xml" })]),
     rule("blocked", "tech", "robots", ctx.allowed, "Toegestaan in robots.txt", { state: "error", text: "Geblokkeerd in robots.txt" }),
     ...(ctx.hops >= 2 ? [rule("redirect", "tech", "redirect", false, "", { text: `Redirectketen van ${ctx.hops} stappen` })] : []),
-    rule("viewport", "tech", "mobile", f.viewport, "Viewport ingesteld", { text: "Geen viewport ingesteld", sub: "Op mobiel wordt de pagina verkleind getoond" }),
+    rule("viewport", "tech", "mobile", f.viewport, "Viewport ingesteld", { text: "Geen viewport ingesteld" }),
     ...(f.insecure ? [rule("mixed", "tech", "https", false, "", { text: `${plural(f.insecure, "bron", "bronnen")} via http://` })] : []),
     rule("ai-questions", "ai", "content", questions > 0, "Koppen als vragen", { text: f.headings.length ? "Koppen zijn geen vragen" : "Geen tussenkoppen" }),
     rule("ai-lists", "ai", "content", f.lists, "Lijsten met stappen of punten", { text: "Geen lijsten" }),
     rule("ai-numbers", "ai", "content", f.numbers, "Concrete cijfers", { text: "Weinig concrete cijfers" }),
     rule("ai-sources", "ai", "content", f.external > 0, "Externe bronnen", { text: "Geen externe bronnen" }),
     rule("ai-schema", "ai", "schema", f.schema.length > 0, "Gestructureerde data", { text: "Geen gestructureerde data" }),
-    ...(questions >= 3 || isFaqPath(ctx.path) ? [rule("ai-faq", "ai", "schema", f.schema.includes("FAQPage"), "FAQ-schema aanwezig", { state: "error", text: "Geen FAQ-schema", sub: "Deze pagina is een FAQ" })] : []),
+    ...(questions >= 3 || isFaqPath(ctx.path) ? [rule("ai-faq", "ai", "schema", f.schema.includes("FAQPage"), "FAQ-schema aanwezig", { state: "error", text: "Geen FAQ-schema" })] : []),
     ...(f.article ? [rule("ai-author", "ai", "content", f.article.author && f.article.published, "Auteur en datum", { text: !f.article.published ? "Datum ontbreekt" : "Auteur ontbreekt" })] : []),
     ...(f.schema.some((s) => ARTICLE.includes(s)) && f.article && !f.article.modified ? [rule("schema-modified", "ai", "schema", false, "", { text: "Article zonder dateModified" })] : []),
   ];
@@ -108,7 +113,7 @@ export function buildReport(crawl: Crawl, sourceOf: SourceOf = () => undefined):
   const host = new URL(crawl.site).hostname;
   const robotsText = crawl.robots?.status === 200 ? crawl.robots.body : "";
   const robots = parseRobots(robotsText);
-  const sitemapPaths = new Set(crawl.sitemap.urls.filter((u) => URL.canParse(u) && new URL(u).hostname === host).map(pathOf));
+  const sitemapPaths = new Set(crawl.sitemap.urls.filter((u) => URL.canParse(u) && sameHost(new URL(u).hostname, host)).map(pathOf));
   // A sitemap that only names another domain says nothing about this one's pages: one site problem instead of one per page.
   const otherHost = crawl.sitemap.urls.length > 0 && !sitemapPaths.size ? crawl.sitemap.urls.map((u) => (URL.canParse(u) ? new URL(u).hostname : "")).find(Boolean) : undefined;
   const scanned = crawl.pages.map((p) => ({ ...p, facts: p.res?.status === 200 && /html/i.test(p.res.headers["content-type"] ?? "html") ? scanHtml(p.res.body, p.res.url) : undefined }));
@@ -120,7 +125,7 @@ export function buildReport(crawl: Crawl, sourceOf: SourceOf = () => undefined):
     const source = sourceOf(p.path);
     const base = { path: p.path, status: p.res?.status ?? 0, schema: p.facts?.schema ?? [], ...(source ? { source } : {}) };
     if (!p.res) return { ...base, state: "error", rules: [{ id: "status", group: "tech", category: "index", state: "error", text: p.error ?? "Geen antwoord" }] };
-    const to = pathOf(p.res.url);
+    const to = sameHost(new URL(p.res.url).hostname, host) ? pathOf(p.res.url) : p.res.url;
     const chain = p.res.hops >= 2 ? [rule("redirect", "tech", "redirect", false, "", { text: `Redirectketen van ${p.res.hops} stappen` })] : [];
     if (to !== p.path) return { ...base, state: "redirect", to, rules: chain };
     if (p.res.status !== 200) return { ...base, state: "error", rules: [{ id: "status", group: "tech", category: "index", state: "error", text: `Pagina geeft ${p.res.status}` }] };
@@ -138,7 +143,7 @@ export function buildReport(crawl: Crawl, sourceOf: SourceOf = () => undefined):
     for (const r of page.rules) {
       if (r.state === "ok") continue;
       const key = `${r.id}:${r.state}`;
-      const issue = grouped.get(key) ?? { rule: r.id, category: r.category, severity: r.state, title: TITLES[r.id] ?? r.text, paths: [] };
+      const issue: FindIssue = grouped.get(key) ?? { rule: r.id, category: r.category, severity: r.state, title: TITLES[r.id] ?? r.text, paths: [], ...(SCREEN_ONLY.has(r.id) ? { screenOnly: true } : {}) };
       issue.paths.push(page.path);
       grouped.set(key, issue);
     }

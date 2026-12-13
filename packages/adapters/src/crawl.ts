@@ -1,4 +1,5 @@
-import type { Crawl, Fetched } from "@rigora/checks";
+import { sameHost, type Crawl, type Fetched } from "@rigora/checks";
+import { lookup } from "node:dns/promises";
 import type { FindSpeed } from "@rigora/protocol";
 
 // Vindbaarheid (plan 0020): fetches the live site like a crawler. Only GET requests to the site and PageSpeed Insights.
@@ -9,24 +10,56 @@ export interface Web {
 }
 
 export const MAX_PAGES = 50;
-const MAX_BODY = 2_000_000;
+export const MAX_BODY = 2_000_000;
 const UA = "Mozilla/5.0 (compatible; Rigora)";
 
-export function liveWeb(): Web {
+// Loopback, private, link-local and unique-local addresses: a redirect never goes there.
+export function isPrivate(ip: string): boolean {
+  const v4 = /^(?:::ffff:)?(\d+)\.(\d+)\.\d+\.\d+$/.exec(ip);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  }
+  const v6 = ip.toLowerCase();
+  return v6 === "::" || v6 === "::1" || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6);
+}
+
+export type Lookup = (host: string) => Promise<string[]>;
+const dnsLookup: Lookup = (host) => lookup(host, { all: true }).then((l) => l.map((a) => a.address));
+
+// The body as text, up to max characters; the rest is never read.
+async function readCapped(r: Response, max = MAX_BODY): Promise<string> {
+  if (!r.body) return "";
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let out = "";
+  while (out.length < max) {
+    const { done, value } = await reader.read();
+    if (done) return out + decoder.decode();
+    out += decoder.decode(value, { stream: true });
+  }
+  await reader.cancel();
+  return out.slice(0, max);
+}
+
+export function liveWeb(resolve: Lookup = dnsLookup): Web {
   return {
     async get(url) {
       let at = url;
       for (let hops = 0; ; hops++) {
         const r = await fetch(at, { redirect: "manual", headers: { "user-agent": UA }, signal: AbortSignal.timeout(15_000) });
         const location = r.headers.get("location");
-        if (r.status >= 300 && r.status < 400 && location && hops < 5) {
+        const next = location && URL.canParse(location, at) ? new URL(location, at) : undefined;
+        // Redirects are followed on the same site only (www or not), never to a private address; otherwise the 3xx is the answer.
+        const follow = r.status >= 300 && r.status < 400 && next && hops < 5 && /^https?:$/.test(next.protocol) && sameHost(next.hostname, new URL(url).hostname) && !(await resolve(next.hostname.replace(/^\[|\]$/g, "")).then((ips) => !ips.length || ips.some(isPrivate), () => true));
+        if (follow) {
           await r.body?.cancel(); // free the connection
-          at = new URL(location, at).href;
+          at = next!.href;
           continue;
         }
         const type = r.headers.get("content-type") ?? "";
-        const body = /text|xml|json/i.test(type) || !type ? (await r.text()).slice(0, MAX_BODY) : (await r.body?.cancel(), "");
-        return { status: r.status, url: at, hops, headers: Object.fromEntries(r.headers), body };
+        const body = /text|xml|json/i.test(type) || !type ? await readCapped(r) : (await r.body?.cancel(), "");
+        return { status: r.status, url: next && r.status >= 300 && r.status < 400 ? next.href : at, hops, headers: Object.fromEntries(r.headers), body };
       }
     },
     async pagespeed(url) {
@@ -70,15 +103,18 @@ async function pool<T, R>(items: T[], run: (item: T) => Promise<R>, size = 4): P
 }
 
 // paths: the static page routes from the index; the home page and the sitemap's pages are added.
-export async function crawlSite(site: string, paths: string[], web: Web = liveWeb(), now = Date.now()): Promise<Crawl> {
+// speed: also send the home page's address to PageSpeed Insights; only on the user's click (plan 0020).
+export async function crawlSite(site: string, paths: string[], web: Web = liveWeb(), now = Date.now(), speed = false): Promise<Crawl> {
   const home = `${site}/`;
-  const speed = web.pagespeed(home).then(speedOf, (e) => ({ error: (e as Error).message }));
-  const [robots, llms, http] = (await Promise.allSettled([web.get(`${site}/robots.txt`), web.get(`${site}/llms.txt`), site.startsWith("https:") ? web.get(home.replace(/^https:/, "http:")) : Promise.reject()])).map(ok);
+  const host = new URL(site).hostname;
   // A site that answers nothing at all: offline or the wrong address; say so instead of reporting every page broken.
   const first = await web.get(home).catch((e) => e as Error);
   if (first instanceof Error) throw new Error(`${site} is niet bereikbaar: ${first.message}`);
+  const measured = speed ? web.pagespeed(home).then(speedOf, (e) => ({ error: (e as Error).message })) : undefined;
+  const [robots, llms, http] = (await Promise.allSettled([web.get(`${site}/robots.txt`), web.get(`${site}/llms.txt`), site.startsWith("https:") ? web.get(home.replace(/^https:/, "http:")) : Promise.reject()])).map(ok);
 
-  const named = robots?.status === 200 ? [...robots.body.matchAll(/^\s*sitemap\s*:\s*(\S+)/gim)].map((m) => m[1]) : [];
+  const onSite = (u: string) => URL.canParse(u) && /^https?:$/.test(new URL(u).protocol) && sameHost(new URL(u).hostname, host);
+  const named = robots?.status === 200 ? [...robots.body.matchAll(/^\s*sitemap\s*:\s*(\S+)/gim)].map((m) => m[1]).filter(onSite) : [];
   const urls: string[] = [];
   let found = false;
   for (const at of (named.length ? named : [`${site}/sitemap.xml`]).slice(0, 3)) {
@@ -86,15 +122,14 @@ export async function crawlSite(site: string, paths: string[], web: Web = liveWe
     if (r?.status !== 200 || !/<(urlset|sitemapindex)\b/i.test(r.body)) continue;
     found = true;
     if (/<sitemapindex\b/i.test(r.body)) {
-      for (const child of locs(r.body).slice(0, 5)) {
+      for (const child of locs(r.body).filter(onSite).slice(0, 5)) {
         const c = await web.get(child).catch(() => undefined);
         if (c?.status === 200) urls.push(...locs(c.body));
       }
     } else urls.push(...locs(r.body));
   }
 
-  const host = new URL(site).hostname;
-  const fromSitemap = urls.filter((u) => URL.canParse(u) && new URL(u).hostname === host).map((u) => new URL(u).pathname.replace(/(.)\/$/, "$1"));
+  const fromSitemap = urls.filter(onSite).map((u) => new URL(u).pathname.replace(/(.)\/$/, "$1"));
   const list = [...new Set(["/", ...paths, ...fromSitemap])].slice(0, MAX_PAGES);
   const pages = await pool(list, async (path) => {
     if (path === "/") return { path, res: first };
@@ -104,5 +139,5 @@ export async function crawlSite(site: string, paths: string[], web: Web = liveWe
       return { path, error: (e as Error).message };
     }
   });
-  return { site, at: now, robots, llms, http, sitemap: { found, urls }, pages, speed: await speed };
+  return { site, at: now, robots, llms, http, sitemap: { found, urls }, pages, ...(measured ? { speed: await measured } : {}) };
 }

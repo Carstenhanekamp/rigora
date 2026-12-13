@@ -2,7 +2,7 @@ import { cachedRun, fetchRemote, ghRun, GIT_PERIODS, readCommitFiles, readGitOve
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
-import { readFindability, refreshFindability } from "@rigora/mcp";
+import { currentReport, readFindability, refreshFindability } from "@rigora/mcp";
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
@@ -99,7 +99,7 @@ const methods: Record<string, Handler> = {
     const overview = await readGitOverview(root, gh).catch(() => undefined); // issues from the index still show
     const domains = (await readDomains(root)).checks;
     const findings = (await readSecurity(root)).runs.flatMap((r) => r.findings);
-    const findability = (await readFindability(root)).report;
+    const findability = currentReport(await readFindability(root));
     return withIgnored(buildIssues(components, overview, domains, findings, findability), await readIgnored(root));
   },
   "issues.ignore": async (params) => {
@@ -163,10 +163,11 @@ const methods: Record<string, Handler> = {
     return readDomains(dir);
   },
   "findability.get": async () => (root ? readFindability(root) : null),
-  "findability.check": async () => {
+  // { speed: true } only from a click: then the home page's address also goes to PageSpeed Insights.
+  "findability.check": async (params) => {
     const dir = projectRoot();
     if (!index) throw new Error("De index is nog niet klaar");
-    return refreshFindability(dir, index.structure().routes);
+    return refreshFindability(dir, index.structure().routes, undefined, params?.speed === true);
   },
   "workflow.get": async () => (root ? readWorkflow(root, await readGitOverview(root, gh).catch(() => undefined)) : null),
   "workflow.run": async (params) => {

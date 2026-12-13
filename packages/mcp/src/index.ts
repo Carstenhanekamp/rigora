@@ -539,5 +539,5 @@ export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./sk
 export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";
 export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, STEPS, stepLabel, syncAgents } from "./workflow.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
-export { formatPackages, installRecipe, readPackages, RECIPES } from "./packages.ts";
+export { formatPackages, installRecipe, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

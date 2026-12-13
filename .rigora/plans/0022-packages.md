@@ -23,6 +23,7 @@ One JSON file per recipe in `recipes/` (data, no code; decision 0023):
 - `files`: `{ path, lines }`, created only when the file does not exist; never overwritten
 - `append`: `{ path, lines }`, lines added when missing (`.gitignore`)
 - `env`: names only, added as `NAME=` to `.env.example`; values never go in a file
+- `exec`: a tool of the recipe's packages, run after the install with the package manager (`pnpm exec`, `npx`, `yarn`, `bunx`), as its own step; *Opnieuw* when it fails (maintainer: Playwright downloads Chromium as part of the install)
 - `manual`: what the user (or their AI) still does by hand
 
 Placeholders in paths and lines: `{{src}}` (`src/` when the app lives in `src/app`), `{{name}}`, `{{routes}}` (static page routes from the index as a JSON array), `{{routeLinks}}` (the same as a Markdown list).
@@ -36,7 +37,7 @@ Sitemap en robots.txt, llms.txt, Playwright, Rybbit-tracking.
 1. `packages/mcp/src/packages.ts`: load and validate the recipes, detect, plan (the list of changes with a key), apply (files, append, scripts, then the package manager).
 2. Sidecar: `packages.get`, `packages.install({ id, key })`. Install plans again and refuses when the key differs from what the user saw.
 3. MCP: `rigora_packages`, read-only: a summary line and one line per recipe; with `id`, its changes. Installing stays a click in the app.
-4. Screen `apps/desktop/src/Packages.tsx`: cards, filter Alles/Geïnstalleerd, side panel with the steps, *Installeer* and *Bekijk recept* (the file contents). Loading, empty and error states.
+4. Screen `apps/desktop/src/Packages.tsx`: cards with *Installeer* (selects the card; the panel shows the changes and has the button that applies them, maintainer 2026-12-13), filter Alles/Geïnstalleerd, side panel with the steps, *Installeer* and *Bekijk recept* (the file contents). Loading, empty and error states.
 5. Tests against temp fixture projects; docs `docs/screens/packages.md`.
 
 ## Out of scope

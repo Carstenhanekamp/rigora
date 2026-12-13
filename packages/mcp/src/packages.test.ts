@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { checkRecipe, formatPackages, installRecipe, readPackages, RECIPES, type Install } from "./packages.ts";
+import { checkRecipe, formatPackages, installRecipe, readPackages, RECIPES, retryExec, type Install } from "./packages.ts";
 
 const project = () => {
   const root = mkdtempSync(join(tmpdir(), "rigora-pkg-"));
@@ -38,7 +38,7 @@ it("detects what the project has and plans only what is missing", async () => {
     { kind: "append", path: ".gitignore", lines: ["/playwright-report/", "/playwright/.cache/"] },
     { kind: "script", name: "test:e2e", command: "playwright test" },
     { kind: "install", command: ["pnpm", "add", "--save-dev", "@playwright/test"] },
-    { kind: "manual", text: expect.stringContaining("playwright install") },
+    { kind: "exec", command: ["pnpm", "exec", "playwright", "install", "chromium"] },
   ]);
   // A name with a value already counts; values are never written.
   expect(by.rybbit.changes.find((c) => c.kind === "append")).toEqual({ kind: "append", path: ".env.example", lines: ["NEXT_PUBLIC_RYBBIT_SITE_ID="] });
@@ -57,8 +57,11 @@ it("installs exactly the planned changes after the click, and refuses a stale pl
   await expect(installRecipe(root, "playwright", "stale", routes, run)).rejects.toThrow("intussen gewijzigd");
 
   const steps = await installRecipe(root, "playwright", plan.key, routes, run);
-  expect(steps.map((s) => s.state)).toEqual(["done", "done", "done", "done", "done", "manual"]);
-  expect(ran).toEqual([["pnpm", "add", "--save-dev", "@playwright/test"]]);
+  expect(steps.map((s) => s.state)).toEqual(["done", "done", "done", "done", "done", "done"]);
+  expect(ran).toEqual([
+    ["pnpm", "add", "--save-dev", "@playwright/test"],
+    ["pnpm", "exec", "playwright", "install", "chromium"],
+  ]);
   expect(read(root, "playwright.config.ts")).toContain('command: "pnpm dev"'); // the project's package manager
   expect(read(root, join("e2e", "home.e2e.ts"))).toContain("home page loads"); // not *.spec.ts: Vitest's default include
   expect(read(root, ".gitignore")).toBe("node_modules\n/test-results/\n/playwright-report/\n/playwright/.cache/\n");
@@ -79,21 +82,28 @@ it("keeps a recipe installable after the package manager fails, and finishes it 
   writeFileSync(join(root, "package.json"), "{}");
   const first = (await readPackages(root)).recipes.find((r) => r.id === "playwright")!;
   const failed = await installRecipe(root, "playwright", first.key, [], async () => ({ code: 1, output: "spawn pnpm ENOENT" }));
-  expect(failed.find((s) => s.label.startsWith("pnpm"))).toEqual({ label: "pnpm add --save-dev @playwright/test", state: "error", detail: "pnpm niet gevonden" });
+  expect(failed.find((s) => s.label.startsWith("pnpm add"))).toEqual({ label: "pnpm add --save-dev @playwright/test", state: "error", detail: "pnpm niet gevonden" });
+  expect(failed.at(-1)).toMatchObject({ label: "pnpm exec playwright install chromium", state: "skipped" }); // nothing to run yet
   expect(existsSync(join(root, "playwright.config.ts"))).toBe(true); // the files stay
 
   const again = (await readPackages(root)).recipes.find((r) => r.id === "playwright")!;
   expect(again.installed).toBe(false); // playwright.config.ts exists, but @playwright/test is missing
-  expect(again.changes.map((c) => c.kind)).toEqual(["keep", "keep", "install", "manual"]);
+  expect(again.changes.map((c) => c.kind)).toEqual(["keep", "keep", "install", "exec"]);
   const ran: string[][] = [];
   const add: Install = async (command) => {
     ran.push(command);
+    if (command[1] === "exec") return { code: 1, output: "Download failed: network" };
     writeFileSync(join(root, "package.json"), JSON.stringify({ ...JSON.parse(read(root, "package.json")), devDependencies: { "@playwright/test": "1" } }));
     return { code: 0, output: "" };
   };
-  expect((await installRecipe(root, "playwright", again.key, [], add)).map((s) => s.state)).toEqual(["skipped", "skipped", "done", "manual"]);
-  expect(ran).toEqual([["pnpm", "add", "--save-dev", "@playwright/test"]]);
+  const second = await installRecipe(root, "playwright", again.key, [], add);
+  expect(second.map((s) => s.state)).toEqual(["skipped", "skipped", "done", "error"]);
+  expect(second[3]).toMatchObject({ detail: "Download failed: network", retry: true });
   expect((await readPackages(root)).recipes.find((r) => r.id === "playwright")?.installed).toBe(true);
+  // Opnieuw runs only the browser download.
+  expect(await retryExec(root, "playwright", async (command) => (ran.push(command), { code: 0, output: "" }))).toEqual([{ label: "pnpm exec playwright install chromium", state: "done", detail: "klaar" }]);
+  expect(ran.map((c) => c.join(" "))).toEqual(["pnpm add --save-dev @playwright/test", "pnpm exec playwright install chromium", "pnpm exec playwright install chromium"]);
+  await expect(retryExec(project(), "playwright")).rejects.toThrow("eerst");
 });
 
 it("keeps CRLF line endings and fails on a file it cannot read", async () => {
@@ -132,6 +142,7 @@ it("checks recipes and their paths", async () => {
   expect(RECIPES.map((r) => r.id)).toEqual(["sitemap-robots", "llms-txt", "playwright", "rybbit"]);
   expect(() => checkRecipe({ id: "x", name: "X", category: "Y", devPackages: ["a; rm -rf /"] })).toThrow("ongeldig");
   expect(() => checkRecipe({ id: "x", name: "X", category: "Y", env: ["lower"] })).toThrow("ongeldig");
+  expect(() => checkRecipe({ id: "x", name: "X", category: "Y", exec: [["tool", "a&&b"]] })).toThrow("ongeldig");
   const root = project();
   for (const path of ["../outside.ts", ".env", ".env.local", ".git/hooks/pre-commit", "/etc/x"]) {
     await expect(readPackages(root, [], [checkRecipe({ id: "x", name: "X", category: "Y", files: [{ path, lines: [] }] })])).rejects.toThrow("niet toegestaan");

@@ -13,7 +13,7 @@ function Change({ c }: { c: RecipeChange }) {
   if (c.kind === "keep") return <><span className={mono}>{c.path}</span> bestaat al en blijft staan</>;
   if (c.kind === "append") return <>Voegt aan <span className={mono}>{c.path}</span> toe: <span className={mono}>{c.lines.join(" ")}</span></>;
   if (c.kind === "script") return <>Script <span className={mono}>{c.name}</span> in <span className={mono}>package.json</span></>;
-  if (c.kind === "install") return <>Voert uit: <span className={mono}>{c.command.join(" ")}</span></>;
+  if (c.kind === "install" || c.kind === "exec") return <>Voert uit: <span className={mono}>{c.command.join(" ")}</span></>;
   return <>Zelf doen: {c.text}</>;
 }
 
@@ -65,6 +65,20 @@ export function PackagesPage({ project }: { project: Project }) {
     }
   };
 
+  // Runs the failed exec steps again (Playwright's browser) and puts their outcome in place of the old ones.
+  const retry = async (id: string) => {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      const again = await call<InstallStep[]>("packages.retry", { id });
+      setResult((r) => r && { id, steps: [...r.steps.filter((s) => !s.retry), ...again] });
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <>
       <TopBar crumbs={[project.name, "Pakketten"]} detail={d && `${d.recipes.length} pakketten · ${d.recipes.filter((r) => r.installed).length} geïnstalleerd`}>
@@ -102,17 +116,18 @@ export function PackagesPage({ project }: { project: Project }) {
             {list.map((r) => {
               const on = r === current;
               return (
-                <button
+                <div
                   key={r.id}
-                  type="button"
-                  aria-pressed={on}
                   onClick={() => select(r.id)}
-                  className={`flex cursor-pointer flex-col gap-2 rounded-(--radius-md) bg-bg p-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${on ? "shadow-[0_0_0_1.5px_var(--color-fg)]" : "border border-line"}`}
+                  className={`flex cursor-pointer flex-col gap-2 rounded-(--radius-md) bg-bg p-3.5 ${on ? "shadow-[0_0_0_1.5px_var(--color-fg)]" : "border border-line"}`}
                 >
                   <span className="text-(length:--text-sm) font-medium text-fg-2">{r.category}</span>
-                  <span className="font-semibold">{r.name}</span>
-                  <span className="mt-auto">{r.installed ? <Badge tone="live">Geïnstalleerd</Badge> : <span className="text-(length:--text-sm) text-fg-2">Niet geïnstalleerd</span>}</span>
-                </button>
+                  <button type="button" aria-pressed={on} onClick={() => select(r.id)} className="cursor-pointer rounded-sm text-left font-semibold outline-none focus-visible:ring-2 focus-visible:ring-accent-4">
+                    {r.name}
+                  </button>
+                  {/* Installeer on a card only selects it: the panel shows every change and has the button that applies them. */}
+                  <span className="mt-auto">{r.installed ? <Badge tone="live">Geïnstalleerd</Badge> : <Button onPress={() => select(r.id)}>Installeer</Button>}</span>
+                </div>
               );
             })}
           </div>
@@ -134,6 +149,11 @@ export function PackagesPage({ project }: { project: Project }) {
                     <div className="min-w-0 flex-1">
                       <div className={s.label.includes("/") || s.label.includes(".") ? `break-all ${mono}` : undefined}>{s.label}</div>
                       <div className="text-(length:--text-sm) whitespace-pre-wrap text-fg-2">{s.detail}</div>
+                      {s.retry && (
+                        <Button className="mt-2" isDisabled={busy} onPress={() => retry(current.id)}>
+                          {busy ? "Bezig…" : "Opnieuw"}
+                        </Button>
+                      )}
                     </div>
                   </li>
                 ))}

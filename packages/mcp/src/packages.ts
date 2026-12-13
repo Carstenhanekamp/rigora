@@ -24,6 +24,7 @@ export interface Recipe {
   files?: { path: string; lines: string[] }[];
   append?: { path: string; lines: string[] }[];
   env?: string[];
+  exec?: string[][]; // a bin of the recipe's packages with its arguments, run with the package manager after the install
   manual?: string[];
 }
 
@@ -46,6 +47,7 @@ export function checkRecipe(r: any): Recipe {
     blocks(r.files) &&
     blocks(r.append) &&
     strings(r.env, (s) => /^[A-Z][A-Z0-9_]*$/.test(s)) &&
+    (r.exec === undefined || (Array.isArray(r.exec) && r.exec.every((c: unknown) => Array.isArray(c) && c.length > 0 && strings(c, (a) => /^[\w@.:=/-]+$/.test(a))))) &&
     strings(r.manual);
   if (!ok) throw new Error(`Recept ${r?.id ?? "?"} is ongeldig`);
   return r;
@@ -90,6 +92,7 @@ function varsOf(root: string, pkg: Record<string, any>, routes: Route[], pm: Pm)
   };
 }
 
+const execCommand = (pm: Pm, command: string[]) => ({ pnpm: ["pnpm", "exec"], npm: ["npx"], yarn: ["yarn"], bun: ["bunx"] })[pm].concat(command);
 const addCommand = (pm: Pm, dev: boolean, names: string[]) => (pm === "npm" ? ["npm", "install", ...(dev ? ["--save-dev"] : [])] : [pm, "add", ...(dev ? [pm === "pnpm" ? "--save-dev" : "--dev"] : [])]).concat(names);
 
 async function plan(root: string, r: Recipe, pkg: Record<string, any>, deps: Record<string, unknown>, fill: (s: string) => string, pm: Pm): Promise<RecipeChange[]> {
@@ -111,6 +114,7 @@ async function plan(root: string, r: Recipe, pkg: Record<string, any>, deps: Rec
     const missing = (list ?? []).filter((n) => !(n in deps));
     if (missing.length) changes.push({ kind: "install", command: addCommand(pm, dev, missing) });
   }
+  for (const command of r.exec ?? []) changes.push({ kind: "exec", command: execCommand(pm, command) });
   for (const text of r.manual ?? []) changes.push({ kind: "manual", text });
   return changes;
 }
@@ -149,6 +153,29 @@ const liveInstall: Install = ([bin, ...args], cwd) =>
     ),
   );
 
+async function runOk(run: Install, command: string[], root: string) {
+  const { code, output } = await run(command, root);
+  if (code !== 0) throw new Error(/ENOENT/.test(output) ? `${command[0]} niet gevonden` : output.replace(/\u001b\[[0-9;]*m/g, "").trim().split("\n").slice(-5).join("\n").slice(-600));
+}
+const execStep = (run: Install, command: string[], root: string) =>
+  runOk(run, command, root).then(
+    (): InstallStep => ({ label: command.join(" "), state: "done", detail: "klaar" }),
+    (e): InstallStep => ({ label: command.join(" "), state: "error", detail: (e as Error).message, retry: true }),
+  );
+
+// Opnieuw after a failed exec step: runs the recipe's exec commands again, only once its packages are in.
+export async function retryExec(root: string, id: string, run: Install = liveInstall): Promise<InstallStep[]> {
+  const r = RECIPES.find((x) => x.id === id);
+  if (!r?.exec?.length) throw new Error(`Onbekend recept: ${id}`);
+  const pkg = JSON.parse((await read(join(root, "package.json"))) ?? "{}");
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  if (![...(r.packages ?? []), ...(r.devPackages ?? [])].every((n) => n in deps)) throw new Error(`Installeer ${r.name} eerst`);
+  const pm = packageManager(root) as Pm;
+  const steps: InstallStep[] = [];
+  for (const command of r.exec) steps.push(await execStep(run, execCommand(pm, command), root));
+  return steps;
+}
+
 // Applies exactly the changes the user saw (same key); nothing is committed.
 export async function installRecipe(root: string, id: string, key: string, routes: Route[] = [], run: Install = liveInstall): Promise<InstallStep[]> {
   const r = (await readPackages(root, routes)).recipes.find((x) => x.id === id);
@@ -156,6 +183,7 @@ export async function installRecipe(root: string, id: string, key: string, route
   if (r.installed) throw new Error(`${r.name} is al geïnstalleerd`);
   if (r.key !== key) throw new Error("Het project is intussen gewijzigd. Bekijk de stappen opnieuw.");
   const steps: InstallStep[] = [];
+  let installFailed = false; // the tools to exec would be missing
   const step = async (label: string, detail: string, work: () => Promise<unknown>) =>
     steps.push(await work().then((): InstallStep => ({ label, state: "done", detail }), (e): InstallStep => ({ label, state: "error", detail: (e as Error).message })));
   for (const c of r.changes) {
@@ -180,18 +208,19 @@ export async function installRecipe(root: string, id: string, key: string, route
         const eol = eolOf(text);
         await writeText(join(root, "package.json"), JSON.stringify(pkg, null, /^[ \t]+(?=")/m.exec(text)?.[0] ?? 2).split("\n").join(eol) + eol);
       });
-    else if (c.kind === "install")
-      await step(c.command.join(" "), "pakketten geïnstalleerd", async () => {
-        const { code, output } = await run(c.command, root);
-        if (code !== 0) throw new Error(/ENOENT/.test(output) ? `${c.command[0]} niet gevonden` : output.replace(/\u001b\[[0-9;]*m/g, "").trim().split("\n").slice(-5).join("\n").slice(-600));
-      });
-    else steps.push({ label: "Zelf doen", state: "manual", detail: c.text });
+    else if (c.kind === "install") {
+      await step(c.command.join(" "), "pakketten geïnstalleerd", () => runOk(run, c.command, root));
+      installFailed ||= steps[steps.length - 1].state === "error";
+    } else if (c.kind === "exec") {
+      if (installFailed) steps.push({ label: c.command.join(" "), state: "skipped", detail: "pakketten niet geïnstalleerd" });
+      else steps.push(await execStep(run, c.command, root));
+    } else steps.push({ label: "Zelf doen", state: "manual", detail: c.text });
   }
   return steps;
 }
 
 const changeLine = (c: RecipeChange) =>
-  c.kind === "create" ? `create ${c.path}` : c.kind === "keep" ? `keep ${c.path} (exists)` : c.kind === "append" ? `append to ${c.path}: ${c.lines.join(", ")}` : c.kind === "script" ? `add script ${c.name}: ${c.command}` : c.kind === "install" ? `run ${c.command.join(" ")}` : `by hand: ${c.text}`;
+  c.kind === "create" ? `create ${c.path}` : c.kind === "keep" ? `keep ${c.path} (exists)` : c.kind === "append" ? `append to ${c.path}: ${c.lines.join(", ")}` : c.kind === "script" ? `add script ${c.name}: ${c.command}` : c.kind === "install" || c.kind === "exec" ? `run ${c.command.join(" ")}` : `by hand: ${c.text}`;
 
 // Without an id: a summary and one line per recipe. With one: what installing it would change.
 export function formatPackages(o: PackagesOverview, id?: string): string {

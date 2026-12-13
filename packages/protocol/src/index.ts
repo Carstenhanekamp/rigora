@@ -405,6 +405,7 @@ export type RecipeChange =
   | { kind: "append"; path: string; lines: string[] }
   | { kind: "script"; name: string; command: string }
   | { kind: "install"; command: string[] }
+  | { kind: "exec"; command: string[] } // a tool from the installed packages, after the install (Playwright's browser)
   | { kind: "manual"; text: string };
 
 export interface RecipeStatus {
@@ -427,4 +428,5 @@ export interface InstallStep {
   label: string;
   state: "done" | "skipped" | "error" | "manual";
   detail: string;
+  retry?: boolean; // an exec step that failed; packages.retry runs it again
 }

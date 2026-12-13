@@ -2,7 +2,7 @@ import { cachedRun, fetchRemote, ghRun, GIT_PERIODS, readCommitFiles, readGitOve
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
-import { installRecipe, readPackages } from "@rigora/mcp";
+import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
@@ -218,6 +218,7 @@ const methods: Record<string, Handler> = {
     const dir = projectRoot();
     return installRecipe(dir, String(params?.id ?? ""), String(params?.key ?? ""), index?.structure().routes ?? []);
   },
+  "packages.retry": async (params) => retryExec(projectRoot(), String(params?.id ?? "")),
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.
   "mcp.set": async (params) => {

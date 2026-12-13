@@ -36,5 +36,5 @@
     }
   ],
   "append": [{ "path": ".gitignore", "lines": ["/test-results/", "/playwright-report/", "/playwright/.cache/"] }],
-  "manual": ["Installeer de browsers één keer met npx playwright install chromium"]
+  "exec": [["playwright", "install", "chromium"]]
 }

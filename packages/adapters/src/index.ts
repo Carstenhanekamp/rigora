@@ -5,7 +5,7 @@ import { GhMissing, readGitHub, type Run } from "./github.ts";
 export { envNamesIn, exampleNames, HEALTH, kindOf, liveProbe, projectFacts, readDeployments, readiness, targetFromFiles, targetOfBot, type Cname, type FoundDeploys, type Probe, type ProjectFacts } from "./hosting.ts";
 export { CHECK_SCRIPTS, packageManager, placeOf, runScript, scriptsOf, TEST_SCRIPTS, type RunScript, type ScriptResult } from "./scripts.ts";
 export { parseGitleaks, parseOsv, parseSemgrep, runScanner, scannerPath, SCANNERS, type Exec, type Scanner } from "./scanners.ts";
-export { fetchRemote, prismaPath, readCommitFiles, readGit, remoteName, schemaFilesAt, whoOf } from "./git.ts";
+export { fetchRemote, GIT_PERIODS, prismaPath, readCommitFiles, readGit, remoteName, schemaFilesAt, whoOf } from "./git.ts";
 export { apexOf, checkDomain, checkDomains, domainOf, liveNet, NO_RECORD, providerOf, targetOf, type Net } from "./domains.ts";
 export { ciOf, findBin, GhMissing, ghRun, readGitHub, type Run } from "./github.ts";
 
@@ -25,8 +25,8 @@ export function cachedRun(run: Run, ttl = 60_000): Run & { clear: () => void } {
 }
 
 // Local Git plus GitHub when the remote is on GitHub and gh is installed and signed in.
-export async function readGitOverview(root: string, run?: Run): Promise<GitOverview | undefined> {
-  const local = await readGit(root);
+export async function readGitOverview(root: string, run?: Run, days?: number): Promise<GitOverview | undefined> {
+  const local = await readGit(root, days);
   if (!local) return undefined;
   const remote = remoteName(local.remoteUrl);
   let github: GitOverview["github"] = { state: "ok" };

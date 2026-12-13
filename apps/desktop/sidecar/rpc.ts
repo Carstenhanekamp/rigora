@@ -1,4 +1,4 @@
-import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
+import { cachedRun, fetchRemote, ghRun, GIT_PERIODS, readCommitFiles, readGitOverview } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
@@ -89,7 +89,8 @@ const methods: Record<string, Handler> = {
   "git.get": async (params) => {
     if (!root) return null;
     if (params?.fresh) gh.clear();
-    return (await readGitOverview(root, gh)) ?? null;
+    const days = GIT_PERIODS.includes(Number(params?.days)) ? Number(params?.days) : 14;
+    return (await readGitOverview(root, gh, days)) ?? null;
   },
   "issues.get": async () => {
     if (!root || !index) return null;

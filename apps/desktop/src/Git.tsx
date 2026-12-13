@@ -1,5 +1,5 @@
 import type { Ci, GitBranch, GitCommit, GitFile, GitOverview, Project, Who } from "@rigora/protocol";
-import { Badge, Button, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
+import { Badge, Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useRef, useState } from "react";
 import { call } from "./sidecar.ts";
 
@@ -33,10 +33,32 @@ const explain = (body: string) =>
     .join("\n")
     .trim();
 const by = (who: Who, author: string) => whoLabel[who] || author;
+const PERIODS = [
+  { id: "14", label: "14 dagen" },
+  { id: "90", label: "3 maanden" },
+  { id: "0", label: "Alles" },
+];
+// Where the row comes from, and whether its work is already on the default branch.
+const origin = (b: GitBranch) => (b.remote === "only" ? "alleen op GitHub" : b.remote === "newer" ? "versie van GitHub" : "");
+const merged = (b: GitBranch, git: GitOverview) => (b.name === git.defaultBranch || b.ahead > 0 ? "" : b.behind > 0 ? "gemerged" : `gelijk aan ${git.defaultBranch}`);
 
 // Git board: environments, the branch graph per day, the selected commit and the branches table.
 export function GitPage({ project, load, onRetry, onFetch }: { project: Project; load: GitLoad; onRetry: () => void; onFetch: () => Promise<void> }) {
   const [fetching, setFetching] = useState(false);
+  // The graph's period; App keeps the 14-day overview the other screens use, a longer one is read here.
+  const [period, setPeriod] = useState("14");
+  // A reload after a file save keeps the graph it has; only a new period shows the loading text.
+  const [longer, setLonger] = useState<{ period: string; git?: GitOverview | null; busy?: boolean; error?: string }>();
+  useEffect(() => {
+    if (period === "14") return setLonger(undefined);
+    let live = true;
+    setLonger((l) => (l?.period === period ? l : { period, busy: true }));
+    call<GitOverview | null>("git.get", { days: Number(period) }).then(
+      (g) => live && setLonger({ period, git: g }),
+      (e) => live && setLonger((l) => ({ ...l, period, busy: false, error: (e as Error).message })),
+    );
+    return () => void (live = false);
+  }, [period, load]);
   const git = load.state === "ready" ? load.git : null;
   const main = git?.branches.find((b) => b.name === git.defaultBranch);
   const detail = git && [git.remote, git.protected ? `${git.defaultBranch} is beschermd` : undefined, git.github.state === "off" ? git.github.reason : undefined].filter(Boolean).join(" · ");
@@ -73,7 +95,7 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
           <Environments git={git} main={main} />
-          <Graph git={git} />
+          <Graph git={longer?.git ?? git} period={longer?.git ? period : "14"} onPeriod={setPeriod} picked={period} busy={!!longer?.busy} failed={longer?.error} />
           <Branches git={git} />
         </div>
       )}
@@ -105,12 +127,15 @@ function Environments({ git, main }: { git: GitOverview; main: GitBranch }) {
   );
 }
 
-function Graph({ git }: { git: GitOverview }) {
+// period: what `git` holds; picked: the period chosen, which may still be loading.
+function Graph({ git, period, picked: chosen, onPeriod, busy, failed }: { git: GitOverview; period: string; picked: string; onPeriod: (p: string) => void; busy: boolean; failed?: string }) {
   const [hover, setHover] = useState<string>();
   const [picked, setPicked] = useState<string>();
   const scroller = useRef<HTMLDivElement>(null); // the tooltip sits outside it, so it is not clipped
-  // Lanes: the default branch, staging, then every branch with commits in the window.
-  const lanes = git.branches.filter((b) => b.name === git.defaultBranch || b.name === "staging" || git.commits.some((c) => c.lane === b.name));
+  // Lanes: the default branch, staging, every branch with commits in the window, then merged branches touched in it (a row without commits).
+  const since = Number(period) ? Date.now() - Number(period) * 86_400_000 : 0;
+  const withCommits = git.branches.filter((b) => b.name === git.defaultBranch || b.name === "staging" || git.commits.some((c) => c.lane === b.name));
+  const lanes = [...withCommits, ...git.branches.filter((b) => !withCommits.includes(b) && merged(b, git) && b.date >= since)];
   const colour = new Map(lanes.map((b, i) => [b.name, b.name === git.defaultBranch ? "#18181B" : b.name === "staging" ? "#2563EB" : PALETTE[(i - 1) % PALETTE.length]]));
   const laneY = new Map(lanes.map((b, i) => [b.name, TOP + i * LANE + LANE / 2]));
   const commits = [...git.commits].filter((c) => laneY.has(c.lane)).reverse(); // oldest first, left to right
@@ -148,8 +173,20 @@ function Graph({ git }: { git: GitOverview }) {
       const [x1, y1, x2, y2] = [x.get(from.hash)!, laneY.get(from.lane)!, x.get(c.hash)!, laneY.get(c.lane)!];
       paths.push({ d: `M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`, stroke: colour.get(from.lane)! });
     }
+  // Open at the newest commits, also after switching to a longer period.
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollLeft = scroller.current.scrollWidth;
+  }, [period]);
   // A day label above the first commit of each day.
-  const days = commits.filter((c, i) => i === 0 || day(c.date) !== day(commits[i - 1].date));
+  // Longer periods label with the month; a label too close to the last one shown is left out.
+  const label = (ms: number) => (period === "14" ? day(ms) : new Date(ms).toLocaleDateString("nl-NL", { day: "numeric", month: "short" }));
+  let lastX = -Infinity;
+  const days = commits.filter((c, i) => {
+    if (i > 0 && day(c.date) === day(commits[i - 1].date)) return false;
+    if (period !== "14" && x.get(c.hash)! - lastX < 2 * SLOT) return false;
+    lastX = x.get(c.hash)!;
+    return true;
+  });
 
   const dot = (c: GitCommit) => {
     const head = heads.has(c.hash);
@@ -200,7 +237,12 @@ function Graph({ git }: { git: GitOverview }) {
   return (
     <section className="rounded-(--radius-md) border border-line bg-bg">
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 pt-3.5 pb-1.5">
-        <h2 className="m-0 text-(length:--text-ui) font-semibold">Branchgraaf</h2>
+        <div className="flex items-center gap-3">
+          <h2 className="m-0 text-(length:--text-ui) font-semibold">Branchgraaf</h2>
+          <Segmented label="Periode" options={PERIODS} value={chosen} onChange={onPeriod} />
+          {busy && <span className="text-(length:--text-sm) text-fg-2">Laden…</span>}
+          {failed && <span role="alert" className="text-(length:--text-sm) text-error-fg">{failed}</span>}
+        </div>
         <div className="flex flex-wrap items-center gap-3.5 text-(length:--text-sm) text-fg-2">
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden="true" className="size-2.5 rounded-full bg-fg-2" />
@@ -217,7 +259,7 @@ function Graph({ git }: { git: GitOverview }) {
         </div>
       </div>
       {commits.length === 0 ? (
-        <PanelState title="Geen commits in de laatste 14 dagen" text={`De laatste commit op ${git.defaultBranch} is van ${when(lanes[0].date)}.`} />
+        <PanelState title={Number(period) ? `Geen commits in de laatste ${PERIODS.find((p) => p.id === period)!.label}` : "Geen commits"} text={`De laatste commit op ${git.defaultBranch} is van ${when(lanes[0].date)}.`} />
       ) : (
         <div className="relative flex gap-4 px-4 pt-1.5 pb-4">
           <ul className="m-0 w-56 shrink-0 list-none p-0" style={{ paddingTop: TOP }}>
@@ -240,7 +282,7 @@ function Graph({ git }: { git: GitOverview }) {
                 <div key={c.hash} aria-hidden="true">
                   <div className="absolute bottom-0 border-l border-dashed border-line" style={{ left: x.get(c.hash)! - SLOT / 2, top: TOP }} />
                   <div className="absolute top-2 text-(length:--text-xs) whitespace-nowrap text-fg-2 tabular-nums" style={{ left: x.get(c.hash)! - SLOT / 2 + 4 }}>
-                    {day(c.date)}
+                    {label(c.date)}
                   </div>
                 </div>
               ))}
@@ -270,8 +312,9 @@ function Graph({ git }: { git: GitOverview }) {
 
 function laneState(b: GitBranch, git: GitOverview) {
   const n = git.commits.filter((c) => c.lane === b.name).length;
+  if (!n && merged(b, git)) return [merged(b, git), origin(b), ago(b.date)].filter(Boolean).join(" · ");
   const state = b.pr ? `#${b.pr.number} · ${b.pr.draft ? "concept" : b.pr.ready ? "klaar om te mergen" : b.ci ? `CI ${ciLabel[b.ci].toLowerCase()}` : "open"}` : b.ci ? `CI ${ciLabel[b.ci].toLowerCase()}` : "";
-  return [state, `${n} ${n === 1 ? "commit" : "commits"} · ${ago(b.date)}`].filter(Boolean).join(" · ");
+  return [state, origin(b), `${n} ${n === 1 ? "commit" : "commits"} · ${ago(b.date)}`].filter(Boolean).join(" · ");
 }
 
 function Tip({ c, ci, x, y, flip }: { c: GitCommit; ci?: Ci; x: number; y: number; flip: boolean }) {
@@ -366,8 +409,9 @@ function Branches({ git }: { git: GitOverview }) {
         <tbody>
           {git.branches.map((b) => (
             <tr key={b.name} className="border-b border-line last:border-0">
-              <th scope="row" className={`px-4 py-2 align-top font-semibold ${mono} text-(length:--text-sm)`}>
-                {b.name}
+              <th scope="row" className="px-4 py-2 align-top">
+                <span className={`block text-(length:--text-sm) font-semibold ${mono}`}>{b.name}</span>
+                {(origin(b) || merged(b, git)) && <span className="block text-(length:--text-sm) font-normal text-fg-2">{[merged(b, git), origin(b)].filter(Boolean).join(" · ")}</span>}
               </th>
               <td className="px-4 py-2 align-top">
                 {b.subject}

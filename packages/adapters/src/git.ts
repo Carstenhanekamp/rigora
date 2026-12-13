@@ -8,8 +8,9 @@ const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: process
 const git = async (cwd: string, args: string[], timeout = 20_000) => (await exec("git", args, { cwd, env, timeout, maxBuffer: 64 * 1024 * 1024 })).stdout;
 const ok = async (cwd: string, args: string[]) => git(cwd, args).then((out) => out.trim(), () => undefined);
 
-const DAYS = 14;
+export const GIT_PERIODS = [14, 90, 0]; // days of commits in the graph; 0 is all
 const MAX_BRANCHES = 30;
+const MAX_COMMITS = 2000; // "all" on a long history: the graph shows the newest ones
 const FS = "\x1f"; // between fields
 const RS = "\x1e"; // between records
 
@@ -26,31 +27,42 @@ export interface GitLocal {
   commits: GitCommit[];
 }
 
-// Branches, and the commits of the last DAYS days, each on the lane of the first branch that has it:
-// see below for how lanes are chosen.
-export async function readGit(root: string): Promise<GitLocal | undefined> {
+// Branches, and the commits of the last `days` days (0: all), each on the lane of the first branch that has it:
+// see below for how lanes are chosen. Branches only on origin (GitHub) count too.
+export async function readGit(root: string, days = 14): Promise<GitLocal | undefined> {
   if ((await ok(root, ["rev-parse", "--is-inside-work-tree"])) !== "true") return undefined;
   const me = await ok(root, ["config", "user.email"]);
   const current = await ok(root, ["branch", "--show-current"]);
   const remoteUrl = await ok(root, ["remote", "get-url", "origin"]);
 
-  const refs = (await git(root, ["for-each-ref", "refs/heads", "--sort=-committerdate", `--format=%(refname:lstrip=2)${FS}%(objectname)${FS}%(committerdate:unix)${FS}%(authorname)${FS}%(authoremail)${FS}%(contents)${RS}`]))
-    .split(RS)
-    .map((r) => r.replace(/^\n/, ""))
-    .filter(Boolean)
-    .map((r) => {
-      const [name, head, date, author, email, message = ""] = r.split(FS);
-      return { name, head, date: Number(date) * 1000, author, email: email.replace(/^<|>$/g, ""), message }; // :trim needs git 2.33
-    });
+  const read = async (prefix: string) =>
+    (await git(root, ["for-each-ref", prefix, "--sort=-committerdate", `--format=%(refname:lstrip=${prefix === "refs/heads" ? 2 : 3})${FS}%(objectname)${FS}%(committerdate:unix)${FS}%(authorname)${FS}%(authoremail)${FS}%(contents)${RS}`]))
+      .split(RS)
+      .map((r) => r.replace(/^\n/, ""))
+      .filter(Boolean)
+      .map((r) => {
+        const [name, head, date, author, email, message = ""] = r.split(FS);
+        return { name, head, date: Number(date) * 1000, author, email: email.replace(/^<|>$/g, ""), message } as { name: string; head: string; date: number; author: string; email: string; message: string; remote?: "only" | "newer" }; // :trim needs git 2.33
+      });
+  const refs = await read("refs/heads");
   if (refs.length === 0) return undefined; // no commits yet
-
   const remoteHead = (await ok(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]))?.replace(/^origin\//, "");
   const names = refs.map((r) => r.name);
   const defaultBranch = [remoteHead, "main", "master", current].find((n): n is string => !!n && names.includes(n)) ?? names[0];
-  const order = (n: string) => (n === defaultBranch ? 0 : n === "staging" ? 1 : 2);
+  // Branches on origin: new ones join as "only", and a local branch that is behind its origin copy shows that copy.
+  // The default branch is compared with origin's copy below, as before.
+  for (const r of (await read("refs/remotes/origin")).filter((r) => r.name !== "HEAD" && r.name !== defaultBranch)) {
+    const mine = refs.find((l) => l.name === r.name);
+    if (!mine) refs.push({ ...r, remote: "only" });
+    // The checked-out branch stays local: checks run on the working tree and are stored under this head.
+    else if (mine.head !== r.head && mine.name !== current && (await git(root, ["merge-base", "--is-ancestor", mine.head, r.head]).then(() => true, () => false))) Object.assign(mine, { ...r, remote: "newer" });
+  }
+  refs.sort((a, b) => b.date - a.date);
+  // The current branch and local branches go before branches only on GitHub, so the slice never drops them.
+  const order = (r: (typeof refs)[number]) => (r.name === defaultBranch ? 0 : r.name === "staging" ? 1 : r.name === current ? 2 : r.remote === "only" ? 4 : 3);
   // Compare with what the remote has: a local default branch is often behind after merging on GitHub.
   const base = (await ok(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${defaultBranch}`])) ? `origin/${defaultBranch}` : defaultBranch;
-  const picked = refs.sort((a, b) => order(a.name) - order(b.name)).slice(0, MAX_BRANCHES); // sort is stable: recency stays within a group
+  const picked = refs.sort((a, b) => order(a) - order(b)).slice(0, MAX_BRANCHES); // sort is stable: recency stays within a group
 
   // The default branch row shows what the remote has, for the same reason, unless it has commits of its own
   // that are not pushed yet: then it stays local, and says how far it is ahead.
@@ -78,9 +90,10 @@ export async function readGit(root: string): Promise<GitLocal | undefined> {
         author: r.author,
         who: whoOf(r.email, r.message, me),
         date: r.date,
-        current: r.name === current,
+        current: r.name === current && r.remote !== "only",
         ahead,
         behind,
+        ...(r.remote ? { remote: r.remote } : {}),
       };
     }),
   );
@@ -89,7 +102,8 @@ export async function readGit(root: string): Promise<GitLocal | undefined> {
   // Each lane takes its branch's first-parent chain until it meets a commit already on a lane, or the head of
   // another branch: the default branch first, then staging, then the longest chains. So a branch cut halfway
   // from another keeps only its own commits, and one stacked on another stops at the other's head.
-  const out = await git(root, ["log", "--topo-order", `--since=${DAYS}.days`, `--format=%H${FS}%P${FS}%an${FS}%ae${FS}%ct${FS}%B${RS}`, base, ...branches.map((b) => b.head), "--"]);
+  const window = days > 0 ? [`--since=${days}.days`] : [`--max-count=${MAX_COMMITS}`];
+  const out = await git(root, ["log", "--topo-order", ...window, `--format=%H${FS}%P${FS}%an${FS}%ae${FS}%ct${FS}%B${RS}`, base, ...branches.map((b) => b.head), "--"]);
   const records = new Map<string, GitCommit>();
   for (const r of out.split(RS)) {
     const rec = r.replace(/^\n/, "");

@@ -1,0 +1,42 @@
+---
+status: draft
+step: design
+---
+
+# 0018: Live component preview
+
+**Goal.** A component card shows the component as it really looks in the project, not the sketch of decision 0009. The maintainer chose this on 2026-12-13 ("Echte weergave").
+
+## Approach
+
+Rigora bundles each component itself, separately from the project's own dev server, and renders it in a sandboxed iframe in the card. No file in the user's repo is written.
+
+1. **Bundle** (sidecar, Vite, which is already a dependency of the desktop app): an entry that imports the component file, resolves the project's `tsconfig` paths (`@/…`) and imports the CSS the file imports (plain CSS, CSS modules, and Tailwind v4 through `@tailwindcss/vite` when the project uses it). The output is cached in `.rigora/` cache by file hash and rebuilt when the index sees the file change.
+2. **Shims** for what only runs inside Next.js: `next/link` → `<a>`, `next/image` → `<img>`, `next/navigation` → a fixed router, `next/font` → the font's fallback. Server-only imports (`payload`, `server-only`, `fs`, database clients) become a module that throws, so the component falls back.
+3. **Props** come from a real usage: the first JSX use of the component in the project with only literal props (strings, numbers, booleans, children text). Without one, from the props type: strings get the prop name, booleans false, `children` a word. Async server components, and components that throw while rendering, keep the sketch with a reason in the detail panel.
+4. **Render**: one iframe per visible card, with `sandbox="allow-scripts"` (no same-origin), a CSP that blocks network requests, and a root per component with an error boundary. Cards outside the viewport stay sketches until scrolled into view.
+5. **Detail panel**: the same render at full width, with the props it used.
+6. **MCP**: `rigora_list_components` adds per component whether it renders and, if not, why (one short line).
+
+## Files
+
+- `packages/index`: usage props from the AST (the index already knows where each component is used).
+- `apps/desktop/sidecar`: `preview.build` and the bundle cache; the shims as files under `apps/desktop/sidecar/preview/`.
+- `apps/desktop/src/Components.tsx`: the iframe card, a fallback to `Sketch`.
+- Decision: `.rigora/memory/0017-components-live-preview.md`, superseding the sketch part of 0009.
+
+## Done when
+
+- On the example project in `fixtures/` and on a Next.js + Tailwind project, most client components render; server and failing ones show the sketch with a reason.
+- A component that fetches, reads `window.parent` or loops does not affect the app (sandbox, CSP, a render timeout).
+- Loading, empty and error states; docs page `docs/screens/components.md` updated; tests for usage props and the shims.
+
+## Out of scope
+
+- Server components with data (needs the project's own server).
+- Editing props in the UI (Storybook controls), variants per prop.
+- Screens (pages) as live renders.
+
+## Open questions
+
+- Running the user's component code in Rigora's process tree: the bundle runs only in the sandboxed iframe, never in the sidecar. Is that enough, or should the first render ask once per project?

@@ -1,6 +1,6 @@
 ---
 status: approved
-step: check
+step: ship
 branch: feat/domains
 ---
 
@@ -45,4 +45,4 @@ Board Domeinen: top bar with *Controleer nu* and *Domein toevoegen*; key figures
 - [x] MCP tool with short answer
 - [x] Screen with loading, empty and error states, matches the board
 - [x] Docs page `docs/screens/domains.md`
-- [ ] Review (subagent)
+- [x] Review (subagent): offline decided by a well-known name, not by a broken domain; unchecked domains can be selected and removed; severity in the issue key; hand-typed names cleaned; SPF only for known mail hosts; RDAP body freed, clipboard errors, empty certificate, tokens

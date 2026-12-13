@@ -78,11 +78,16 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
     const domains = await act("add", "domains.add", { name: input });
     if (domains) (setInput(""), setAdding(false), setSelected(domains.names.at(-1)));
   };
-  const copy = (key: string, text: string) => navigator.clipboard.writeText(text).then(() => (setCopied(key), setTimeout(() => setCopied(undefined), 1500)));
+  const copy = (key: string, text: string) =>
+    navigator.clipboard.writeText(text).then(
+      () => (setCopied(key), setTimeout(() => setCopied(undefined), 1500)),
+      () => setFailed("Kopiëren lukte niet; selecteer de waarde en kopieer hem zelf."),
+    );
 
   const d = load.state === "ready" ? load.domains : undefined;
   const checks = d?.checks ?? [];
-  const current = checks.find((c) => c.name === selected) ?? checks[0];
+  const name = d?.names.includes(selected ?? "") ? selected! : d?.names[0];
+  const current = checks.find((c) => c.name === name);
   const detail = d && (d.names.length ? `${d.names.length === 1 ? "1 domein" : `${d.names.length} domeinen`}${d.checkedAt ? ` · gecontroleerd ${ago(d.checkedAt)}` : ""}` : undefined);
 
   const addForm = (
@@ -186,7 +191,7 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
               {tiles.map((t) => (
                 <div key={t.label} className="bg-bg px-4 py-3">
                   <div className="text-(length:--text-sm) font-medium text-fg-2">{t.label}</div>
-                  <div className={`mt-0.5 text-[18px] font-semibold tabular-nums ${t.state === "ok" ? "" : tone[t.state]}`}>{t.value}</div>
+                  <div className={`mt-0.5 text-(length:--text-lg) font-semibold tabular-nums ${t.state === "ok" ? "" : tone[t.state]}`}>{t.value}</div>
                   <div className="truncate text-fg-2">{t.sub}</div>
                 </div>
               ))}
@@ -203,14 +208,14 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
                   </tr>
                 </thead>
                 <tbody>
-                  {d.names.map((name) => {
-                    const c = checks.find((x) => x.name === name);
-                    const on = c && c === current;
+                  {d.names.map((row) => {
+                    const c = checks.find((x) => x.name === row);
+                    const on = name === row;
                     return (
-                      <tr key={name} className={`border-t border-line ${on ? "bg-surface-hover" : "hover:bg-surface"}`}>
+                      <tr key={row} className={`border-t border-line ${on ? "bg-surface-hover" : "hover:bg-surface"}`}>
                         <th scope="row" className={`px-4 py-2 text-(length:--text-sm) font-semibold ${mono}`}>
-                          <button type="button" aria-pressed={!!on} disabled={!c} onClick={() => setSelected(name)} className="w-full cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 disabled:cursor-default">
-                            {name}
+                          <button type="button" aria-pressed={on} onClick={() => setSelected(row)} className="w-full cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4">
+                            {row}
                           </button>
                         </th>
                         {!c ? (
@@ -266,11 +271,11 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
                 return (
                   <div key={key} className="border-t border-line pt-3">
                     <div className="mb-1 font-semibold">{f.title}: voeg dit record toe bij {where}</div>
-                    <dl className={`m-0 grid grid-cols-[64px_1fr] overflow-hidden rounded-(--radius-sm) border border-line text-(length:--text-sm) ${mono}`}>
+                    <dl className="m-0 grid grid-cols-[64px_1fr] overflow-hidden rounded-(--radius-sm) border border-line text-(length:--text-sm)">
                       {(["type", "naam", "waarde"] as const).map((label, i) => (
                         <div key={label} className="contents">
-                          <dt className={`bg-surface px-2.5 py-1.5 text-fg-2 ${i ? "border-t border-line" : ""}`}>{label}</dt>
-                          <dd className={`m-0 px-2.5 py-1.5 break-all ${i ? "border-t border-line" : ""}`}>{[f.record.type, f.record.name, f.record.value][i]}</dd>
+                          <dt className={`bg-surface px-2.5 py-1.5 font-(family-name:--font-sans) text-fg-2 ${i ? "border-t border-line" : ""}`}>{label}</dt>
+                          <dd className={`m-0 px-2.5 py-1.5 break-all ${mono} ${i ? "border-t border-line" : ""}`}>{[f.record.type, f.record.name, f.record.value][i]}</dd>
                         </div>
                       ))}
                     </dl>
@@ -306,6 +311,20 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
                 ))}
               <div className="border-t border-line pt-3">
                 <Button variant="ghost" isDisabled={busy !== undefined} onPress={() => act("remove", "domains.remove", { name: current.name }).then(() => setSelected(undefined))}>
+                  {busy === "remove" ? "Verwijderen…" : "Verwijderen"}
+                </Button>
+              </div>
+            </aside>
+          )}
+          {!current && name && (
+            <aside aria-label={name} className={`${card} flex max-w-[320px] min-w-0 flex-[1_1_280px] flex-col gap-3.5 p-4`}>
+              <div>
+                <div className="text-(length:--text-sm) font-medium text-fg-2">Domein</div>
+                <h2 className={`m-0 mt-0.5 text-(length:--text-md) font-semibold break-all ${mono}`}>{name}</h2>
+                <div className="text-fg-2">{busy === "check" || busy === "add" ? "Wordt gecontroleerd…" : "Nog niet gecontroleerd"}</div>
+              </div>
+              <div className="border-t border-line pt-3">
+                <Button variant="ghost" isDisabled={busy !== undefined} onPress={() => act("remove", "domains.remove", { name }).then(() => setSelected(undefined))}>
                   {busy === "remove" ? "Verwijderen…" : "Verwijderen"}
                 </Button>
               </div>

@@ -53,6 +53,7 @@ export function liveNet(): Net {
       const base = (await services()).find(([tlds]: [string[], string[]]) => tlds.includes(tld))?.[1].find((u: string) => u.startsWith("https:"));
       if (!base) return undefined;
       const r = await fetch(`${base.replace(/\/?$/, "/")}domain/${apex}`, { headers: { accept: "application/rdap+json" }, signal: AbortSignal.timeout(10_000) });
+      if (!r.ok) await r.body?.cancel(); // free the connection
       return { status: r.status, json: r.ok ? await r.json() : undefined };
     },
   };
@@ -109,6 +110,17 @@ export function providerOf(ns: string[]): DomainCheck["provider"] {
   return { name: apexOf(host) };
 }
 
+// The SPF record of the mail host the MX points to. Unknown hosts get none: a guess could send good mail to spam.
+export function spfFor(mx: string[]): string | undefined {
+  const hosts = mx.map(clean);
+  if (hosts.some((h) => h.endsWith("google.com") || h.endsWith("googlemail.com"))) return "v=spf1 include:_spf.google.com ~all";
+  if (hosts.some((h) => h.endsWith("mail.protection.outlook.com"))) return "v=spf1 include:spf.protection.outlook.com -all";
+  if (hosts.some((h) => h.endsWith("zoho.eu"))) return "v=spf1 include:zoho.eu ~all";
+  if (hosts.some((h) => h.endsWith("zoho.com"))) return "v=spf1 include:zoho.com ~all";
+  if (hosts.some((h) => h.endsWith("protonmail.ch"))) return "v=spf1 include:_spf.protonmail.ch ~all";
+  return undefined;
+}
+
 const DKIM_SELECTORS = ["google", "selector1", "selector2", "default", "k1", "k2", "s1", "s2", "dkim", "mail", "resend", "mandrill", "sig1", "protonmail", "fm1"];
 
 const daysLeft = (at: number, now: number) => Math.floor((at - now) / DAY);
@@ -152,6 +164,7 @@ export async function checkDomain(name: string, net: Net = liveNet(), now = Date
     if (result.dns.state !== "ok") return;
     try {
       const c = await net.cert(name);
+      if (!Number.isFinite(c.validTo)) return void (result.ssl = { state: "error", error: "Geen certificaat" });
       const days = daysLeft(c.validTo, now);
       const state: CheckState = c.error || days < 0 ? "error" : days < 14 ? "warning" : "ok";
       result.ssl = { state, expires: c.validTo, issuer: c.issuer, error: c.error ? (sslError[c.error] ?? c.error) : days < 0 ? "Certificaat verlopen" : undefined };
@@ -182,7 +195,8 @@ export async function checkDomain(name: string, net: Net = liveNet(), now = Date
   const mail = async () => {
     if (!isApex) return;
     try {
-      if (!(await net.mx(apex)).length) return; // no mail on this domain
+      const mx = await net.mx(apex);
+      if (!mx.length) return; // no mail on this domain
       const [txt, dmarcTxt, dkim] = await Promise.all([
         net.txt(apex),
         net.txt(`_dmarc.${apex}`),
@@ -191,7 +205,8 @@ export async function checkDomain(name: string, net: Net = liveNet(), now = Date
       const spf = txt.some((t) => /^v=spf1\b/i.test(t));
       const dmarc = dmarcTxt.some((t) => /^v=DMARC1\b/i.test(t));
       result.mail = { state: !spf || !dmarc ? "error" : dkim ? "ok" : "warning", spf, dkim, dmarc };
-      if (!spf) result.fixes.push({ title: "SPF ontbreekt", record: { type: "TXT", name: "@", value: "v=spf1 mx ~all" } });
+      const spfValue = spfFor(mx);
+      if (!spf && spfValue) result.fixes.push({ title: "SPF ontbreekt", record: { type: "TXT", name: "@", value: spfValue } });
       // p=none first: reports come in and no mail is lost; tighten to quarantine once the reports are clean.
       if (!dmarc) result.fixes.push({ title: "DMARC ontbreekt", record: { type: "TXT", name: "_dmarc", value: `v=DMARC1; p=none; rua=mailto:dmarc@${apex}` } });
     } catch (e) {

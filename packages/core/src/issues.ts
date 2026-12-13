@@ -37,8 +37,9 @@ export function buildIssues(components: ComponentInfo[] | undefined, git: GitOve
 const days = (at: number | undefined, now: number) => Math.floor(((at ?? now) - now) / 86_400_000);
 export function domainIssues(d: DomainCheck): Issue[] {
   const out: Issue[] = [];
+  // The severity is in the key: when a warning becomes an error, an ignored warning does not hide it.
   const add = (check: string, severity: Issue["severity"], title: string) =>
-    out.push({ key: `domain:${check}:${d.name}`, source: "domain", severity, title, place: { url: `https://${d.name}` }, area: "domains", at: d.checkedAt });
+    out.push({ key: `domain:${check}:${severity}:${d.name}`, source: "domain", severity, title, place: { url: `https://${d.name}` }, area: "domains", at: d.checkedAt });
   if (d.dns.state === "error") add("dns", "error", `${d.name}: ${d.dns.error ?? "geen DNS-record"}`);
   if (d.ssl.state === "error") add("ssl", "error", `SSL van ${d.name}: ${d.ssl.error ?? "ongeldig"}`);
   if (d.ssl.state === "warning") add("ssl", "warning", `SSL-certificaat van ${d.name} verloopt over ${days(d.ssl.expires, d.checkedAt)} dagen`);

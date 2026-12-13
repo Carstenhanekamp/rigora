@@ -6,7 +6,7 @@ Per domain of the project, one look tells whether DNS, SSL, registration and mai
 
 - **Key figures**: domains with a DNS record, the next SSL renewal, the next registration expiry, and the first mail problem.
 - **Table**: per domain where DNS points (`A → Vercel`, `CNAME → Cloudflare Tunnel`), days until the certificate expires, days until the registration expires, and SPF, DKIM and DMARC. Registration and mail are checked on the registrable domain only (`shop.nl`, not `www.shop.nl`).
-- **Detail**: the registrar and where the DNS lives. A missing SPF or DMARC record shows the exact record to add, with *Kopieer record* and *Open DNS bij …* for the provider's dashboard.
+- **Detail**: the registrar and where the DNS lives. A missing DMARC record, or a missing SPF record for a known mail host (Google, Microsoft 365, Zoho, Proton), shows the exact record to add, with *Kopieer record* and *Open DNS bij …* for the provider's dashboard.
 - **Controleer nu** checks again; otherwise the screen checks when the last result is older than a day.
 - **Domein toevoegen** takes a name or a URL; *Verwijderen* in the detail removes it.
 

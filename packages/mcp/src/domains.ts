@@ -10,7 +10,8 @@ export const DOMAIN_TTL = 86_400_000; // project document 2.8: daily
 
 // The domain names are shared in .rigora/config.json; the last results stay on this computer.
 const cacheFile = (root: string) => join(cacheDir(), `domains-${createHash("sha256").update(root).digest("hex").slice(0, 16)}.json`);
-const namesOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((n): n is string => typeof n === "string") : []);
+// Names as a user may have typed them in config.json by hand: cleaned like the app does, others left out.
+const namesOf = (value: unknown): string[] => [...new Set((Array.isArray(value) ? value : []).map((n) => (typeof n === "string" ? domainOf(n) : undefined)).filter((n): n is string => !!n))];
 
 export async function readDomains(root: string): Promise<DomainsOverview> {
   const names = namesOf((await readConfig(root).catch((): Record<string, unknown> => ({}))).domains);
@@ -24,7 +25,9 @@ export async function refreshDomains(root: string, only?: string[], net: Net = l
   const { names, checks } = await readDomains(root);
   const fresh = await checkDomains(only ? names.filter((n) => only.includes(n)) : names, net);
   // Every lookup failed without an answer: this computer is offline, not every domain broken. Keep the last results.
-  if (fresh.length && fresh.every((c) => c.dns.state === "error" && c.dns.error !== NO_RECORD)) throw new Error("Geen antwoord van DNS; ben je offline? De vorige controle blijft staan.");
+  // A broken domain (dead name servers) fails the same way, so a well-known name decides.
+  if (fresh.length && fresh.every((c) => c.dns.state === "error" && c.dns.error !== NO_RECORD) && !(await net.a("example.com").then((a) => a.length > 0, () => false)))
+    throw new Error("Geen antwoord van DNS; ben je offline? De vorige controle blijft staan.");
   const merged = names.map((n) => fresh.find((c) => c.name === n) ?? checks.find((c) => c.name === n)).filter((c): c is DomainCheck => !!c);
   await writeJson(cacheFile(root), merged);
   return readDomains(root);

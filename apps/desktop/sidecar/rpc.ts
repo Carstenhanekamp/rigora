@@ -11,6 +11,7 @@ import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
 import { join } from "node:path";
+import { buildPreview, clean, clearPreviews, record } from "./preview/index.ts";
 
 // JSON-RPC 2.0 over stdio, one message per line. Notifications (no id) go out through `notify`.
 export type Notify = (method: string, params: unknown) => void;
@@ -83,6 +84,17 @@ const listed = async (dir: string) => {
   return m;
 };
 
+// Plan 0018: only a component in the index can be a preview's entry; the bundler refuses files outside the project.
+// The list is kept per index update: every visible card asks for its preview.
+let previewList: { index: ProjectIndex; at: number; list: ReturnType<ProjectIndex["componentInfo"]> } | undefined;
+function previewComponent(params: any) {
+  if (!index) throw new Error("No project open");
+  if (previewList?.index !== index || previewList.at !== index.indexedAt) previewList = { index, at: index.indexedAt, list: index.componentInfo() };
+  const c = previewList.list.find((x) => x.file === params?.file && x.name === params?.name);
+  if (!c) throw new Error(`No component ${String(params?.file)}#${String(params?.name)}`);
+  return { index, c };
+}
+
 const methods: Record<string, Handler> = {
   "project.open": async (params, notify) => {
     const ticket = ++opens;
@@ -90,6 +102,7 @@ const methods: Record<string, Handler> = {
     if (ticket === opens) {
       root = project.path;
       stopDevServers(project.path);
+      clearPreviews();
       startIndex(project.path, notify);
     } // else a newer open won the race
     return project;
@@ -97,6 +110,21 @@ const methods: Record<string, Handler> = {
   "index.status": async () => status,
   "structure.get": async () => index?.structure() ?? null,
   "components.get": async () => index?.componentInfo() ?? null,
+  "preview.build": async (params) => {
+    const dir = projectRoot();
+    const { index, c } = previewComponent(params);
+    return buildPreview(dir, c, index.structure(), previewList!.list, { force: params?.force === true });
+  },
+  // How the render in the app's iframe went: { ok: true }, { ok: false, code: "render" | "timeout", detail },
+  // or { cancel: true } when the frame was removed before it answered.
+  "preview.result": async (params) => {
+    const dir = projectRoot();
+    const { c } = previewComponent(params);
+    const s = params?.status;
+    const status = s?.cancel === true ? null : s?.ok === true ? { ok: true as const } : { ok: false as const, code: s?.code === "timeout" ? ("timeout" as const) : ("render" as const), detail: clean(String(s?.detail ?? "")) };
+    record(dir, `${c.file}#${c.name}`, status);
+    return true;
+  },
   // Echte pagina: starts the project's dev script (or finds it running) only on the user's click.
   "devserver.open": async (params, notify) => openPage(projectRoot(), String(params?.route ?? "/"), notify),
   "devserver.cancel": async () => (cancelDevServer(projectRoot()), true),

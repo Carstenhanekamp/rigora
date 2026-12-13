@@ -1,4 +1,4 @@
-import type { Collection, Component, Field, IndexedFile, Route } from "@rigora/protocol";
+import type { Collection, Component, Field, IndexedFile, PreviewProps, Route } from "@rigora/protocol";
 import { Node, Project, SyntaxKind, type JsxOpeningElement, type ObjectLiteralExpression, type ParameterDeclaration, type SourceFile, type TypeNode } from "ts-morph";
 
 // Syntax only: no type checker, no other files. One in-memory project is reused per process.
@@ -19,6 +19,7 @@ export function parseFile(path: string, text: string): IndexedFile {
       client: /^["']use client["']/.test(sf.getStatements()[0]?.getText() ?? ""),
       named: namedImportsOf(sf),
       byExport: byExportOf(sf, exports),
+      uses: usesOf(sf),
     };
   } finally {
     project.removeSourceFile(sf);
@@ -76,8 +77,55 @@ function componentsOf(sf: SourceFile, file: string, exports: string[]): Componen
       shape: tags.slice(0, 40).join(">"),
       ...(tags[0] ? { root: tags[0] } : {}),
       ...(text ? { text: text.slice(0, 40) } : {}),
+      ...((fn as Node & { isAsync?: () => boolean }).isAsync?.() ? { async: true } : {}),
+      ...rootClassOf(fn),
     };
   });
+}
+
+// The literal className of the first intrinsic element: a page's `<main className="pg-features">`.
+function rootClassOf(fn: Node): { rootClass?: string } {
+  const el = fn.getFirstDescendant((d) => (Node.isJsxOpeningElement(d) || Node.isJsxSelfClosingElement(d)) && /^[a-z]/.test(d.getTagNameNode().getText()));
+  const attr = el && (Node.isJsxOpeningElement(el) || Node.isJsxSelfClosingElement(el)) ? el.getAttribute("className") : undefined;
+  const value = Node.isJsxAttribute(attr) ? literalProp(attr.getInitializer()) : undefined;
+  return typeof value === "string" && value.trim() ? { rootClass: value.trim() } : {};
+}
+
+// Per PascalCase tag, the first use whose props are all literals and whose children are only text.
+function usesOf(sf: SourceFile): Record<string, PreviewProps> {
+  const out: Record<string, PreviewProps> = {};
+  for (const el of sf.getDescendants()) {
+    if (!Node.isJsxOpeningElement(el) && !Node.isJsxSelfClosingElement(el)) continue;
+    const tag = el.getTagNameNode().getText();
+    if (!pascal.test(tag) || out[tag]) continue;
+    const props: PreviewProps = {};
+    let literalOnly = true;
+    for (const attr of el.getAttributes()) {
+      const value = Node.isJsxAttribute(attr) ? literalProp(attr.getInitializer()) : undefined;
+      if (value === undefined || !Node.isJsxAttribute(attr)) literalOnly = false;
+      else props[attr.getNameNode().getText()] = value;
+    }
+    const parent = el.getParent();
+    if (Node.isJsxOpeningElement(el) && Node.isJsxElement(parent)) {
+      const children = parent.getJsxChildren();
+      if (!children.every((c) => Node.isJsxText(c))) literalOnly = false;
+      const text = children.map((c) => c.getText()).join("").replace(/\s+/g, " ").trim();
+      if (text) props.children = text;
+    }
+    if (literalOnly) out[tag] = props;
+  }
+  return out;
+}
+
+// `x`, `x="a"`, `x={"a"}`, `x={1}`, `x={false}`; anything else is not a literal.
+function literalProp(init: Node | undefined): string | number | boolean | undefined {
+  if (init === undefined) return true;
+  if (Node.isStringLiteral(init)) return init.getLiteralValue();
+  if (!Node.isJsxExpression(init)) return undefined;
+  const e = init.getExpression();
+  if (Node.isNumericLiteral(e)) return e.getLiteralValue();
+  if (Node.isTrueLiteral(e) || Node.isFalseLiteral(e)) return e.getLiteralValue();
+  return literal(e);
 }
 
 type Prop = { name: string; optional: boolean; type?: string; node?: TypeNode };

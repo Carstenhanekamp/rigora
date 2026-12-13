@@ -1,6 +1,6 @@
 ---
 status: approved
-step: build
+step: check
 ---
 
 # 0018: Live component preview
@@ -37,3 +37,13 @@ Rigora bundles each component itself, separately from the project's own dev serv
 - Server components with data (needs the project's own server).
 - Editing props in the UI (Storybook controls), variants per prop.
 - Screens rendered without the project's dev server, background screenshots of screens.
+
+## Progress
+
+- [x] 1. Bundle (esbuild instead of Vite, decision 0019)
+- [x] 2. Shims
+- [x] 3. Props
+- [x] 4. Render
+- [x] 5. Detail panel
+- [x] 6. Screens, on request only (PR #22)
+- [x] 7. MCP

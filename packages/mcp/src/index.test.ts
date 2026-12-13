@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
-import type { GitOverview } from "@rigora/protocol";
-import { createMcpServer, formatGit } from "./index.ts";
+import type { ComponentInfo, GitOverview } from "@rigora/protocol";
+import { createMcpServer, formatComponents, formatGit } from "./index.ts";
 
 const fixtures = join(import.meta.dirname, "..", "..", "..", "fixtures");
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-mcp-"));
@@ -90,6 +90,20 @@ it("answers rigora_list_components with the list, the duplicates and one compone
   );
   const missing = await call({ path: "example-shop", name: "Nope" }, "rigora_list_components");
   expect(missing.isError).toBe(true);
+});
+
+it("says per component whether the live preview renders, and why not", () => {
+  const base = { props: [], propTypes: [], variants: [], shape: "", exported: true, screen: false, usedIn: [], similar: [], duplicate: false, example: { props: { title: "Fiets" }, from: "usage" as const } };
+  const list: ComponentInfo[] = [{ ...base, name: "Card", file: "Card.tsx" }, { ...base, name: "Feed", file: "Feed.tsx", async: true }, { ...base, name: "Nav", file: "Nav.tsx" }, { ...base, name: "Map", file: "Map.tsx" }];
+  const previews = { "Card.tsx#Card": { ok: true as const }, "Map.tsx#Map": { ok: false as const, code: "build" as const, detail: 'Could not resolve "leaflet"' } };
+  expect(formatComponents(list, undefined, false, 0, previews).split("\n").slice(1)).toEqual([
+    "Card  Card.tsx  used in 0  renders",
+    "Feed  Feed.tsx  used in 0  no preview, async server component",
+    "Nav   Nav.tsx  used in 0",
+    "Map   Map.tsx  used in 0  no preview, build failed",
+  ]);
+  expect(formatComponents(list, "Card", false, 0, previews)).toContain('Preview: renders with {"title":"Fiets"} (props from a use)');
+  expect(formatComponents(list, "Map", false, 0, previews)).toContain('Preview: no preview, build failed: Could not resolve "leaflet"');
 });
 
 it("formats rigora_git as one line per branch, and a branch with its commits", () => {

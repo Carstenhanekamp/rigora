@@ -2,6 +2,7 @@ import type { ComponentInfo, Project, SimilarComponent } from "@rigora/protocol"
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useState } from "react";
 import { openFile } from "./editor.ts";
+import { LivePreview, PreviewDetails } from "./Preview.tsx";
 import { LivePage } from "./LivePage.tsx";
 
 export type ComponentsLoad = { state: "loading" } | { state: "ready"; components: ComponentInfo[] } | { state: "error"; message: string };
@@ -89,14 +90,13 @@ export function ComponentsPage({
 
 function Card({ component: c, selected, onSelect }: { component: ComponentInfo; selected: boolean; onSelect: () => void }) {
   const border = selected ? "border-transparent shadow-[0_0_0_1.5px_var(--text-2)]" : c.duplicate ? "border-dashed border-warning-fg" : "border-line";
+  // The button lies over the card instead of around it: the preview's iframe may not sit inside a button.
   return (
-    <button
-      onClick={onSelect}
-      aria-current={selected ? "true" : undefined}
-      className={`flex flex-col overflow-hidden rounded-(--radius-md) border bg-bg text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${border}`}
-    >
+    <div className={`relative flex flex-col overflow-hidden rounded-(--radius-md) border bg-bg text-left has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-accent-4 ${border}`}>
       <div aria-hidden="true" className="flex h-24 items-center justify-center overflow-hidden bg-surface px-3">
-        <Sketch component={c} />
+        <LivePreview component={c}>
+          <Sketch component={c} />
+        </LivePreview>
       </div>
       <div className="w-full px-3 py-2.5">
         <div className="flex items-center justify-between gap-1.5">
@@ -107,11 +107,12 @@ function Card({ component: c, selected, onSelect }: { component: ComponentInfo; 
           {short(c.file)} · {c.screen ? c.usedIn[0] : count(c.usedIn.length, "scherm", "schermen")}
         </div>
       </div>
-    </button>
+      <button onClick={onSelect} aria-current={selected ? "true" : undefined} aria-label={c.name} title={c.file} className="absolute inset-0 outline-none" />
+    </div>
   );
 }
 
-// Decision 0009: a sketch from the JSX (outermost tag and first text), not a live render.
+// Decision 0009: a sketch from the JSX (outermost tag and first text); since decision 0017 the fallback for the live render.
 function Sketch({ component: c }: { component: ComponentInfo }) {
   const text = c.text ?? c.name;
   switch (c.root) {
@@ -180,6 +181,7 @@ function Details({
           </div>
         </div>
       )}
+      <PreviewDetails key={keyOf(c)} component={c} />
       <div className={section}>
         <div className="mb-1.5 font-semibold">Props</div>
         <div className={`${mono} text-(length:--text-sm) leading-[1.7] break-words whitespace-pre-line`}>{c.propTypes.join("\n") || "geen"}</div>

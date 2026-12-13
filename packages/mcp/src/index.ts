@@ -16,8 +16,8 @@ import { formatPackages, readPackages } from "./packages.ts";
 import { formatWorkflow, readWorkflow } from "./workflow.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
 import { currentReport, formatFindability, isFindStale, readFindability, refreshFindability } from "./findability.ts";
-import { cacheDir, ProjectIndex } from "@rigora/index";
-import type { Ci, ComponentInfo, GitOverview, IndexSummary, Issue, IssueArea, Structure, Who } from "@rigora/protocol";
+import { cacheDir, ProjectIndex, readPreviews } from "@rigora/index";
+import type { Ci, ComponentInfo, GitOverview, IndexSummary, Issue, IssueArea, PreviewStatus, Structure, Who } from "@rigora/protocol";
 import { z } from "zod";
 
 const frameworkLabel = { nextjs: "Next.js", unknown: "Unknown framework" } as const;
@@ -113,7 +113,16 @@ export async function memoryInstructions(root: string): Promise<string | undefin
 }
 
 // Without a name: counts and one line per component, PAGE at a time. With a name: its props, use and look-alikes.
-export function formatComponents(list: ComponentInfo[], name?: string, duplicates = false, cursor = 0): string {
+// Plan 0018: whether the live preview in the app renders. Screens are not previewed; untried components say nothing.
+const previewReasons = { screen: "screen", async: "async server component", private: "not exported", build: "build failed", render: "render failed", timeout: "render timed out", pending: "last render did not finish (it may have frozen the app)" } as const;
+function previewText(c: ComponentInfo, p: PreviewStatus | undefined, long: boolean): string | undefined {
+  const status: PreviewStatus | undefined = c.screen ? undefined : c.async ? { ok: false, code: "async" } : !c.exported ? { ok: false, code: "private" } : p;
+  if (!status) return undefined;
+  if (status.ok) return long ? `renders with ${JSON.stringify(c.example.props)} (props from ${c.example.from === "usage" ? "a use" : "the type"})` : "renders";
+  return `no preview, ${previewReasons[status.code]}${long && status.detail ? `: ${status.detail}` : ""}`;
+}
+
+export function formatComponents(list: ComponentInfo[], name?: string, duplicates = false, cursor = 0, previews: Record<string, PreviewStatus> = {}): string {
   const key = (c: ComponentInfo) => `${c.file}#${c.name}`;
   if (name) {
     const matches = list.filter((c) => c.name === name || key(c) === name);
@@ -126,6 +135,7 @@ export function formatComponents(list: ComponentInfo[], name?: string, duplicate
           ...(c.variants.length ? [`Variants: ${c.variants.join(", ")}`] : []),
           `Used in: ${c.usedIn.join(", ") || "no page"}`,
           ...(c.similar.length ? [`Looks like: ${c.similar.map((s) => `${s.key.split("#")[1]} (${s.key.split("#")[0]}, ${reasons[s.reason]})`).join(", ")}`] : []),
+          ...(previewText(c, previews[key(c)], true) ? [`Preview: ${previewText(c, previews[key(c)], true)}`] : []),
         ].join("\n"),
       )
       .join("\n\n");
@@ -135,7 +145,7 @@ export function formatComponents(list: ComponentInfo[], name?: string, duplicate
   const listed = duplicates ? list.filter((c) => c.duplicate) : list;
   const page = listed.slice(cursor, cursor + PAGE);
   const width = Math.max(0, ...page.map((c) => c.name.length));
-  const lines = page.map((c) => `${c.name.padEnd(width)}  ${c.file}  ${c.screen ? "screen " + c.usedIn[0] : `used in ${c.usedIn.length}`}${c.duplicate ? "  near-duplicate" : ""}`);
+  const lines = page.map((c) => `${c.name.padEnd(width)}  ${c.file}  ${c.screen ? "screen " + c.usedIn[0] : `used in ${c.usedIn.length}`}${c.duplicate ? "  near-duplicate" : ""}${previewText(c, previews[key(c)], false) ? `  ${previewText(c, previews[key(c)], false)}` : ""}`);
   const more = cursor + PAGE < listed.length ? [`More: cursor ${cursor + PAGE}`] : [];
   return [`${plural(list.length - screens, "component")} · ${plural(screens, "screen")} · ${plural(dupes, "near-duplicate")}`, ...lines, ...more].join("\n");
 }
@@ -248,7 +258,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_list_components",
     {
       description:
-        "React components and screens of the app, to reuse what exists: without a name, the list with where each is used and which look like copies; with a name, its props with types, variants, the pages that use it and its look-alikes.",
+        "React components and screens of the app, to reuse what exists: without a name, the list with where each is used, which look like copies and whether the app's live preview renders them; with a name, its props with types, variants, the pages that use it, its look-alikes and why a preview fails.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         name: z.string().optional().describe('Component name, or "file#Name" when the name is not unique'),
@@ -258,7 +268,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
     async ({ path, name, duplicates, cursor }) => {
       try {
-        return text(await withIndex(cwd, path, (_project, index) => formatComponents(index.componentInfo(), name, duplicates, cursor)));
+        return text(await withIndex(cwd, path, (_project, index) => formatComponents(index.componentInfo(), name, duplicates, cursor, readPreviews(index.root))));
       } catch (error) {
         return failure(error);
       }

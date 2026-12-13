@@ -17,6 +17,7 @@ const comp = (name: string, usedIn: string[], similar: string[] = [], duplicate 
   usedIn,
   similar: similar.map((k) => ({ key: `components/${k}.tsx#${k}`, reason: "name" as const })),
   duplicate,
+  example: { props: {}, from: "type" },
 });
 
 const git = {

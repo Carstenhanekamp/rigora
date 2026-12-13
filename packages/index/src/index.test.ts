@@ -41,7 +41,7 @@ describe("ProjectIndex", () => {
       ["ProductPage", ["params"]],
     ]);
     expect(index.collections).toEqual([
-      { slug: "orders", file: "collections/Orders.ts", fields: [{ name: "product", type: "relationship" }, { name: "quantity", type: "number" }] },
+      { slug: "orders", file: "collections/Orders.ts", fields: [{ name: "product", type: "relationship", relationTo: ["products"] }, { name: "quantity", type: "number" }] },
       { slug: "products", file: "collections/Products.ts", fields: [{ name: "title", type: "text" }, { name: "price", type: "number" }] },
       { slug: "settings", file: "globals/Settings.ts", fields: [{ name: "shopName", type: "text" }], global: true },
     ]);

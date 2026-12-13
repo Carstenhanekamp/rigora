@@ -13,9 +13,10 @@ import { buildStructure } from "./structure.ts";
 export { parseFile, routeOf };
 export { buildStructure, matchesRoute, resolveImport } from "./structure.ts";
 export { buildComponents } from "./components.ts";
+export { diffTables, parsePrisma, payloadTables, payloadTablesOf } from "./datamodel.ts";
 
 // Bump when parseFile's output changes, so old cache rows are thrown away.
-const SCHEMA = 6;
+const SCHEMA = 7;
 const sourceFile = /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/;
 const skipDirs = new Set(["node_modules", "dist", "build", "out", "coverage", "target"]);
 // Hidden folders (.git, .next, .claude/worktrees, ...) and the folders above are never app source.

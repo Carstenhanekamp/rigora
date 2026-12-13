@@ -2,7 +2,7 @@ import type { GitOverview } from "@rigora/protocol";
 import { readGit, remoteName } from "./git.ts";
 import { GhMissing, readGitHub, type Run } from "./github.ts";
 
-export { fetchRemote, readCommitFiles, readGit, remoteName, whoOf } from "./git.ts";
+export { fetchRemote, prismaPath, readCommitFiles, readGit, remoteName, schemaFilesAt, whoOf } from "./git.ts";
 export { ciOf, findBin, GhMissing, ghRun, readGitHub, type Run } from "./github.ts";
 
 // gh answers are slow (several calls); keep each for ttl ms. Local Git is read fresh every time.

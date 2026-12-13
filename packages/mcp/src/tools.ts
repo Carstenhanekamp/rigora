@@ -22,6 +22,7 @@ export const TOOLS: ToolMeta[] = [
   { name: "rigora_git", module: "Git", answer: "samenvatting · 10 branches", profiles: ["build", "ship"] },
   { name: "rigora_read_memory", module: "Geheugen", answer: "titels, details op verzoek", profiles: ["design", "build", "ship"] },
   { name: "rigora_log_decision", module: "Geheugen", answer: "bevestiging", profiles: ["design", "build"] },
+  { name: "rigora_get_db_schema", module: "Database", answer: "één regel per tabel", profiles: ["design", "build"] },
 ];
 
 export interface McpConfig {

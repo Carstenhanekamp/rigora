@@ -8,6 +8,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { activeTools, readMcpConfig } from "./tools.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
+import { formatWorkflow, readWorkflow } from "./workflow.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import type { Ci, ComponentInfo, GitOverview, IndexSummary, Issue, IssueArea, Structure, Who } from "@rigora/protocol";
@@ -387,6 +388,27 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
   );
 
+  register(
+    "rigora_workflow",
+    {
+      description:
+        "The workflow (Ontwerpen, Bouwen, Checken, Testen, Uitrollen) per running feature: without a feature, one line per feature with its branch, step and failing checks; with a feature (branch, plan path or title), its steps and the checklist of the current step, with the last lines of a failing check. Features come from the plans in .rigora/plans/.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        feature: z.string().optional().describe('Branch, plan path or part of the title, for example "feat/blog"'),
+      },
+    },
+    async ({ path, feature }) => {
+      try {
+        const project = await readProject(resolve(cwd, path ?? "."));
+        const overview = await readGit(project.path).catch(() => undefined);
+        return text(formatWorkflow(await readWorkflow(project.path, overview), feature));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
   return server;
 }
 
@@ -411,5 +433,6 @@ function recordCall(client: string, tool: string) {
 
 export { connectClient, mcpTools, readMcpOverview } from "./clients.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
+export { formatWorkflow, readWorkflow, runChecks, STEPS, stepLabel, syncAgents } from "./workflow.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

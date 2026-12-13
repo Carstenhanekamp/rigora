@@ -164,11 +164,11 @@ export interface GitFile {
   removed: number;
 }
 
-export type IssueArea = "structure" | "components" | "git" | "domains" | "security";
+export type IssueArea = "structure" | "components" | "git" | "domains" | "security" | "findability";
 
 export interface Issue {
   key: string; // source + rule + place, stable across scans
-  source: "index" | "git" | "domain" | "scanner";
+  source: "index" | "git" | "domain" | "scanner" | "findability";
   severity: "error" | "warning";
   title: string;
   place: { file?: string; line?: number; branch?: string; url?: string };
@@ -396,4 +396,75 @@ export interface HostingEnv extends EnvironmentConfig {
 export interface HostingOverview {
   environments: HostingEnv[];
   github: { state: "ok" } | { state: "off"; reason: string };
+}
+
+// Vindbaarheid (5.1, 5.2, plan 0020): rules over the live site's pages and public files.
+export type FindGroup = "seo" | "tech" | "ai"; // Zoekmachines, Techniek, AI-antwoorden
+export type FindCategory = "index" | "sitemap" | "canonical" | "redirect" | "robots" | "speed" | "schema" | "links" | "img" | "meta" | "mobile" | "https" | "content";
+
+export interface FindRule {
+  id: string; // "title-long"; the same id on every page, so problems group
+  group: FindGroup;
+  category: FindCategory;
+  state: "ok" | "warning" | "error";
+  text: string; // "Titel 72 tekens"
+  sub?: string;
+}
+
+export interface FindPage {
+  path: string; // "/blog/hello"
+  state: "ok" | "noindex" | "redirect" | "error"; // only ok pages get scores
+  status: number;
+  to?: string; // where a redirect ends
+  title?: string;
+  description?: string;
+  schema: string[]; // JSON-LD @types
+  rules: FindRule[];
+  seo?: number;
+  geo?: number;
+  source?: { kind: "code" | "cms"; file: string; collection?: string };
+}
+
+export interface FindIssue {
+  rule: string;
+  category: FindCategory;
+  severity: "error" | "warning";
+  title: string; // "Meta-description ontbreekt"
+  paths: string[]; // pages it hits; empty for the site as a whole
+  file?: string; // the file to change, when all pages share one
+  cms?: string; // the Payload collection, when the content comes from there
+}
+
+export interface FindBot {
+  name: string; // "OAI-SearchBot"
+  org: string;
+  kind: "search" | "user" | "training";
+  allowed: boolean;
+}
+
+export interface FindSpeed {
+  source: "field" | "lab"; // field: real visitors (CrUX); lab: one Lighthouse run
+  lcp?: number; // ms
+  inp?: number; // ms, field only
+  cls?: number;
+}
+
+export interface FindabilityReport {
+  site: string; // "https://example.com"
+  checkedAt: number;
+  pages: FindPage[];
+  issues: FindIssue[]; // errors first, then by pages hit
+  passed: { category: FindCategory; text: string }[]; // site checks that are in order
+  robots: { found: boolean; sitemaps: string[] };
+  sitemap: { found: boolean; urls: number };
+  llms: { found: boolean; linked: number }; // linked: crawled pages llms.txt links to
+  bots: FindBot[];
+  speed?: FindSpeed | { error: string };
+  health?: number; // mean SEO score of the indexable pages
+  geo?: number;
+}
+
+export interface FindabilityOverview {
+  site?: string; // undefined: no production address and no domain
+  report?: FindabilityReport; // last crawl, may be of another address
 }

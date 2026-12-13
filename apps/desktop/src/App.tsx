@@ -7,6 +7,7 @@ import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { DatabasePage } from "./Database.tsx";
 import { DomainsPage } from "./Domains.tsx";
+import { FindabilityPage } from "./Findability.tsx";
 import { WorkflowsPage } from "./Workflows.tsx";
 import { HostingPage } from "./Hosting.tsx";
 import { SecurityPage } from "./Security.tsx";
@@ -132,6 +133,16 @@ const navItems: NavItem[] = [
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="10" cy="10" r="7.5" />
         <path d="M2.5 10h15M10 2.5c2.2 2.1 3.3 4.6 3.3 7.5s-1.1 5.4-3.3 7.5c-2.2-2.1-3.3-4.6-3.3-7.5S7.8 4.6 10 2.5z" />
+      </svg>
+    ),
+  },
+  {
+    id: "findability",
+    label: "Vindbaarheid",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="8.5" cy="8.5" r="5" />
+        <path d="m12.2 12.2 4.8 4.8" />
       </svg>
     ),
   },
@@ -279,12 +290,14 @@ export function App() {
   const openIssues = issues.state === "ready" ? issues.issues.filter((i) => !i.ignored) : [];
   const domainIssues = openIssues.filter((i) => i.area === "domains");
   const securityIssues = openIssues.filter((i) => i.area === "security");
+  const findabilityIssues = openIssues.filter((i) => i.area === "findability");
   const counts: Record<string, Partial<NavItem>> = {
     issues: { count: openIssues.length, countTone: openIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     components: { count: duplicates },
     git: { count: failing },
     domains: { count: domainIssues.length, countTone: domainIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     security: { count: securityIssues.length, countTone: securityIssues.some((i) => i.severity === "error") ? "error" : "warning" },
+    findability: { count: findabilityIssues.length, countTone: findabilityIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     memory: { count: memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "inbox").length : 0 },
   };
   const nav = navItems.map((item) => ({ ...item, ...counts[item.id] }));
@@ -349,6 +362,8 @@ export function App() {
           <HostingPage key={project.path} project={project} />
         ) : project && page === "domains" ? (
           <DomainsPage key={project.path} project={project} onChange={fetchIssues} />
+        ) : project && page === "findability" ? (
+          <FindabilityPage key={project.path} project={project} onChange={fetchIssues} onNavigate={navigate} />
         ) : project && page === "mcp" ? (
           <McpPage key={project.path} project={project} />
         ) : project && page === "overview" ? (

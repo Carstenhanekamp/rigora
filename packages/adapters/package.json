@@ -9,6 +9,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@rigora/checks": "workspace:*",
     "@rigora/protocol": "workspace:*"
   }
 }

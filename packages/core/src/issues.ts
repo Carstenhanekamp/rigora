@@ -5,7 +5,7 @@ import { writeJson } from "./write.ts";
 
 // Every finding as one kind of object (project document 2.5). Errors first, then newest first.
 export function buildIssues(components: ComponentInfo[] | undefined, git: GitOverview | null | undefined, domains: DomainCheck[] = [], findings: Finding[] = [], findability: FindReport[] = []): Issue[] {
-  const issues: Issue[] = [...findings.map(findingIssue), ...domains.flatMap(domainIssues), ...findability.flatMap((r) => findabilityIssues(r, findability.length > 1))];
+  const issues: Issue[] = [...findings.map(findingIssue), ...domains.flatMap(domainIssues), ...findability.flatMap((r) => findabilityIssues(r))];
   for (const b of git?.branches ?? [])
     if (b.ci === "failed")
       issues.push({
@@ -51,18 +51,19 @@ export function domainIssues(d: DomainCheck): Issue[] {
   return out;
 }
 
-// primary: the first site in the list (plan 0025); its keys stay as they were with one site.
-type FindReport = { issues: FindIssue[]; site: string; checkedAt: number; primary?: boolean };
+// named: more than one site is set (plan 0025), so titles carry the host. primary: the first site in the list;
+// its keys stay as they were with one site.
+type FindReport = { issues: FindIssue[]; site: string; checkedAt: number; named?: boolean; primary?: boolean };
 
 // One issue per failing findability rule, with all pages it hits (plan 0020). With several sites (plan 0025)
 // the host leads the title, and the other sites' keys hold it, so one rule on two sites stays two issues
 // and an issue ignored on the first site stays ignored when a second is added.
-export const findabilityIssues = (r: FindReport, named = false): Issue[] =>
+export const findabilityIssues = (r: FindReport): Issue[] =>
   r.issues.filter((i) => !i.screenOnly).map((i) => ({
-    key: named && !r.primary ? `findability:${new URL(r.site).host}:${i.rule}:${i.severity}` : `findability:${i.rule}:${i.severity}`,
+    key: r.named && !r.primary ? `findability:${new URL(r.site).host}:${i.rule}:${i.severity}` : `findability:${i.rule}:${i.severity}`,
     source: "findability",
     severity: i.severity,
-    title: (named ? `${new URL(r.site).host}: ` : "") + (i.paths.length > 1 ? `${i.title} (${i.paths.length} pagina's)` : i.title),
+    title: (r.named ? `${new URL(r.site).host}: ` : "") + (i.paths.length > 1 ? `${i.title} (${i.paths.length} pagina's)` : i.title),
     place: { ...(i.file ? { file: i.file } : {}), url: r.site + (i.paths.length === 1 ? i.paths[0] : "") },
     area: "findability",
     at: r.checkedAt,

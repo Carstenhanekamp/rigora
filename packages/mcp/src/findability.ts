@@ -29,11 +29,20 @@ export const siteUrlOf = (input: string) => {
   const url = URL.canParse(/^[a-z]+:\/\//i.test(s) ? s : `https://${s}`) ? new URL(/^[a-z]+:\/\//i.test(s) ? s : `https://${s}`) : undefined;
   return url && /^https?:$/.test(url.protocol) && domainOf(url.hostname) ? url.origin : undefined;
 };
-const dedupe = (sites: string[]) => sites.filter((s, i) => sites.findIndex((x) => bare(new URL(x).hostname) === bare(new URL(s).hostname)) === i);
+// One pass: the first entry of each host wins, with or without www.
+const dedupe = (sites: string[]) => {
+  const seen = new Set<string>();
+  return sites.filter((s) => {
+    const host = bare(new URL(s).hostname);
+    return !seen.has(host) && !!seen.add(host);
+  });
+};
+const READ_AT_MOST = 50; // a long hand-edited list is cut before any parsing
 
 // For saving: every entry must be a site, and at most MAX_SITES remain after duplicates go.
 export function cleanSites(input: unknown): string[] {
   if (!Array.isArray(input)) throw new Error("Geen lijst met sites");
+  if (input.length > READ_AT_MOST) throw new Error(`Hoogstens ${MAX_SITES} sites`);
   const sites = input.map((x) => {
     const url = typeof x === "string" ? siteUrlOf(x) : undefined;
     if (!url) throw new Error(`${String(x)} is geen adres van een site (https://…)`);
@@ -44,11 +53,12 @@ export function cleanSites(input: unknown): string[] {
   return unique;
 }
 
-// As saved in config.json; a hand-edited list is cleaned without failing. undefined: no list saved.
+// As saved in config.json; a hand-edited list is cleaned without failing. undefined: no list saved (also an empty one).
 async function savedSites(root: string): Promise<string[] | undefined> {
   const value = ((await readConfig(root).catch((): Record<string, unknown> => ({}))).findability as { sites?: unknown } | undefined)?.sites;
   if (!Array.isArray(value)) return undefined;
-  return dedupe(value.map((x) => (typeof x === "string" ? siteUrlOf(x) : undefined)).filter((x): x is string => !!x)).slice(0, MAX_SITES);
+  const sites = dedupe(value.slice(0, READ_AT_MOST).map((x) => (typeof x === "string" ? siteUrlOf(x) : undefined)).filter((x): x is string => !!x)).slice(0, MAX_SITES);
+  return sites.length ? sites : undefined;
 }
 
 export async function setSites(root: string, input: unknown): Promise<string[]> {
@@ -90,10 +100,11 @@ export function pickSite(sites: string[], site: string): string {
   return hit;
 }
 
-// The current report of every site, for the Issues page; the first site in the list is marked primary.
-export async function readFindabilityReports(root: string): Promise<(FindabilityReport & { primary: boolean })[]> {
+// The current report of every site, for the Issues page. primary: the first site in the list; named: more than one site is set.
+export async function readFindabilityReports(root: string): Promise<(FindabilityReport & { primary: boolean; named: boolean })[]> {
   const { sites } = await readFindability(root);
-  return (await Promise.all(sites.map(async (s, i) => ((r) => r && { ...r, primary: i === 0 })(await readCache(root, s))))).filter((r) => !!r);
+  const named = sites.length > 1;
+  return (await Promise.all(sites.map(async (s, i) => ((r) => r && { ...r, primary: i === 0, named })(await readCache(root, s))))).filter((r) => !!r);
 }
 
 // Only a report of the current site counts; an old one of another address is left out.
@@ -138,7 +149,9 @@ export async function refreshFindability(root: string, routes: Parameters<typeof
   if (!target) return readFindability(root);
   const { paths, sourceOf } = sourcesOf(routes);
   const report = buildReport(await crawlSite(target, paths, web, Date.now(), speed), sourceOf);
-  await writeJson(cacheFile(root, target), report);
+  // A crawl that started later (a click while the automatic one ran) and finished first is kept.
+  const newer = await readCache(root, target);
+  if (!newer || newer.checkedAt <= report.checkedAt) await writeJson(cacheFile(root, target), report);
   return readFindability(root, target);
 }
 

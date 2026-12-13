@@ -534,32 +534,38 @@ function SitesDialog({ isOpen, initial, onClose, onSaved }: { isOpen: boolean; i
 
 export function FindabilityPage({ project, onChange, onNavigate }: { project: Project; onChange: () => void; onNavigate: (page: string) => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [crawling, setCrawling] = useState<string>(); // the site being crawled
+  const [crawling, setCrawling] = useState<ReadonlySet<string>>(new Set()); // sites being crawled
   const [failed, setFailed] = useState<string>(); // shown in the top bar, or in the state when there is no report
   const [tab, setTab] = useState<Tab>("overview");
   const [editing, setEditing] = useState(false);
   const shown = useRef<string | undefined>(undefined); // answers for a site that is no longer shown are dropped
+  const custom = useRef(false); // a saved list is shown: a result of the automatic choice no longer applies
+  const running = useRef(new Set<string>()); // one crawl per site at a time
 
   // speed: only from a click; the automatic crawl sends nothing to PageSpeed Insights (plan 0020).
   const crawl = async (d: FindabilityOverview, speed: boolean) => {
     const site = d.site;
-    setCrawling(site);
+    if (!site || running.current.has(site)) return;
+    running.current.add(site);
+    setCrawling(new Set(running.current));
     setFailed(undefined);
     try {
       const data = await call<FindabilityOverview>("findability.check", { speed, ...(d.custom ? { site } : {}) });
-      if (shown.current === site || !d.custom) {
+      if (shown.current === site && (d.custom || !custom.current)) {
         shown.current = data.site;
         setLoad({ state: "ready", data });
       }
       onChange(); // the issue list and its badge
     } catch (e) {
-      if (shown.current === site) setFailed(`Crawlen mislukt: ${(e as Error).message}`);
+      if (shown.current === site && (d.custom || !custom.current)) setFailed(`Crawlen mislukt: ${(e as Error).message}`);
     } finally {
-      setCrawling((c) => (c === site ? undefined : c));
+      running.current.delete(site);
+      setCrawling(new Set(running.current));
     }
   };
   const show = (data: FindabilityOverview) => {
     shown.current = data.site;
+    custom.current = data.custom;
     setFailed(undefined);
     setLoad({ state: "ready", data });
     if (isStale(data)) crawl(data, false);
@@ -578,7 +584,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
   const d = load.state === "ready" ? load.data : undefined;
   const r = d?.report && d.report.site === d.site ? d.report : undefined;
   const host = d?.site ? hostOf(d.site) : "";
-  const busy = !!crawling && crawling === d?.site;
+  const busy = !!d?.site && crawling.has(d.site);
   const onOpen = (file: string) => void openFile(project.path, file).catch((e) => setFailed(String(e)));
   const many = (d?.sites.length ?? 0) > 1;
 

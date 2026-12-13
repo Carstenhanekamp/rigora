@@ -1,0 +1,40 @@
+{
+  "id": "playwright",
+  "name": "Playwright",
+  "category": "Testen",
+  "detect": {
+    "packages": ["@playwright/test", "playwright"],
+    "files": ["playwright.config.ts", "playwright.config.js", "playwright.config.mjs"]
+  },
+  "devPackages": ["@playwright/test"],
+  "scripts": { "test:e2e": "playwright test" },
+  "files": [
+    {
+      "path": "playwright.config.ts",
+      "lines": [
+        "import { defineConfig, devices } from \"@playwright/test\";",
+        "",
+        "export default defineConfig({",
+        "  testDir: \"./e2e\",",
+        "  testMatch: \"**/*.e2e.ts\", // not *.spec.ts, so Vitest and Jest leave these alone",
+        "  use: { baseURL: \"http://localhost:3000\" },",
+        "  webServer: { command: \"{{devCommand}}\", url: \"http://localhost:3000\", reuseExistingServer: true },",
+        "  projects: [{ name: \"chromium\", use: { ...devices[\"Desktop Chrome\"] } }],",
+        "});"
+      ]
+    },
+    {
+      "path": "e2e/home.e2e.ts",
+      "lines": [
+        "import { expect, test } from \"@playwright/test\";",
+        "",
+        "test(\"home page loads\", async ({ page }) => {",
+        "  const response = await page.goto(\"/\");",
+        "  expect(response?.ok()).toBe(true);",
+        "});"
+      ]
+    }
+  ],
+  "append": [{ "path": ".gitignore", "lines": ["/test-results/", "/playwright-report/", "/playwright/.cache/"] }],
+  "exec": [["playwright", "install", "chromium"]]
+}

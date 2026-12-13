@@ -3,6 +3,7 @@ import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnore
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
+import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
@@ -221,6 +222,13 @@ const methods: Record<string, Handler> = {
     await disconnectVisitors(dir);
     return readVisitors(dir, layouts());
   },
+  // Pakketten (plan 0022): get reads only; install applies the changes the user saw (same key), on their click.
+  "packages.get": async () => (root ? readPackages(root, index?.structure().routes ?? []) : null),
+  "packages.install": async (params) => {
+    const dir = projectRoot();
+    return installRecipe(dir, String(params?.id ?? ""), String(params?.key ?? ""), index?.structure().routes ?? []);
+  },
+  "packages.retry": async (params) => retryExec(projectRoot(), String(params?.id ?? "")),
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.
   "mcp.set": async (params) => {

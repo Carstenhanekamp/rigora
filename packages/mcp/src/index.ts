@@ -11,6 +11,7 @@ import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./se
 import { formatDataModel, readDataModel } from "./datamodel.ts";
 import { formatHosting, readHosting } from "./hosting.ts";
 import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts";
+import { formatPackages, readPackages } from "./packages.ts";
 import { formatWorkflow, readWorkflow } from "./workflow.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
 import { cacheDir, ProjectIndex } from "@rigora/index";
@@ -512,6 +513,25 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
   );
 
+  register(
+    "rigora_packages",
+    {
+      description:
+        "Recipes of the quick installer (sitemap and robots.txt, llms.txt, Playwright, Rybbit) and which ones the project already has. Without id, one line each; with an id, exactly what installing it would change. Read-only: installing is a click in Rigora.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        id: z.string().optional().describe('Recipe id, for example "playwright"'),
+      },
+    },
+    async ({ path, id }) => {
+      try {
+        return text(await withIndex(cwd, path, async (project, index) => formatPackages(await readPackages(project.path, index.structure().routes), id)));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
   return server;
 }
 
@@ -543,4 +563,5 @@ export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnv
 export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, STEPS, stepLabel, syncAgents } from "./workflow.ts";
 export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, readVisitors } from "./visitors.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
+export { formatPackages, installRecipe, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

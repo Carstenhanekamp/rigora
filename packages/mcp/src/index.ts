@@ -14,6 +14,7 @@ import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts"
 import { formatPackages, readPackages } from "./packages.ts";
 import { formatWorkflow, readWorkflow } from "./workflow.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
+import { currentReport, formatFindability, isFindStale, readFindability, refreshFindability } from "./findability.ts";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import type { Ci, ComponentInfo, GitOverview, IndexSummary, Issue, IssueArea, Structure, Who } from "@rigora/protocol";
 import { z } from "zod";
@@ -179,7 +180,7 @@ export function formatGit(o: GitOverview, branch?: string, now = Date.now()): st
   return lines.join("\n");
 }
 
-const areaText: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", git: "Git", domains: "Domeinen", security: "Beveiliging" };
+const areaText: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", git: "Git", domains: "Domeinen", security: "Beveiliging", findability: "Vindbaarheid" };
 
 // Counts, then one line per issue: severity, title, place, the screen it belongs to.
 export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored = false): string {
@@ -280,7 +281,8 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         const overview = await readGit(project.path).catch(() => undefined);
         const domains = (await readDomains(project.path)).checks;
         const findings = (await readSecurity(project.path)).runs.flatMap((r) => r.findings);
-        return text(formatIssues(withIgnored(buildIssues(components, overview, domains, findings), await readIgnored(project.path)), severity, ignored));
+        const findability = currentReport(await readFindability(project.path));
+        return text(formatIssues(withIgnored(buildIssues(components, overview, domains, findings, findability), await readIgnored(project.path)), severity, ignored));
       } catch (error) {
         return failure(error);
       }
@@ -492,6 +494,29 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
   );
 
   register(
+    "rigora_findability",
+    {
+      description:
+        "How findable the live site is for search engines and AI answers: health and GEO score, then one line per problem (title length, meta description, H1, canonical, sitemap, robots.txt, structured data, AI crawlers, speed) with the pages it hits and the file to change. With page, that page's rules. Reads the production site; results are at most a day old unless fresh is set (a crawl takes up to a minute).",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        page: z.string().optional().describe('Page path, for example "/blog/hello"'),
+        fresh: z.boolean().optional().describe("Crawl the site again now"),
+      },
+    },
+    async ({ path, page, fresh }) => {
+      try {
+        const [project, routes] = await withIndex(cwd, path, (project, index) => [project, index.structure().routes] as const);
+        const known = await readFindability(project.path);
+        // PageSpeed only on fresh: the automatic daily crawl sends nothing to Google.
+        return text(formatFindability(fresh || isFindStale(known) ? await refreshFindability(project.path, routes, undefined, !!fresh) : known, page));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  register(
     "rigora_visitors",
     {
       description:
@@ -563,5 +588,6 @@ export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnv
 export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, STEPS, stepLabel, syncAgents } from "./workflow.ts";
 export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, readVisitors } from "./visitors.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
+export { currentReport, formatFindability, isFindStale, readFindability, refreshFindability, sitesOf, sourcesOf } from "./findability.ts";
 export { formatPackages, installRecipe, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

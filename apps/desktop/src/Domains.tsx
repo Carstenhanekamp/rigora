@@ -15,7 +15,7 @@ const daysTo = (at: number) => Math.floor((at - Date.now()) / DAY);
 const daysText = (d: number) => (d === 1 ? "1 dag" : `${d} dagen`);
 const tone: Record<CheckState, string> = { ok: "", warning: "text-warning-fg", error: "text-error-fg", none: "text-fg-2" };
 
-function Mark({ state, children }: { state: CheckState; children: ReactNode }) {
+export function Mark({ state, children }: { state: CheckState; children: ReactNode }) {
   if (state === "none") return <span className="text-fg-2">{children}</span>;
   const ok = state === "ok";
   return (

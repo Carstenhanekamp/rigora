@@ -1,0 +1,10 @@
+{
+  "loadingExperience": {
+    "metrics": {
+      "LARGEST_CONTENTFUL_PAINT_MS": { "percentile": 2400, "category": "FAST" },
+      "INTERACTION_TO_NEXT_PAINT": { "percentile": 160, "category": "FAST" },
+      "CUMULATIVE_LAYOUT_SHIFT_SCORE": { "percentile": 6, "category": "FAST" }
+    }
+  },
+  "lighthouseResult": { "audits": { "largest-contentful-paint": { "numericValue": 3000 } } }
+}

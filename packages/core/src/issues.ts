@@ -1,11 +1,11 @@
-import type { ComponentInfo, DomainCheck, GitOverview, Issue, Finding } from "@rigora/protocol";
+import type { ComponentInfo, DomainCheck, FindIssue, GitOverview, Issue, Finding } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeJson } from "./write.ts";
 
 // Every finding as one kind of object (project document 2.5). Errors first, then newest first.
-export function buildIssues(components: ComponentInfo[] | undefined, git: GitOverview | null | undefined, domains: DomainCheck[] = [], findings: Finding[] = []): Issue[] {
-  const issues: Issue[] = [...findings.map(findingIssue), ...domains.flatMap(domainIssues)];
+export function buildIssues(components: ComponentInfo[] | undefined, git: GitOverview | null | undefined, domains: DomainCheck[] = [], findings: Finding[] = [], findability: { issues: FindIssue[]; site: string; checkedAt: number } | undefined = undefined): Issue[] {
+  const issues: Issue[] = [...findings.map(findingIssue), ...domains.flatMap(domainIssues), ...(findability ? findabilityIssues(findability) : [])];
   for (const b of git?.branches ?? [])
     if (b.ci === "failed")
       issues.push({
@@ -50,6 +50,18 @@ export function domainIssues(d: DomainCheck): Issue[] {
   if (d.mail.dkim === false) add("dkim", "warning", `DKIM niet gevonden op ${d.name}`);
   return out;
 }
+
+// One issue per failing findability rule, with all pages it hits (plan 0020).
+export const findabilityIssues = (r: { issues: FindIssue[]; site: string; checkedAt: number }): Issue[] =>
+  r.issues.filter((i) => !i.screenOnly).map((i) => ({
+    key: `findability:${i.rule}:${i.severity}`,
+    source: "findability",
+    severity: i.severity,
+    title: i.paths.length > 1 ? `${i.title} (${i.paths.length} pagina's)` : i.title,
+    place: { ...(i.file ? { file: i.file } : {}), url: r.site + (i.paths.length === 1 ? i.paths[0] : "") },
+    area: "findability",
+    at: r.checkedAt,
+  }));
 
 // Four severities become two (memory 0014). The key matches the one the Beveiliging screen ignores with.
 export const findingIssue = (f: Finding): Issue => ({

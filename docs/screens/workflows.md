@@ -16,7 +16,7 @@ Every change follows the same steps: Ontwerpen, Bouwen, Checken, Testen, Uitroll
 | Testen | the `test` and `e2e` scripts, CI, by hand on staging (by you) |
 | Uitrollen | pull request, CI, merge (a click on Git) |
 
-- **Draai checks opnieuw** runs those scripts with the project's package manager (pnpm, yarn, bun or npm), one after another. It only runs when the feature's branch is checked out, because the scripts check what is in the working tree. A result counts for that commit; after a new commit the check is *niet gedraaid* again.
+- **Draai checks opnieuw** runs those scripts with the project's package manager (pnpm, yarn, bun or npm), one after another. It only runs when the feature's branch is checked out, because the scripts check what is in the working tree. A result counts for that commit; after a new commit the check is *niet gedraaid* again. The scripts check the working tree, so a run with uncommitted changes says *met lokale wijzigingen*. Only one run per project goes at a time.
 - **Fouten naar Claude** copies a prompt with the failing checks, their place and their last lines of output.
 - **Werkwijze als skills**: the skills in `.claude/skills/`, in step order, which Claude Code loads.
 - **AGENTS.md voor Codex**: Codex and other tools read the same steps from a block in `AGENTS.md` between `<!-- rigora:workflow:start -->` and `<!-- rigora:workflow:end -->`. *Bijwerken* writes that block from the skills; the rest of the file stays as it is. Rigora does not commit it.

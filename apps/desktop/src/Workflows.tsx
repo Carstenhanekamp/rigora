@@ -34,6 +34,7 @@ export function WorkflowsPage({ project }: { project: Project }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [selected, setSelected] = useState<string>();
   const [busy, setBusy] = useState<"run" | "sync">();
+  const [runningPlan, setRunningPlan] = useState<string>();
   const [failed, setFailed] = useState<string>();
   const [copied, setCopied] = useState(false);
 
@@ -43,8 +44,9 @@ export function WorkflowsPage({ project }: { project: Project }) {
       (e) => setLoad({ state: "error", message: (e as Error).message }),
     );
   useEffect(() => void fetch(), []);
-  const act = async (kind: "run" | "sync", method: string, params?: object) => {
+  const act = async (kind: "run" | "sync", method: string, params?: { plan: string }) => {
     setBusy(kind);
+    setRunningPlan(params?.plan);
     setFailed(undefined);
     try {
       setLoad({ state: "ready", data: await call<WorkflowOverview>(method, params) });
@@ -52,6 +54,7 @@ export function WorkflowsPage({ project }: { project: Project }) {
       setFailed((e as Error).message);
     } finally {
       setBusy(undefined);
+      setRunningPlan(undefined);
     }
   };
 
@@ -134,8 +137,8 @@ export function WorkflowsPage({ project }: { project: Project }) {
                       className={`cursor-pointer rounded-(--radius-md) px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${on ? "bg-bg shadow-[0_0_0_1px_var(--color-line)]" : "hover:bg-surface-hover"}`}
                     >
                       <span className={`block ${on ? "font-semibold" : "font-medium"}`}>{f.title}</span>
-                      <span className={`block truncate text-(length:--text-xs) text-fg-2 ${mono}`}>
-                        {f.branch ?? "nog geen branch"} · stap {f.steps.findIndex((x) => x.state === "current") + 1}
+                      <span className="block truncate text-(length:--text-xs) text-fg-2">
+                        <span className={f.branch ? mono : ""}>{f.branch ?? "nog geen branch"}</span> · stap {f.steps.findIndex((x) => x.state === "current") + 1}
                       </span>
                     </button>
                   );
@@ -149,8 +152,8 @@ export function WorkflowsPage({ project }: { project: Project }) {
                 )}
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <h1 className="m-0 text-(length:--text-lg) font-semibold">{current.title}</h1>
-                  <span className={`text-(length:--text-sm) text-fg-2 ${mono}`}>
-                    {current.branch ?? "nog geen branch"} · {current.plan}
+                  <span className="text-(length:--text-sm) text-fg-2">
+                    <span className={current.branch ? mono : ""}>{current.branch ?? "nog geen branch"}</span> · <span className={mono}>{current.plan}</span>
                   </span>
                 </div>
                 <section aria-label="Stappen" className={`${card} px-4 py-3.5`}>
@@ -184,10 +187,10 @@ export function WorkflowsPage({ project }: { project: Project }) {
                   <ul className="m-0 mt-1.5 list-none p-0">
                     {current.checks.map((c) => (
                       <li key={c.id} className="flex items-start gap-2.5 border-b border-line py-2 last:border-0">
-                        <CheckMark state={busy === "run" && c.id.startsWith("script:") ? "running" : c.state} />
+                        <CheckMark state={runningPlan === current.plan && c.id.startsWith("script:") ? "running" : c.state} />
                         <div className="min-w-0 flex-1">
                           <div className={c.id.startsWith("script:") ? mono : ""}>{c.label}</div>
-                          {c.detail && <div className={`text-(length:--text-sm) text-fg-2 ${c.state === "error" && c.detail.includes(":") ? mono : ""}`}>{busy === "run" && c.id.startsWith("script:") ? "draait…" : c.detail}</div>}
+                          {c.detail && <div className={`text-(length:--text-sm) text-fg-2 ${c.state === "error" && c.detail.includes(":") ? mono : ""}`}>{runningPlan === current.plan && c.id.startsWith("script:") ? "draait…" : c.detail}</div>}
                           {c.output && (
                             <details className="mt-1">
                               <summary className="cursor-pointer text-(length:--text-sm) text-fg-2">Uitvoer</summary>
@@ -220,7 +223,6 @@ export function WorkflowsPage({ project }: { project: Project }) {
                       )}
                     </div>
                   )}
-                  {hasScripts && !current.checkedOut && <p className="m-0 mt-2 text-(length:--text-sm) text-fg-2">Zet {current.branch ?? "de branch"} in je werkmap om de checks hier te draaien.</p>}
                 </section>
               </div>
             </>

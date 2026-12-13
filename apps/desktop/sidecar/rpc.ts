@@ -1,7 +1,7 @@
 import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
-import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readWorkflow, refreshDomains, runChecks, syncAgents, setDomain, setTool, updateMcpConfig } from "@rigora/mcp";
+import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readWorkflow, refreshDomains, runChecksOnce, scanSecurity, setDomain, setTool, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -95,7 +95,8 @@ const methods: Record<string, Handler> = {
     const components = index.componentInfo();
     const overview = await readGitOverview(root, gh).catch(() => undefined); // issues from the index still show
     const domains = (await readDomains(root)).checks;
-    return withIgnored(buildIssues(components, overview, domains), await readIgnored(root));
+    const findings = (await readSecurity(root)).runs.flatMap((r) => r.findings);
+    return withIgnored(buildIssues(components, overview, domains, findings), await readIgnored(root));
   },
   "issues.ignore": async (params) => {
     const key = String(params?.key ?? "");
@@ -160,12 +161,17 @@ const methods: Record<string, Handler> = {
   "workflow.get": async () => (root ? readWorkflow(root, await readGitOverview(root, gh).catch(() => undefined)) : null),
   "workflow.run": async (params) => {
     const dir = projectRoot();
-    return runChecks(dir, await readGitOverview(dir, gh).catch(() => undefined), String(params?.plan ?? ""));
+    return runChecksOnce(dir, await readGitOverview(dir, gh).catch(() => undefined), String(params?.plan ?? ""));
   },
   "workflow.syncAgents": async () => {
     const dir = projectRoot();
     await syncAgents(dir);
     return readWorkflow(dir, await readGitOverview(dir, gh).catch(() => undefined));
+  },
+  "security.get": async () => (root ? { ...(await readSecurity(root)), ignored: (await readIgnored(root)).map((i) => i.key) } : null),
+  "security.scan": async () => {
+    const dir = projectRoot();
+    return { ...(await scanSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
   },
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.

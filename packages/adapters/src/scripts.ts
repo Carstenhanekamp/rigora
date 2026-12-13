@@ -19,6 +19,7 @@ export const packageManager = (root: string) =>
 export type ScriptResult = { script: string; ok: boolean; place?: string; tail: string; ms: number };
 export type RunScript = (pm: string, script: string, cwd: string) => Promise<{ code: number; output: string }>;
 
+// shortcut: the timeout kills the package manager, not its children (tsc, vitest); kill the process tree if orphans show up.
 const liveRun: RunScript = (pm, script, cwd) =>
   new Promise((resolve) =>
     // Windows: pnpm and npm are .cmd shims that need a shell; the script name is checked above, so nothing is injected.

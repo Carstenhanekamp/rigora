@@ -2,9 +2,11 @@ import { CHECK_SCRIPTS, runScript, scriptsOf, TEST_SCRIPTS, type RunScript, type
 import { frontmatter, readMemory, writeJson, writeText } from "@rigora/core";
 import { cacheDir } from "@rigora/index";
 import type { CheckItem, Feature, GitOverview, StepId, WorkflowOverview } from "@rigora/protocol";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 // Werkwijzen (plan 0012): features from the plans, their step and checklist, the skills and the AGENTS.md block.
 
@@ -14,7 +16,7 @@ export const stepLabel: Record<StepId, string> = { design: "Ontwerpen", build: "
 const stepOfSkill: Record<string, number> = { design: 0, ontwerpen: 0, build: 1, bouwen: 1, check: 2, checken: 2, test: 3, testen: 3, ship: 4, uitrollen: 4 };
 
 const resultsFile = (root: string) => join(cacheDir(), `checks-${createHash("sha256").update(root).digest("hex").slice(0, 16)}.json`);
-type Results = Record<string, ScriptResult & { head: string }>; // by branch + script
+type Results = Record<string, ScriptResult & { head: string; dirty?: boolean }>; // by branch + script; dirty: run with uncommitted changes
 const readResults = (root: string): Promise<Results> => readFile(resultsFile(root), "utf8").then(JSON.parse).catch(() => ({}));
 
 export async function readSkills(root: string): Promise<WorkflowOverview["skills"]> {
@@ -39,7 +41,7 @@ export const agentsBlock = (skills: WorkflowOverview["skills"]) =>
 function agentsState(text: string | undefined, skills: WorkflowOverview["skills"]): WorkflowOverview["agents"] {
   const lf = text?.replace(/\r\n/g, "\n");
   const start = lf?.indexOf(START) ?? -1;
-  const end = lf?.indexOf(END) ?? -1;
+  const end = start < 0 ? -1 : (lf?.indexOf(END, start) ?? -1); // a stray end marker before the block does not count
   if (!lf || start < 0 || end < start) return "missing";
   return lf.slice(start, end + END.length) === agentsBlock(skills) ? "synced" : "outdated";
 }
@@ -52,7 +54,7 @@ export async function syncAgents(root: string): Promise<void> {
   const lf = text.replace(/\r\n/g, "\n");
   const block = agentsBlock(await readSkills(root));
   const start = lf.indexOf(START);
-  const end = lf.indexOf(END);
+  const end = start < 0 ? -1 : lf.indexOf(END, start);
   if (start >= 0 && end < start) throw new Error("AGENTS.md heeft een begin- maar geen eindmarkering; los dat eerst op");
   const next = start >= 0 ? lf.slice(0, start) + block + lf.slice(end + END.length) : `${lf.replace(/\n*$/, lf ? "\n\n" : "")}${block}\n`;
   await writeText(file, next.split("\n").join(eol));
@@ -79,7 +81,9 @@ function checksOf(f: { step: StepId; status?: string; branch?: string }, git: Gi
   const local = scriptsFor(f.step, scripts).map((s): CheckItem => {
     const r = results[`${f.branch}\u0000${s}`];
     const fresh = r && r.head === b?.head;
-    return fresh ? { id: `script:${s}`, label: s, state: r.ok ? "ok" : "error", detail: r.ok ? "geslaagd" : (r.place ?? "mislukt"), ...(r.ok ? {} : { output: r.tail }) } : { id: `script:${s}`, label: s, state: "none", detail: "niet gedraaid voor deze commit" };
+    const note = r?.dirty ? " · met lokale wijzigingen" : "";
+    if (fresh) return { id: `script:${s}`, label: s, state: r.ok ? "ok" : "error", detail: (r.ok ? "geslaagd" : (r.place ?? "mislukt")) + note, ...(r.ok ? {} : { output: r.tail }) };
+    return { id: `script:${s}`, label: s, state: "none", detail: b?.current ? "niet gedraaid voor deze commit" : `niet gedraaid · zet ${f.branch} in je werkmap` };
   });
   if (f.step === "design") return [{ id: "plan", label: "Plan goedgekeurd", state: f.status === "approved" ? "ok" : "none", detail: f.status === "approved" ? "goedgekeurd" : "wacht op jou" }];
   if (f.step === "build")
@@ -135,10 +139,22 @@ export async function runChecks(root: string, git: GitOverview | null | undefine
   if (!b?.current) throw new Error(`Zet eerst ${feature.branch ?? "de branch van deze feature"} in je werkmap; de checks draaien op wat daar staat.`);
   const scripts = scriptsFor(feature.step, await scriptsOf(root));
   if (!scripts.length) throw new Error(`package.json heeft geen script voor ${stepLabel[feature.step]} (${(feature.step === "test" ? TEST_SCRIPTS : CHECK_SCRIPTS).join(", ")})`);
-  const results = await readResults(root);
-  for (const s of scripts) results[`${b.name}\u0000${s}`] = { ...(await runScript(root, s, run)), head: b.head }; // one after another: they share the machine
-  await writeJson(resultsFile(root), results);
+  // The scripts check the working tree, not HEAD: say so when it has uncommitted changes.
+  const dirty = await promisify(execFile)("git", ["status", "--porcelain", "--untracked-files=no"], { cwd: root }).then((r) => r.stdout.trim() !== "", () => false);
+  const fresh: Results = {};
+  for (const s of scripts) fresh[`${b.name}\u0000${s}`] = { ...(await runScript(root, s, run)), head: b.head, ...(dirty ? { dirty } : {}) }; // one after another: they share the machine
+  await writeJson(resultsFile(root), { ...(await readResults(root)), ...fresh }); // read again: another feature's run may have ended meanwhile
   return readWorkflow(root, git);
+}
+
+// One run at a time per project: leaving the screen and coming back must not start a second test run next to the first.
+const inFlight = new Map<string, Promise<WorkflowOverview>>();
+export function runChecksOnce(root: string, git: GitOverview | null | undefined, plan: string, run?: RunScript): Promise<WorkflowOverview> {
+  const busy = inFlight.get(root);
+  if (busy) return busy;
+  const job = runChecks(root, git, plan, run).finally(() => inFlight.delete(root));
+  inFlight.set(root, job);
+  return job;
 }
 
 export function formatWorkflow(o: WorkflowOverview, feature?: string): string {
@@ -153,6 +169,7 @@ export function formatWorkflow(o: WorkflowOverview, feature?: string): string {
     ].join("\n");
   }
   const agents = { synced: "in sync", outdated: "out of date", missing: "missing" }[o.agents];
-  const lines = o.features.map((f) => `${f.title}  ${f.branch ?? "-"}  step ${STEPS.indexOf(f.step) + 1} ${stepLabel[f.step]}${f.checks.some((c) => c.state === "error") ? `  ${f.checks.filter((c) => c.state === "error").length} failing` : ""}`);
-  return [`${o.features.length} running features. Skills: ${o.skills.map((s) => s.name).join(", ") || "none"}; AGENTS.md block ${agents}.`, ...lines].join("\n");
+  const lines = o.features.slice(0, 10).map((f) => `${f.title}  ${f.branch ?? "-"}  step ${STEPS.indexOf(f.step) + 1} ${stepLabel[f.step]}${f.checks.some((c) => c.state === "error") ? `  ${f.checks.filter((c) => c.state === "error").length} failing` : ""}`);
+  const more = o.features.length > 10 ? [`+${o.features.length - 10} more; ask for one by name.`] : [];
+  return [`${o.features.length} running features. Skills: ${o.skills.map((s) => s.name).join(", ") || "none"}; AGENTS.md block ${agents}.`, ...lines, ...more].join("\n");
 }

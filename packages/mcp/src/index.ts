@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { activeTools, readMcpConfig } from "./tools.ts";
+import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
 import { formatWorkflow, readWorkflow } from "./workflow.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
@@ -175,7 +176,7 @@ export function formatGit(o: GitOverview, branch?: string, now = Date.now()): st
   return lines.join("\n");
 }
 
-const areaText: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", git: "Git", domains: "Domeinen" };
+const areaText: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", git: "Git", domains: "Domeinen", security: "Beveiliging" };
 
 // Counts, then one line per issue: severity, title, place, the screen it belongs to.
 export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored = false): string {
@@ -275,7 +276,8 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         const [project, components] = await withIndex(cwd, path, (project, index) => [project, index.componentInfo()] as const); // the index closes when this returns
         const overview = await readGit(project.path).catch(() => undefined);
         const domains = (await readDomains(project.path)).checks;
-        return text(formatIssues(withIgnored(buildIssues(components, overview, domains), await readIgnored(project.path)), severity, ignored));
+        const findings = (await readSecurity(project.path)).runs.flatMap((r) => r.findings);
+        return text(formatIssues(withIgnored(buildIssues(components, overview, domains, findings), await readIgnored(project.path)), severity, ignored));
       } catch (error) {
         return failure(error);
       }
@@ -409,6 +411,62 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
   );
 
+  register(
+    "rigora_list_security_issues",
+    {
+      description:
+        "Security findings of the project: leaked secrets in the Git history (Gitleaks), vulnerable dependencies (OSV-Scanner), code issues (Semgrep CE) and what AI audits reported. Counts per severity, then one line per open finding, worst first. scan runs the installed scanners again first (can take minutes).",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        scan: z.boolean().optional().describe("Run the installed scanners again first"),
+        all: z.boolean().optional().describe("Also list findings ignored as false positives"),
+      },
+    },
+    async ({ path, scan, all }) => {
+      try {
+        const project = await readProject(resolve(cwd, path ?? "."));
+        const overview = scan ? await scanSecurity(project.path) : await readSecurity(project.path);
+        return text(formatSecurity(overview, new Set((await readIgnored(project.path)).map((i) => i.key)), all));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  register(
+    "rigora_report_security_findings",
+    {
+      description:
+        "Report what a security audit found, so it shows on Rigora's Beveiliging screen and Issues page: after Claude Code's /security-review, the Cloudflare security-audit skill, or issues fetched from Aikido. Each report replaces that source's previous one; report an empty list when nothing was found. Never include secret values.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        source: z.enum(["security-review", "cloudflare-audit", "aikido"]),
+        findings: z
+          .array(
+            z.object({
+              title: z.string().max(200).describe("Short, in the user's language"),
+              severity: z.enum(["critical", "high", "medium", "low"]),
+              file: z.string().optional().describe("Path relative to the project"),
+              line: z.number().int().positive().optional(),
+              rule: z.string().max(100).optional().describe("Stable id, so the same finding keeps its status across reports"),
+              detail: z.string().max(1000).optional(),
+              fix: z.string().max(500).optional(),
+            }),
+          )
+          .max(200),
+      },
+    },
+    async ({ path, source, findings }) => {
+      try {
+        const project = await readProject(resolve(cwd, path ?? "."));
+        const run = await reportFindings(project.path, source, findings);
+        return text(`Saved ${run.findings.length} findings from ${source}${run.resolved.length ? `; ${run.resolved.length} from the last report are gone (resolved)` : ""}.`);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
   return server;
 }
 
@@ -432,7 +490,8 @@ function recordCall(client: string, tool: string) {
 }
 
 export { connectClient, mcpTools, readMcpOverview } from "./clients.ts";
+export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
-export { formatWorkflow, readWorkflow, runChecks, STEPS, stepLabel, syncAgents } from "./workflow.ts";
+export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, STEPS, stepLabel, syncAgents } from "./workflow.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

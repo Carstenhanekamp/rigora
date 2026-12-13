@@ -1,6 +1,6 @@
 ---
 status: approved
-step: check
+step: ship
 branch: feat/workflows
 ---
 
@@ -48,4 +48,4 @@ Board Werkwijzen: running features on the left; the selected feature's title and
 - [x] MCP tool with short answer
 - [x] Screen with loading, empty and error states, matches the board
 - [x] Docs page `docs/screens/workflows.md`
-- [ ] Review (subagent)
+- [x] Review (subagent): one run at a time per project, results on a dirty working tree marked, MCP overview capped at 10 features, a stray end marker before the block ignored, mono only on branch and paths, running marks follow the running feature, no explanatory line under the checklist

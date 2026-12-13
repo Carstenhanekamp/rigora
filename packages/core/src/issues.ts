@@ -56,7 +56,7 @@ export const findingIssue = (f: Finding): Issue => ({
   key: `scanner:${f.key}`,
   source: "scanner",
   severity: f.severity === "critical" || f.severity === "high" ? "error" : "warning",
-  title: f.title,
+  title: [f.title, f.package, f.commit && `commit ${f.commit}`].filter(Boolean).join(" · "),
   place: { file: f.file, line: f.line },
   area: "security",
 });

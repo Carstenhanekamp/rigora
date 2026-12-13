@@ -4,32 +4,24 @@ import { cacheDir } from "@rigora/index";
 import type { Finding, SecurityOverview, SecuritySource, Severity, SourceRun } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 // Beveiliging (plan 0011): the last run per source stays on this computer, never in the repo.
-const cacheFile = (root: string) => join(cacheDir(), `security-${createHash("sha256").update(root).digest("hex").slice(0, 16)}.json`);
+// One file per source: the app and the MCP server are separate processes, so a scan and an AI report never overwrite each other.
+const cacheFile = (root: string, source: SecuritySource) => join(cacheDir(), `security-${createHash("sha256").update(root).digest("hex").slice(0, 16)}-${source}.json`);
+const SOURCES: SecuritySource[] = ["semgrep", "gitleaks", "osv", "security-review", "cloudflare-audit", "aikido"];
 export const AUDITS: SecuritySource[] = ["security-review", "cloudflare-audit", "aikido"];
 export const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
 
-const readRuns = (root: string): Promise<SourceRun[]> => readFile(cacheFile(root), "utf8").then(JSON.parse).catch(() => []);
+const readRuns = async (root: string): Promise<SourceRun[]> =>
+  (await Promise.all(SOURCES.map((s) => readFile(cacheFile(root, s), "utf8").then((t) => JSON.parse(t) as SourceRun, () => undefined)))).filter((r) => !!r);
 
 export async function readSecurity(root: string): Promise<SecurityOverview> {
   const installed = Object.fromEntries(SCANNERS.map((s) => [s, !!scannerPath(s)])) as SecurityOverview["installed"];
   return { runs: await readRuns(root), installed };
 }
 
-// One write at a time: a scan and an AI report can end together.
-let queue: Promise<unknown> = Promise.resolve();
-function saveRuns(root: string, fresh: SourceRun[]): Promise<SourceRun[]> {
-  const run = queue.then(async () => {
-    const old = await readRuns(root);
-    const next = [...old.filter((r) => !fresh.some((f) => f.source === r.source)), ...fresh];
-    await writeJson(cacheFile(root), next);
-    return next;
-  });
-  queue = run.catch(() => {});
-  return run;
-}
+const saveRuns = (root: string, fresh: SourceRun[]) => Promise.all(fresh.map((r) => writeJson(cacheFile(root, r.source), r)));
 
 // A finding of the run before that is gone now is resolved. A failed run keeps the last findings and says why.
 function nextRun(previous: SourceRun | undefined, source: SecuritySource, result: { findings: Finding[] } | { error: string }): SourceRun {
@@ -65,8 +57,12 @@ export type Reported = { title: string; severity: Severity; file?: string; line?
 export async function reportFindings(root: string, source: SecuritySource, reported: Reported[]): Promise<SourceRun> {
   if (!AUDITS.includes(source)) throw new Error(`${source} reports through its scanner, not by hand`);
   const findings = reported.map((r): Finding => {
-    const rule = r.rule ?? r.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60);
-    return { key: `${source}:${rule}:${r.file ?? ""}:${r.line ?? ""}`, source, rule, title: r.title, severity: r.severity, ...(r.file ? { file: r.file.split("\\").join("/") } : {}), ...(r.line ? { line: r.line } : {}), ...(r.detail ? { detail: r.detail } : {}), ...(r.fix ? { fix: r.fix } : {}) };
+    const rule = r.rule || r.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60) || createHash("sha256").update(r.title).digest("hex").slice(0, 12);
+    // Written by an AI: keep only paths inside the project.
+    const file = r.file?.split("\\").join("/").replace(/^\.\//, "");
+    const inside = file && !isAbsolute(file) && !/^[a-z]:/i.test(file) && !file.split("/").includes("..") ? file : undefined;
+    // No line number in the key, so an edit above the finding keeps its status.
+    return { key: `${source}:${rule}:${inside ?? ""}`, source, rule, title: r.title, severity: r.severity, ...(inside ? { file: inside } : {}), ...(inside && r.line ? { line: r.line } : {}), ...(r.detail ? { detail: r.detail } : {}), ...(r.fix ? { fix: r.fix } : {}) };
   });
   const run = nextRun((await readRuns(root)).find((r) => r.source === source), source, { findings: [...new Map(findings.map((f) => [f.key, f])).values()] });
   await saveRuns(root, [run]);

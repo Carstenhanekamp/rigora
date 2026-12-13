@@ -1,6 +1,6 @@
 ---
 status: approved
-step: check
+step: ship
 branch: feat/security
 ---
 
@@ -49,4 +49,4 @@ Board Beveiliging: top bar with the count and last scan, *Scan nu* and *Alles na
 - [x] Store, issues and MCP tools with short answers
 - [x] Screen with loading, empty and error states, matches the board
 - [x] Docs page `docs/screens/security.md`
-- [ ] Review (subagent)
+- [x] Review (subagent): keys without line numbers (Semgrep, AI reports) and without version (OSV), capped spawn and timeout errors, one cache file per source (app and MCP are two processes), newer Semgrep severities, OSV v1 fallback only on a usage error, AI-reported paths kept inside the project, package and commit in the issue title

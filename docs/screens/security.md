@@ -20,6 +20,10 @@ Every security finding of the project on one screen: leaked secrets, vulnerable 
 | OSV-Scanner | dependencies | lockfiles; the advisory's severity, else its CVSS score |
 | Claude /security-review, Cloudflare security-audit, Aikido | logic errors scanners miss | the AI tool reports through `rigora_report_security_findings`; each report replaces the previous one |
 
+OSV-Scanner asks osv.dev about the package names and versions in your lockfiles; Semgrep downloads its rules. Neither sends code.
+
+A finding keeps its status when code above it moves: keys use the rule, the file and the how-manieth hit, not the line.
+
 On the Issues page kritiek and hoog count as errors, middel and laag as warnings (decision 0014).
 
 ## Where it is stored

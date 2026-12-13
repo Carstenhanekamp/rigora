@@ -17,8 +17,8 @@ const liveExec: Exec = (bin, args, cwd) =>
   new Promise((resolve, reject) =>
     execFile(bin, args, { cwd, timeout: 15 * 60_000, maxBuffer: 256 * 1024 * 1024 }, (error, stdout, stderr) => {
       const code = typeof error?.code === "number" ? error.code : error ? -1 : 0;
-      if (code === -1) reject(error); // not started, killed by the timeout
-      else resolve({ code, stdout, stderr });
+      if (code !== -1) resolve({ code, stdout, stderr });
+      else reject(new Error(error?.killed ? `${bin} duurde langer dan 15 minuten en is gestopt` : tooLong(`${bin} kon niet starten: ${error?.message ?? ""}`, 200))); // not started, or killed by the timeout
     }),
   );
 
@@ -28,14 +28,20 @@ export const scannerPath = (s: Scanner) => findBin(BIN[s]);
 const rel = (root: string, p: string) => (isAbsolute(p) ? relative(root, p) : p.replace(/^\.[\\/]/, "")).split(sep).join("/");
 const tooLong = (s: string, n = 300) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
+// The key has no line number, so an edit above a finding keeps its status (and a false positive stays ignored):
+// the nth time a rule hits a file. Semgrep's own fingerprint needs a login.
 export function parseSemgrep(text: string, root: string): Finding[] {
-  const levels: Record<string, Severity> = { ERROR: "high", WARNING: "medium", INFO: "low" };
-  return (JSON.parse(text).results ?? []).map((r: any): Finding => {
+  const levels: Record<string, Severity> = { CRITICAL: "critical", ERROR: "high", HIGH: "high", WARNING: "medium", MEDIUM: "medium", INFO: "low", LOW: "low" };
+  const seen = new Map<string, number>();
+  const results: any[] = [...(JSON.parse(text).results ?? [])].sort((a, b) => String(a.path).localeCompare(String(b.path)) || (a.start?.line ?? 0) - (b.start?.line ?? 0));
+  return results.map((r: any): Finding => {
     const file = rel(root, r.path);
     const rule = String(r.check_id);
     const message = String(r.extra?.message ?? rule).trim();
+    const n = (seen.get(`${rule}:${file}`) ?? 0) + 1;
+    seen.set(`${rule}:${file}`, n);
     return {
-      key: `semgrep:${rule}:${file}:${r.start?.line}`,
+      key: `semgrep:${rule}:${file}:${n}`,
       source: "semgrep",
       rule,
       title: tooLong(message.split(/(?<=\.)\s/)[0], 120),
@@ -85,7 +91,7 @@ export function parseOsv(text: string, root: string): Finding[] {
           .map((e: any) => e.fixed)
           .find(Boolean);
         out.push({
-          key: `osv:${v.id}:${name}@${version}:${file}`,
+          key: `osv:${v.id}:${name}:${file}`, // no version: an update that is still vulnerable stays the same finding
           source: "osv",
           rule: v.id,
           title: tooLong(v.summary || `Bekend lek in ${name}`, 120),
@@ -125,7 +131,7 @@ export async function runScanner(scanner: Scanner, root: string, exec: Exec = li
   }
   // OSV-Scanner exits 1 when it finds something and 128 when there is no lockfile. v2 has `scan source`, v1 not.
   let r = await exec(bin, ["scan", "source", "-r", "--format", "json", "."], root);
-  if (![0, 1, 128].includes(r.code)) r = await exec(bin, ["-r", "--format", "json", "."], root);
+  if (![0, 1, 128].includes(r.code) && /unknown|not defined|usage|no help topic/i.test(r.stderr)) r = await exec(bin, ["-r", "--format", "json", "."], root);
   if (![0, 1, 128].includes(r.code)) throw failed("OSV-Scanner", r);
   return r.code === 128 ? [] : parseOsv(r.stdout, root);
 }

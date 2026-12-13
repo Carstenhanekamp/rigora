@@ -14,7 +14,7 @@
         "import type { MetadataRoute } from \"next\";",
         "",
         "// The static pages when this file was made; add new pages here.",
-        "const site = process.env.NEXT_PUBLIC_SITE_URL ?? \"http://localhost:3000\";",
+        "const site = process.env.NEXT_PUBLIC_SITE_URL || \"http://localhost:3000\";",
         "const paths: string[] = {{routes}};",
         "",
         "export default function sitemap(): MetadataRoute.Sitemap {",
@@ -27,7 +27,7 @@
       "lines": [
         "import type { MetadataRoute } from \"next\";",
         "",
-        "const site = process.env.NEXT_PUBLIC_SITE_URL ?? \"http://localhost:3000\";",
+        "const site = process.env.NEXT_PUBLIC_SITE_URL || \"http://localhost:3000\";",
         "",
         "export default function robots(): MetadataRoute.Robots {",
         "  return {",

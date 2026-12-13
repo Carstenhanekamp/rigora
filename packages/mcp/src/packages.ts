@@ -4,8 +4,8 @@ import type { InstallStep, PackagesOverview, RecipeChange, RecipeStatus, Route }
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { readFile, realpath } from "node:fs/promises";
+import { basename, dirname, join, sep } from "node:path";
 import llmsTxt from "../../../recipes/llms-txt.json" with { type: "json" };
 import playwright from "../../../recipes/playwright.json" with { type: "json" };
 import rybbit from "../../../recipes/rybbit.json" with { type: "json" };
@@ -60,17 +60,33 @@ function safePath(p: string): string {
   return p;
 }
 const at = (root: string, path: string) => join(root, ...path.split("/"));
-const read = (file: string) => readFile(file, "utf8").catch(() => undefined);
+// Only a missing file counts as empty; any other read error fails, so the file is never rewritten from nothing.
+const read = (file: string) => readFile(file, "utf8").catch((e) => (e.code === "ENOENT" ? undefined : Promise.reject(e)));
+const eolOf = (text: string) => (text.includes("\r\n") ? "\r\n" : "\n");
+// The path, or the nearest folder of it that exists, resolved through links, must lie inside the project:
+// a linked folder (app -> /tmp/x) must not make Rigora read or write elsewhere.
+async function inside(root: string, path: string): Promise<boolean> {
+  const base = await realpath(root);
+  for (let p = at(root, path); ; p = dirname(p)) {
+    const real = await realpath(p).catch((e) => (e.code === "ENOENT" ? undefined : Promise.reject(e)));
+    if (real !== undefined) return real === base || real.startsWith(base + sep);
+    if (dirname(p) === p) return false;
+  }
+}
+const mustBeInside = async (root: string, path: string) => {
+  if (!(await inside(root, path))) throw new Error(`${path} wijst naar een map buiten het project; niets geschreven`);
+};
 type Pm = PackagesOverview["packageManager"];
 
-// {{src}}, {{name}}, {{routes}} (static pages as a JSON array) and {{routeLinks}} (the same as a Markdown list).
-function varsOf(root: string, pkg: Record<string, any>, routes: Route[]): Record<string, string> {
+// {{src}}, {{name}}, {{routes}} (static pages as a JSON array), {{routeLinks}} (the same as a Markdown list) and {{devCommand}}.
+function varsOf(root: string, pkg: Record<string, any>, routes: Route[], pm: Pm): Record<string, string> {
   const pages = [...new Set(routes.filter((r) => r.kind === "page" && !r.path.includes("[")).map((r) => r.path))].sort();
   return {
     src: existsSync(join(root, "src", "app")) ? "src/" : "",
     name: typeof pkg.name === "string" && pkg.name ? pkg.name : basename(root),
     routes: JSON.stringify(pages),
     routeLinks: pages.map((p) => `- [${p}](${p})`).join("\n"),
+    devCommand: pm === "npm" || pm === "bun" ? `${pm} run dev` : `${pm} dev`,
   };
 }
 
@@ -85,7 +101,7 @@ async function plan(root: string, r: Recipe, pkg: Record<string, any>, deps: Rec
   const append = [...(r.append ?? []).map((a) => ({ path: a.path, lines: a.lines })), ...(r.env?.length ? [{ path: ".env.example", lines: r.env.map((n) => `${n}=`) }] : [])];
   for (const a of append) {
     const path = safePath(fill(a.path));
-    const text = (await read(at(root, path))) ?? "";
+    const text = (await inside(root, path)) ? ((await read(at(root, path))) ?? "") : "";
     const have = new Set([...text.split(/\r?\n/).map((l) => l.trim()), ...exampleNames(text).map((n) => `${n}=`)]);
     const lines = a.lines.map(fill).filter((l) => !have.has(l.trim()));
     if (lines.length) changes.push({ kind: "append", path, lines });
@@ -104,15 +120,18 @@ export async function readPackages(root: string, routes: Route[] = [], recipes =
   if (text === undefined) throw new Error("Geen package.json in dit project");
   const pkg = JSON.parse(text);
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-  const vars = varsOf(root, pkg, routes);
-  const fill = (s: string) => s.replace(/\{\{(\w+)\}\}/g, (m, k) => vars[k] ?? m);
   const pm = packageManager(root) as Pm;
+  const vars = varsOf(root, pkg, routes, pm);
+  const fill = (s: string) => s.replace(/\{\{(\w+)\}\}/g, (m, k) => vars[k] ?? m);
   return {
     packageManager: pm,
     recipes: await Promise.all(
       recipes.map(async (r): Promise<RecipeStatus> => {
         const d = r.detect ?? {};
-        const found = d.packages?.find((p) => p in deps) ?? d.files?.map(fill).find((f) => existsSync(at(root, safePath(f)))) ?? d.routes?.find((p) => routes.some((x) => x.path === p));
+        const files = await Promise.all((d.files ?? []).map(async (f) => (existsSync(at(root, safePath(fill(f)))) && (await inside(root, fill(f))) ? fill(f) : undefined)));
+        // A recipe package that is missing (its install failed) keeps the recipe installable, so a retry finishes it.
+        const complete = [...(r.packages ?? []), ...(r.devPackages ?? [])].every((n) => n in deps);
+        const found = complete ? (d.packages?.find((p) => p in deps) ?? files.find((f) => f) ?? d.routes?.find((p) => routes.some((x) => x.path === p))) : undefined;
         const changes = found ? [] : await plan(root, r, pkg, deps, fill, pm);
         const key = createHash("sha256").update(JSON.stringify(changes)).digest("hex").slice(0, 16);
         return { id: r.id, name: r.name, category: r.category, installed: !!found, ...(found ? { found } : {}), env: r.env ?? [], changes, key };
@@ -140,19 +159,26 @@ export async function installRecipe(root: string, id: string, key: string, route
   const step = async (label: string, detail: string, work: () => Promise<unknown>) =>
     steps.push(await work().then((): InstallStep => ({ label, state: "done", detail }), (e): InstallStep => ({ label, state: "error", detail: (e as Error).message })));
   for (const c of r.changes) {
-    if (c.kind === "create") await step(c.path, "gemaakt", () => writeText(at(root, c.path), c.text, true)); // exclusive: never over a file made meanwhile
+    if (c.kind === "create")
+      await step(c.path, "gemaakt", async () => {
+        await mustBeInside(root, c.path);
+        await writeText(at(root, c.path), c.text, true); // exclusive: never over a file made meanwhile
+      });
     else if (c.kind === "keep") steps.push({ label: c.path, state: "skipped", detail: "bestaat al, niet gewijzigd" });
     else if (c.kind === "append")
       await step(c.path, `${c.lines.length} ${c.lines.length === 1 ? "regel" : "regels"} toegevoegd`, async () => {
+        await mustBeInside(root, c.path);
         const text = (await read(at(root, c.path))) ?? "";
-        await writeText(at(root, c.path), text + (text && !text.endsWith("\n") ? "\n" : "") + c.lines.join("\n") + "\n");
+        const eol = eolOf(text);
+        await writeText(at(root, c.path), text + (text && !text.endsWith("\n") ? eol : "") + c.lines.join(eol) + eol);
       });
     else if (c.kind === "script")
       await step("package.json", `script ${c.name} toegevoegd`, async () => {
         const text = (await read(join(root, "package.json")))!;
         const pkg = JSON.parse(text);
         pkg.scripts = { ...pkg.scripts, [c.name]: pkg.scripts?.[c.name] ?? c.command };
-        await writeText(join(root, "package.json"), JSON.stringify(pkg, null, /^[ \t]+(?=")/m.exec(text)?.[0] ?? 2) + "\n");
+        const eol = eolOf(text);
+        await writeText(join(root, "package.json"), JSON.stringify(pkg, null, /^[ \t]+(?=")/m.exec(text)?.[0] ?? 2).split("\n").join(eol) + eol);
       });
     else if (c.kind === "install")
       await step(c.command.join(" "), "pakketten geïnstalleerd", async () => {

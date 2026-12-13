@@ -14,6 +14,8 @@ The quick installer: recipes that add a common piece to a Next.js (+ Payload) pr
 - Adds missing lines to `.gitignore` and missing names to `.env.example` as `NAME=`. Values never go in a file; fill them in at your host or in your own `.env.local`.
 - Adds a script to `package.json` only when no script has that name.
 - Runs the project's own package manager in the project folder (`pnpm add`, `yarn add`, `bun add` or `npm install`, picked from the lockfile).
+- When the package manager fails (offline, not installed), the files stay and the recipe stays installable: a recipe only counts as installed when its packages are in `package.json`. *Installeer* again keeps the existing files and runs only what is missing.
+- Never writes through a linked folder that points outside the project, and keeps the line endings (LF or CRLF) of the files it changes.
 - Does not commit, does not touch DNS or hosting, and does not edit your existing code. Where a recipe needs that (for example `<RybbitScript />` in the root layout), it is a step to do by hand.
 
 ## Recipes
@@ -22,7 +24,7 @@ The quick installer: recipes that add a common piece to a Next.js (+ Payload) pr
 |---|---|---|
 | Sitemap en robots.txt | `next-sitemap`, `app/sitemap.*` or `public/sitemap.xml`, or a `/sitemap.xml` route | `app/sitemap.ts` with the static pages from the index, `app/robots.ts` (blocks `/admin` and `/api`), `NEXT_PUBLIC_SITE_URL` |
 | llms.txt | `public/llms.txt` or a `/llms.txt` route | `public/llms.txt` with the project name and the static pages |
-| Playwright | `@playwright/test` or `playwright.config.*` | `@playwright/test` (dev), `playwright.config.ts`, `e2e/home.spec.ts`, script `test:e2e`, report folders in `.gitignore` |
+| Playwright | `@playwright/test` or `playwright.config.*` | `@playwright/test` (dev), `playwright.config.ts`, `e2e/home.e2e.ts` (run with the project's own dev command), script `test:e2e`, report folders in `.gitignore` |
 | Rybbit-tracking | `@rybbit/js` or the component | `components/RybbitScript.tsx`, `NEXT_PUBLIC_RYBBIT_SITE_ID`, `NEXT_PUBLIC_RYBBIT_HOST` |
 
 `app/` and `components/` go under `src/` when the project has `src/app`.

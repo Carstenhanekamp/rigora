@@ -16,14 +16,15 @@
         "",
         "export default defineConfig({",
         "  testDir: \"./e2e\",",
+        "  testMatch: \"**/*.e2e.ts\", // not *.spec.ts, so Vitest and Jest leave these alone",
         "  use: { baseURL: \"http://localhost:3000\" },",
-        "  webServer: { command: \"npm run dev\", url: \"http://localhost:3000\", reuseExistingServer: true },",
+        "  webServer: { command: \"{{devCommand}}\", url: \"http://localhost:3000\", reuseExistingServer: true },",
         "  projects: [{ name: \"chromium\", use: { ...devices[\"Desktop Chrome\"] } }],",
         "});"
       ]
     },
     {
-      "path": "e2e/home.spec.ts",
+      "path": "e2e/home.e2e.ts",
       "lines": [
         "import { expect, test } from \"@playwright/test\";",
         "",

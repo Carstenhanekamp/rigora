@@ -1,5 +1,5 @@
 import type { Route } from "@rigora/protocol";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -59,25 +59,73 @@ it("installs exactly the planned changes after the click, and refuses a stale pl
   const steps = await installRecipe(root, "playwright", plan.key, routes, run);
   expect(steps.map((s) => s.state)).toEqual(["done", "done", "done", "done", "done", "manual"]);
   expect(ran).toEqual([["pnpm", "add", "--save-dev", "@playwright/test"]]);
-  expect(read(root, "playwright.config.ts")).toContain('testDir: "./e2e"');
-  expect(read(root, join("e2e", "home.spec.ts"))).toContain("home page loads");
+  expect(read(root, "playwright.config.ts")).toContain('command: "pnpm dev"'); // the project's package manager
+  expect(read(root, join("e2e", "home.e2e.ts"))).toContain("home page loads"); // not *.spec.ts: Vitest's default include
   expect(read(root, ".gitignore")).toBe("node_modules\n/test-results/\n/playwright-report/\n/playwright/.cache/\n");
   const pkg = read(root, "package.json");
   expect(JSON.parse(pkg).scripts).toEqual({ dev: "next dev", "test:e2e": "playwright test" });
   expect(pkg).toContain('\n    "scripts"'); // the file's own indent
 
-  // The project's package manager failing shows its reason; the files stay.
+  // Env names: only the missing one is added, without a value.
   const rybbit = (await readPackages(root, routes)).recipes.find((r) => r.id === "rybbit")!;
   const out = await installRecipe(root, "rybbit", rybbit.key, routes, run);
   expect(out.find((s) => s.label === ".env.example")?.state).toBe("done");
   expect(read(root, ".env.example")).toBe("DATABASE_URI=\nNEXT_PUBLIC_RYBBIT_HOST=https://stats.example\nNEXT_PUBLIC_RYBBIT_SITE_ID=\n");
   await expect(installRecipe(root, "rybbit", rybbit.key, routes, run)).rejects.toThrow("al geïnstalleerd");
+});
 
-  const root2 = project();
-  writeFileSync(join(root2, "package.json"), "{}");
-  const p2 = (await readPackages(root2)).recipes.find((r) => r.id === "playwright")!;
-  const failed = await installRecipe(root2, "playwright", p2.key, [], async () => ({ code: 1, output: "spawn pnpm ENOENT" }));
+it("keeps a recipe installable after the package manager fails, and finishes it on a retry", async () => {
+  const root = project();
+  writeFileSync(join(root, "package.json"), "{}");
+  const first = (await readPackages(root)).recipes.find((r) => r.id === "playwright")!;
+  const failed = await installRecipe(root, "playwright", first.key, [], async () => ({ code: 1, output: "spawn pnpm ENOENT" }));
   expect(failed.find((s) => s.label.startsWith("pnpm"))).toEqual({ label: "pnpm add --save-dev @playwright/test", state: "error", detail: "pnpm niet gevonden" });
+  expect(existsSync(join(root, "playwright.config.ts"))).toBe(true); // the files stay
+
+  const again = (await readPackages(root)).recipes.find((r) => r.id === "playwright")!;
+  expect(again.installed).toBe(false); // playwright.config.ts exists, but @playwright/test is missing
+  expect(again.changes.map((c) => c.kind)).toEqual(["keep", "keep", "install", "manual"]);
+  const ran: string[][] = [];
+  const add: Install = async (command) => {
+    ran.push(command);
+    writeFileSync(join(root, "package.json"), JSON.stringify({ ...JSON.parse(read(root, "package.json")), devDependencies: { "@playwright/test": "1" } }));
+    return { code: 0, output: "" };
+  };
+  expect((await installRecipe(root, "playwright", again.key, [], add)).map((s) => s.state)).toEqual(["skipped", "skipped", "done", "manual"]);
+  expect(ran).toEqual([["pnpm", "add", "--save-dev", "@playwright/test"]]);
+  expect((await readPackages(root)).recipes.find((r) => r.id === "playwright")?.installed).toBe(true);
+});
+
+it("keeps CRLF line endings and fails on a file it cannot read", async () => {
+  const root = project();
+  writeFileSync(join(root, "package.json"), '{\r\n  "scripts": {}\r\n}\r\n');
+  writeFileSync(join(root, ".gitignore"), "node_modules\r\n");
+  const p = (await readPackages(root)).recipes.find((r) => r.id === "playwright")!;
+  await installRecipe(root, "playwright", p.key, [], async () => ({ code: 0, output: "" }));
+  for (const file of ["package.json", ".gitignore"]) expect(read(root, file).replace(/\r\n/g, "")).not.toContain("\n");
+  expect(read(root, ".gitignore")).toBe("node_modules\r\n/test-results/\r\n/playwright-report/\r\n/playwright/.cache/\r\n");
+
+  const broken = project();
+  mkdirSync(join(broken, "ignore.d"));
+  const recipe = checkRecipe({ id: "x", name: "X", category: "Y", append: [{ path: "ignore.d", lines: ["A"] }] });
+  await expect(readPackages(broken, [], [recipe])).rejects.toThrow("EISDIR");
+});
+
+// Windows needs extra rights for symlinks.
+it.skipIf(process.platform === "win32")("never reads or writes through a linked folder outside the project", async () => {
+  const root = project();
+  const outside = mkdtempSync(join(tmpdir(), "rigora-out-"));
+  symlinkSync(outside, join(root, "src", "components"));
+  writeFileSync(join(outside, "RybbitScript.tsx"), "elsewhere");
+  const rybbit = (await readPackages(root)).recipes.find((r) => r.id === "rybbit")!;
+  expect(rybbit.installed).toBe(false); // a file through the link does not count
+  const other = mkdtempSync(join(tmpdir(), "rigora-out-"));
+  const root2 = project();
+  symlinkSync(other, join(root2, "src", "components"));
+  const plan = (await readPackages(root2)).recipes.find((r) => r.id === "rybbit")!;
+  const steps = await installRecipe(root2, "rybbit", plan.key, [], async () => ({ code: 0, output: "" }));
+  expect(steps[0]).toMatchObject({ label: "src/components/RybbitScript.tsx", state: "error", detail: expect.stringContaining("buiten het project") });
+  expect(readdirSync(other)).toEqual([]);
 });
 
 it("checks recipes and their paths", async () => {

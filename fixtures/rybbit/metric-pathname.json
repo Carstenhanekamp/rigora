@@ -1,0 +1,10 @@
+{
+  "data": {
+    "data": [
+      { "value": "/", "count": 980, "percentage": 50.1, "pageviews": 1420, "pageviews_percentage": 29.2, "bounce_rate": 38.2 },
+      { "value": "/blog/kosten", "count": 512, "percentage": 26.2, "pageviews": 640, "pageviews_percentage": 13.1, "bounce_rate": 52.0 },
+      { "value": "/prijzen", "count": 301, "percentage": 15.4, "pageviews": 402, "pageviews_percentage": 8.3, "bounce_rate": 30.9 }
+    ],
+    "totalCount": 24
+  }
+}

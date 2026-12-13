@@ -398,6 +398,43 @@ export interface HostingOverview {
   github: { state: "ok" } | { state: "off"; reason: string };
 }
 
+// Visitors (5.3): numbers from the user's own Rybbit; the API key stays in the OS keychain (decision 0022).
+export interface VisitorsConfig {
+  url: string; // the Rybbit instance, https://app.rybbit.io or self-hosted
+  site: string; // Rybbit site ID
+}
+
+export interface AnalyticsScript {
+  provider: "rybbit" | "plausible" | "umami" | "google" | "vercel" | "posthog" | "fathom" | "matomo";
+  file: string; // where it was found, relative
+  url?: string; // Rybbit: the instance the script loads from
+  site?: string; // Rybbit: data-site-id
+}
+
+export interface VisitorCount {
+  value: string; // a path or a referrer
+  count: number;
+}
+
+export interface VisitorStats {
+  days: number;
+  visitors: number;
+  pageviews: number;
+  sessions: number;
+  bounceRate: number; // percent
+  duration: number; // average session, seconds
+  perDay: { day: string; visitors: number; pageviews: number }[]; // YYYY-MM-DD, oldest first
+  pages: VisitorCount[];
+  sources: VisitorCount[];
+}
+
+export interface VisitorsOverview {
+  config?: VisitorsConfig;
+  scripts: AnalyticsScript[];
+  stats?: VisitorStats; // only when a key was given
+  error?: string; // Rybbit refused or could not be reached
+}
+
 // Pakketten (plan 0022): recipes from recipes/, what the project has and what installing one changes.
 export type RecipeChange =
   | { kind: "create"; path: string; text: string }

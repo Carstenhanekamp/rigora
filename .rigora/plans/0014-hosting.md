@@ -1,6 +1,6 @@
 ---
 status: approved
-step: build
+step: check
 branch: feat/hosting
 ---
 
@@ -44,8 +44,8 @@ Board Hosting: environment cards with host, branch and state, *Nieuw doel*; read
 
 ## Done when
 
-- [ ] Environments, deployments and readiness with tests
-- [ ] MCP tool with short answer
-- [ ] Screen with loading, empty and error states, matches the board
-- [ ] Docs page `docs/screens/hosting.md`
+- [x] Environments, deployments and readiness with tests
+- [x] MCP tool with short answer
+- [x] Screen with loading, empty and error states, matches the board
+- [x] Docs page `docs/screens/hosting.md`
 - [ ] Review (subagent)

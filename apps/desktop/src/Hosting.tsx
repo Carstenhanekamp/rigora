@@ -232,12 +232,14 @@ export function HostingPage({ project }: { project: Project }) {
                   <div className="mt-1.5 text-(length:--text-sm) text-fg-2">
                     <span className={mono}>{current.deployment.sha}</span> · {ago(current.deployment.at)}
                     {current.deployment.url && (
-                      <>
-                        {" · "}
-                        <button type="button" onClick={() => void openUrl(current.deployment!.url!).catch((e) => setProblem(String(e)))} className={`cursor-pointer text-fg underline-offset-2 hover:underline ${mono}`}>
-                          {new URL(current.deployment.url).hostname}
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        title={current.deployment.url}
+                        onClick={() => void openUrl(current.deployment!.url!).catch((e) => setProblem(String(e)))}
+                        className={`block max-w-full cursor-pointer truncate text-left text-fg underline-offset-2 hover:underline ${mono}`}
+                      >
+                        {new URL(current.deployment.url).hostname}
+                      </button>
                     )}
                   </div>
                   {current.deployment.log.length > 0 && (

@@ -1,9 +1,10 @@
-import { devUrl, fromMarkdown, payloadApi, PayloadError, payloadKeyName, readKeychain, secretOf, toMarkdown, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
+import { devUrl, fromMarkdown, payloadApi, PayloadError, readKeychain, secretOf, toMarkdown, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
 import type { Blog, BlogFields, BlogMapping, BlogPost, BlogPostDetail, BlogTemplate, Collection } from "@rigora/protocol";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { blogChecks, blogScore } from "./blogChecks.ts";
-import { BUILT_IN, parseTemplate, slugOf } from "./blogTemplates.ts";
+import { payloadKeyName } from "./blogKey.ts";
+import { BUILT_IN, needsTitle, parseTemplate, PLACEHOLDER, slugOf } from "./blogTemplates.ts";
 
 // Blog (plan 0023): the posts collection from the index, its posts from the project's own running Payload.
 
@@ -65,8 +66,12 @@ async function headingsOf(root: string, c: Collection) {
   return list ? [...list.matchAll(/h[1-6]/g)].map((m) => m[0]) : undefined;
 }
 
-// Whether saves make draft versions: a post has `_status`, or the collection file sets `drafts` (also with no posts yet).
-const draftsIn = async (root: string, c: Collection) => /\bdrafts\s*:\s*(true|\{)/.test(await readFile(join(root, ...c.file.split("/")), "utf8").catch(() => ""));
+// Whether saves make draft versions, as Payload itself reports it: with drafts on, `_status` is one of the
+// collection's fields in /api/access. Needs the login; the collection file is never the signal (comments, plugins).
+const hasDrafts = async (payload: { fields: () => Promise<string[]> }) => (await payload.fields()).includes("_status");
+// Scheduled publishing can make a draft go live without a click, so AI tools do not write there.
+// shortcut: read from the collection file; only ever used to refuse, so a mention in a comment errs on the safe side.
+const schedules = async (root: string, c: Collection) => /schedulePublish\s*:\s*(true|\{)/.test(await readFile(join(root, ...c.file.split("/")), "utf8").catch(() => ""));
 
 // Without a secret the list is what Payload shows anyone; the screen asks for a login then, MCP shows it as is.
 export async function readBlog(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http): Promise<Blog> {
@@ -74,7 +79,7 @@ export async function readBlog(root: string, collections: Collection[], secret?:
   if (!p) return { state: "none" };
   try {
     const docs = await p.api.list();
-    return { state: "ready", url: p.url, collection: p.c.slug, file: p.c.file, mapping: p.mapping, signedIn: !!secret, drafts: docs.some((d) => "_status" in d) || (await draftsIn(root, p.c)), posts: docs.map((d) => postOf(p.mapping, d)) };
+    return { state: "ready", url: p.url, collection: p.c.slug, file: p.c.file, mapping: p.mapping, signedIn: !!secret, drafts: secret ? await hasDrafts(p.api) : docs.some((d) => "_status" in d), posts: docs.map((d) => postOf(p.mapping, d)) };
   } catch (error) {
     if (!(error instanceof PayloadError) || error.kind === "api") throw error;
     if (error.kind === "offline") return { state: "offline", url: p.url, collection: p.c.slug };
@@ -94,7 +99,8 @@ export async function readPost(root: string, collections: Collection[], id: stri
 }
 
 // base: the post's updatedAt when the edit started; when it changed since (someone saved in Payload's admin), nothing is written.
-// publish: false saves a draft version (collections with drafts); true makes it the published version.
+// publish: false saves a draft version; true makes it the published version. Without drafts every save is live,
+// so only publish: true (a click on Opslaan) may write there.
 export async function savePost(root: string, collections: Collection[], id: string, change: { fields: BlogFields; base: string; publish: boolean }, secret?: PayloadSecret, http?: Http): Promise<BlogPostDetail> {
   const { c, mapping: m, api: payload } = await api(root, collections, secret, http);
   const f = change.fields;
@@ -110,7 +116,8 @@ export async function savePost(root: string, collections: Collection[], id: stri
   if (m.excerpt && typeof f.excerpt === "string" && f.excerpt !== now.excerpt) data[m.excerpt] = f.excerpt;
   const seo = seoOf(m, doc);
   if (seo && typeof f.description === "string" && f.description !== now.description) data[seo] = { ...((doc[seo] as object | null) ?? {}), description: f.description };
-  const drafts = "_status" in doc;
+  const drafts = await hasDrafts(payload);
+  if (!drafts && !change.publish) throw new Error(`${c.slug} heeft geen concepten: opslaan zet de post meteen live.`);
   if (drafts) data._status = change.publish ? "published" : "draft";
   if (!Object.keys(data).length) return detailOf(m, doc);
   return detailOf(m, await payload.update(id, data, drafts && !change.publish));
@@ -118,7 +125,7 @@ export async function savePost(root: string, collections: Collection[], id: stri
 
 // For `rigora mcp`: the login the Blog screen put in the OS keychain (decision 0025). None on Windows (no reader).
 export async function blogSecret(projectPath: string, read: (name: string) => Promise<string | undefined> = readKeychain): Promise<PayloadSecret | undefined> {
-  const stored = await read(payloadKeyName(projectPath));
+  const stored = await read(await payloadKeyName(projectPath));
   try {
     return stored ? secretOf(JSON.parse(stored)) : undefined;
   } catch {
@@ -149,16 +156,26 @@ export async function createDraft(
   const { c, mapping: m, api: payload } = await api(root, collections, secret, http);
   const t = (await readTemplates(root)).find((x) => x.name === input.template);
   if (!t) throw new Error(`Geen sjabloon ${input.template}`);
+  if (!(await hasDrafts(payload))) throw new Error(`${c.slug} heeft geen concepten: een nieuwe post zou meteen live staan. Maak hem in Payload.`);
   const docs = await payload.list();
-  if (!docs.some((d) => "_status" in d) && !(await draftsIn(root, c))) throw new Error(`${c.slug} heeft geen concepten: een nieuwe post zou meteen live staan. Maak hem in Payload.`);
   const title = (input.title ?? t.title).trim();
-  if (!title) throw new Error("Geef de post een titel");
+  if (!title || PLACEHOLDER.test(title)) throw new Error(`Geef de post een eigen titel; "${t.title}" uit het sjabloon is een voorbeeld.`);
+  const pattern = input.slug ?? t.slug;
+  if (/\{(?!title\}|date\})[^}]*\}/.test(pattern)) throw new Error(`Onbekend veld in het slugpatroon ${pattern}; gebruik {title} en {date}.`);
   const data: Record<string, unknown> = { [m.title]: title, [m.body]: fromMarkdown(input.body ?? t.body, undefined, await headingsOf(root, c)) };
-  if (m.slug) data[m.slug] = slugOf(input.slug ?? t.slug, title, today);
+  if (m.slug) {
+    const taken = new Set(docs.map((d) => d[m.slug!]));
+    const slug = slugOf(pattern, title, today) || "post";
+    let unique = slug;
+    for (let n = 2; taken.has(unique); n++) unique = `${slug}-${n}`;
+    data[m.slug] = unique;
+  }
   if (m.excerpt && (input.excerpt ?? t.excerpt) !== undefined) data[m.excerpt] = input.excerpt ?? t.excerpt;
   const seo = m.seo ?? docs.map((d) => seoOf(m, d)).find(Boolean);
   if (seo && (input.description ?? t.description) !== undefined) data[seo] = { description: input.description ?? t.description };
-  return detailOf(m, await payload.create(data));
+  const made = await payload.create(data);
+  if (made?._status !== "draft") throw new Error(`Payload bewaarde de post ${String(made?.id ?? "")} niet als concept: hij kan nu live staan. Controleer hem meteen in Payload.`);
+  return detailOf(m, made);
 }
 
 // An AI's edit of a post (rigora_blog_draft): only as a draft version, after the same checks as the screen's save.
@@ -173,12 +190,39 @@ export async function saveDraft(
 ): Promise<{ post: BlogPostDetail; changed: string[] }> {
   const { base, ...given } = change;
   const now = await readPost(root, collections, id, secret, http);
-  if (!now.status) throw new Error("This collection has no drafts, so a save would go live; that needs a click on Rigora's Blog screen.");
   const fields: BlogFields = { ...now.fields };
   for (const k of ["title", "slug", "excerpt", "description", "body"] as const) if (typeof given[k] === "string" && now.fields[k] !== undefined) fields[k] = given[k]!;
   const changed = (Object.keys(fields) as (keyof BlogFields)[]).filter((k) => fields[k] !== now.fields[k]);
   if (!changed.length) return { post: now, changed };
   return { post: await savePost(root, collections, id, { fields, base, publish: false }, secret, http), changed };
+}
+
+// rigora_blog_draft: every branch answers in one short line (plan 0024, decision 0025).
+export async function blogDraftAnswer(
+  root: string,
+  collections: Collection[],
+  input: { post?: string; base?: string; template?: string } & Partial<BlogFields>,
+  secret?: PayloadSecret,
+  http?: Http,
+): Promise<string> {
+  if (!secret) return "No Payload login for MCP: sign in once on Rigora's Blog screen (on Windows MCP cannot read the keychain yet).";
+  const c = postsCollection(collections);
+  if (!c) return formatBlog({ state: "none" });
+  if (await schedules(root, c)) return `${c.slug} uses scheduled publishing, so a draft could go live without a click; edit it on Rigora's Blog screen.`;
+  const { post, base, template, ...fields } = input;
+  if (!post) {
+    const t = (await readTemplates(root)).find((x) => x.name === (template ?? "artikel"));
+    if (t && needsTitle(t) && !fields.title?.trim()) return `Template ${t.name} has only an example title ("${t.title}"); pass title.`;
+    return formatDraftSaved(await createDraft(root, collections, { template: template ?? "artikel", ...fields }, secret, http), [], true);
+  }
+  if (!base) return "base is required when editing: pass the post's updatedAt from rigora_blog.";
+  const blog = await readBlog(root, collections, secret, http);
+  if (blog.state !== "ready") return formatBlog(blog);
+  const found = blog.posts.find((p) => p.slug === post || p.id === post);
+  if (!found) return `No post ${line(post, 80)}. Call rigora_blog for the list.`;
+  if (!blog.drafts) return `${c.slug} has no drafts, so a save would go live; that needs a click on Rigora's Blog screen.`;
+  const { post: saved, changed } = await saveDraft(root, collections, found.id, { base, ...fields }, secret, http);
+  return formatDraftSaved(saved, changed);
 }
 
 const day = (iso?: string) => (iso ? iso.slice(0, 10) : "");

@@ -37,9 +37,6 @@ export const secretOf = (value: unknown): PayloadSecret | undefined => {
   return undefined;
 };
 
-// The keychain entry of a project's Payload login, as the Blog screen writes it: `payload:` and 16 hex of SHA-256(path).
-export const payloadKeyName = (projectPath: string) => `payload:${createHash("sha256").update(projectPath).digest("hex").slice(0, 16)}`;
-
 const tokens = new Map<string, string>(); // a login's JWT per server, kept while the process runs; keyed by a hash
 const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/json" };
 const firstError = (body: any) => (Array.isArray(body?.errors) ? body.errors.map((e: any) => e?.message).filter(Boolean)[0] : undefined) as string | undefined;
@@ -100,6 +97,8 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
   };
   const c = encodeURIComponent(collection);
   return {
+    // The collection's fields as Payload itself reports them to the signed-in user; with drafts on, `_status` is one.
+    fields: async (): Promise<string[]> => Object.keys((await request("/access"))?.collections?.[collection]?.fields ?? {}),
     // shortcut: the newest 200 posts, whole documents; page or use `select` (Payload 3) for blogs larger than that.
     list: async (): Promise<PayloadDoc[]> => (await request(`/${c}?limit=200&depth=0&draft=true&sort=-updatedAt`)).docs ?? [],
     get: (id: string): Promise<PayloadDoc> => request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=true`),

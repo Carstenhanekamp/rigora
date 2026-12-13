@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { activeTools, readMcpConfig } from "./tools.ts";
 import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
-import { blogSecret, createDraft, formatBlog, formatDraftSaved, formatPost, formatTemplates, readBlog, readPost, readTemplates, saveDraft } from "./blog.ts";
+import { blogDraftAnswer, blogSecret, formatBlog, formatPost, formatTemplates, readBlog, readPost, readTemplates } from "./blog.ts";
 import { formatHosting, readHosting } from "./hosting.ts";
 import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts";
 import { formatPackages, readPackages } from "./packages.ts";
@@ -429,19 +429,10 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         body: z.string().optional().describe("The whole body as Markdown"),
       },
     },
-    async ({ path, post, base, template, ...fields }) => {
+    async ({ path, ...input }) => {
       try {
         const [project, collections] = await withIndex(cwd, path, (project, index) => [project, index.structure().collections] as const);
-        const secret = await blogSecret(project.path);
-        if (!secret) return text("No Payload login for MCP: sign in once on Rigora's Blog screen (on Windows MCP cannot read the keychain yet).");
-        if (!post) return text(formatDraftSaved(await createDraft(project.path, collections, { template: template ?? "artikel", ...fields }, secret), [], true));
-        if (!base) return text("base is required when editing: pass the post's updatedAt from rigora_blog.");
-        const blog = await readBlog(project.path, collections, secret);
-        if (blog.state !== "ready") return text(formatBlog(blog));
-        const found = blog.posts.find((p) => p.slug === post || p.id === post);
-        if (!found) return text(`No post ${post}. Call rigora_blog for the list.`);
-        const { post: saved, changed } = await saveDraft(project.path, collections, found.id, { base, ...fields }, secret);
-        return text(formatDraftSaved(saved, changed));
+        return text(await blogDraftAnswer(project.path, collections, input, await blogSecret(project.path)));
       } catch (error) {
         return failure(error);
       }

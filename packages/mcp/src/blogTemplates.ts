@@ -133,6 +133,10 @@ export function parseTemplate(name: string, text: string, source: BlogTemplate["
   };
 }
 
+// An example title from a template: an ellipsis or a {field}. Rigora never creates a post with one.
+export const PLACEHOLDER = /…|\.\.\.|\{[^}]*\}/;
+export const needsTitle = (t: { title: string }) => !t.title.trim() || PLACEHOLDER.test(t.title);
+
 export const slugify = (s: string) =>
   s
     .normalize("NFKD")

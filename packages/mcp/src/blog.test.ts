@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { blogSecret, createDraft, formatBlog, formatDraftSaved, formatPost, formatTemplates, readBlog, readPost, readTemplates, saveDraft, savePost } from "./blog.ts";
+import { blogDraftAnswer, blogSecret, createDraft, formatBlog, formatDraftSaved, formatPost, formatTemplates, readBlog, readPost, readTemplates, saveDraft, savePost } from "./blog.ts";
 import { slugOf } from "./blogTemplates.ts";
 import { blogChecks, blogScore } from "./blogChecks.ts";
 
@@ -25,7 +25,8 @@ const collections: Collection[] = [
 ];
 
 // A recorded Payload: logs in with one password or one API key, answers the list and the post, notes every request.
-function fakePayload(access = fixture("access.json")) {
+// docs: the list answer; created: what a POST answers (Payload sets _status itself).
+function fakePayload(access = fixture("access.json"), docs = fixture("posts-list.json"), created = (body: any) => body) {
   const calls: { method: string; url: string; auth?: string; body?: any }[] = [];
   let post = fixture("post.json");
   const http: Http = async (url, init) => {
@@ -38,10 +39,10 @@ function fakePayload(access = fixture("access.json")) {
     if (path === "/api/users/me") return json(200, { user: auth === "users API-Key key-1" ? { id: 1 } : null });
     if (path === "/api/users/login") return body.password === "goed" ? json(200, { token: "jwt-1", user: { id: 1 } }) : json(401, { errors: [{ message: "The email or password provided is incorrect." }] });
     if (auth !== "JWT jwt-1" && auth !== "users API-Key key-1") return json(403, { errors: [{ message: "You are not allowed to perform this action." }] });
-    if (path === "/api/posts" && init?.method !== "POST") return json(200, fixture("posts-list.json"));
+    if (path === "/api/posts" && init?.method !== "POST") return json(200, docs);
     if (path === "/api/posts/12" && init?.method === "PATCH") return json(200, { doc: (post = { ...post, ...body, updatedAt: "2026-12-13T10:00:00.000Z" }), message: "Updated successfully." });
     if (path === "/api/posts/12") return json(200, post);
-    if (path === "/api/posts" && init?.method === "POST") return json(201, { doc: { id: 13, ...body, createdAt: "2026-12-14T09:00:00.000Z", updatedAt: "2026-12-14T09:00:00.000Z" }, message: "Created" });
+    if (path === "/api/posts" && init?.method === "POST") return json(201, { doc: { id: 13, ...created(body), createdAt: "2026-12-14T09:00:00.000Z", updatedAt: "2026-12-14T09:00:00.000Z" }, message: "Created" });
     return json(404, { errors: [{ message: "Not Found" }] });
   };
   return { http, calls };
@@ -71,7 +72,7 @@ it("lists posts after a login and asks for one without", async () => {
   expect(blog).toMatchObject({ state: "ready", collection: "posts", file: "collections/Posts.ts", signedIn: true, drafts: true, mapping: { title: "title", slug: "slug", excerpt: "excerpt", body: "content", date: "publishedAt" } });
   if (blog.state !== "ready") throw new Error();
   expect(blog.posts.map((p) => [p.id, p.status, p.slug])).toEqual([["12", "draft", "facturen-automatisch-versturen"], ["9", "published", "wat-kost-het"]]);
-  expect(calls.at(-1)!.url).toBe("http://localhost:3005/api/posts?limit=200&depth=0&draft=true&sort=-updatedAt");
+  expect(calls.some((c) => c.url === "http://localhost:3005/api/posts?limit=200&depth=0&draft=true&sort=-updatedAt" && c.auth === "JWT jwt-1")).toBe(true);
   expect(formatBlog(blog).split("\n")).toEqual([
     "2 posts in posts (collections/Posts.ts) on http://localhost:3005, 1 drafts.",
     "draft     2026-11-11  facturen-automatisch-versturen  Facturen automatisch versturen",
@@ -165,24 +166,62 @@ it("lists built-in templates and lets a project template override one by name", 
   }
 });
 
-it("creates a new post only as a draft, from a template", async () => {
+// /api/access as Payload answers for a collection without drafts: no `_status` field.
+const accessWithoutDrafts = () => {
+  const a = fixture("access.json");
+  delete a.collections.posts.fields._status;
+  return a;
+};
+
+it("creates a new post only as a draft, from a template, with a real title and a free slug", async () => {
   const root = project();
-  const { http, calls } = fakePayload();
+  const { http, calls } = fakePayload(undefined, { docs: [{ id: 9, slug: "hoe-verstuur-je-facturen", _status: "published", meta: { description: "" } }] });
   const made = await createDraft(root, collections, { template: "how-to", title: "Hoe verstuur je facturen?" }, secret, http, new Date("2026-12-14T10:00:00Z"));
   const post = calls.find((c) => c.method === "POST" && c.url.includes("/api/posts"))!;
   expect(post.url).toBe("http://localhost:3005/api/posts?depth=0&draft=true");
-  expect(post.body).toMatchObject({ _status: "draft", title: "Hoe verstuur je facturen?", slug: "hoe-verstuur-je-facturen", excerpt: expect.any(String), meta: { description: expect.any(String) } });
+  expect(post.body).toMatchObject({ _status: "draft", title: "Hoe verstuur je facturen?", slug: "hoe-verstuur-je-facturen-2", excerpt: expect.any(String), meta: { description: expect.any(String) } });
   expect(post.body.content.root.children.map((n: { type: string }) => n.type)).toContain("list");
-  expect(formatDraftSaved(made, [], true)).toBe("Created draft: hoe-verstuur-je-facturen · id 13 · updatedAt 2026-12-14T09:00:00.000Z (pass as base next time). Publishing needs a click on Rigora's Blog screen.");
+  expect(formatDraftSaved(made, [], true)).toBe("Created draft: hoe-verstuur-je-facturen-2 · id 13 · updatedAt 2026-12-14T09:00:00.000Z (pass as base next time). Publishing needs a click on Rigora's Blog screen.");
   await expect(createDraft(root, collections, { template: "nope" }, secret, http)).rejects.toThrow("Geen sjabloon nope");
+  await expect(createDraft(root, collections, { template: "how-to" }, secret, http)).rejects.toThrow("eigen titel"); // "Hoe … je …?" is an example
+  await expect(createDraft(root, collections, { template: "how-to", title: "Wat is {onderwerp}" }, secret, http)).rejects.toThrow("eigen titel");
+  await expect(createDraft(root, collections, { template: "how-to", title: "Echt", slug: "{wie}-{title}" }, secret, http)).rejects.toThrow("slugpatroon");
+});
 
-  // A collection without drafts: a new post would be live at once.
-  const live = fakePayload();
-  const plain = { ...fixture("posts-list.json") };
-  plain.docs = plain.docs.map(({ _status, ...d }: Record<string, unknown>) => d);
-  const noDrafts: Http = async (url, init) => (new URL(url).pathname === "/api/posts" && init?.method !== "POST" ? new Response(JSON.stringify(plain), { status: 200 }) : live.http(url, init));
-  await expect(createDraft(root, collections, { template: "artikel", title: "Iets" }, secret, noDrafts)).rejects.toThrow("geen concepten");
+it("never creates or saves where Payload reports no drafts, even when the collection file mentions them", async () => {
+  const root = project();
+  mkdirSync(join(root, "collections"));
+  writeFileSync(join(root, "collections", "Posts.ts"), "// versions: { drafts: true } comes later\nexport const Posts = { slug: 'posts', fields: [] };");
+  const live = fakePayload(accessWithoutDrafts(), { docs: [] });
+  await expect(createDraft(root, collections, { template: "artikel", title: "Iets" }, secret, live.http)).rejects.toThrow("geen concepten");
   expect(live.calls.some((c) => c.method === "POST" && c.url.includes("/api/posts"))).toBe(false);
+  expect(await readBlog(root, collections, secret, live.http)).toMatchObject({ state: "ready", drafts: false }); // no Nieuwe post on the screen
+
+  const plain = fakePayload(accessWithoutDrafts());
+  const before = await readPost(root, collections, "12", secret, plain.http);
+  await expect(saveDraft(root, collections, "12", { base: before.updatedAt, title: "Anders" }, secret, plain.http)).rejects.toThrow("geen concepten");
+  await expect(savePost(root, collections, "12", { fields: { ...before.fields, title: "Anders" }, base: before.updatedAt, publish: false }, secret, plain.http)).rejects.toThrow("geen concepten");
+  expect(plain.calls.some((c) => c.method === "PATCH")).toBe(false);
+  expect(await blogDraftAnswer(root, collections, { post: "facturen-automatisch-versturen", base: before.updatedAt, title: "Anders" }, secret, plain.http)).toMatch(/^posts has no drafts/);
+
+  // Payload answers a create without draft status: say so, never claim success.
+  const odd = fakePayload(undefined, undefined, ({ _status, ...rest }) => rest);
+  await expect(createDraft(root, collections, { template: "artikel", title: "Iets" }, secret, odd.http)).rejects.toThrow("niet als concept");
+});
+
+it("answers every rigora_blog_draft branch in one line", async () => {
+  const root = project();
+  const { http, calls } = fakePayload();
+  expect(await blogDraftAnswer(root, collections, { title: "x" }, undefined, http)).toMatch(/^No Payload login for MCP: sign in once/);
+  expect(await blogDraftAnswer(root, collections, { post: "facturen-automatisch-versturen" }, secret, http)).toBe("base is required when editing: pass the post's updatedAt from rigora_blog.");
+  expect(await blogDraftAnswer(root, collections, { post: "bestaat-niet", base: "x" }, secret, http)).toBe("No post bestaat-niet. Call rigora_blog for the list.");
+  expect(await blogDraftAnswer(root, collections, { template: "faq" }, secret, http)).toMatch(/^Template faq has only an example title/);
+  expect(await blogDraftAnswer(root, collections, { template: "faq", title: "Vragen over facturen" }, secret, http)).toMatch(/^Created draft: vragen-over-facturen · id 13/);
+  expect(calls.filter((c) => c.method === "PATCH" || c.method === "POST").every((c) => c.url.includes("draft=true") || c.url.endsWith("/users/login"))).toBe(true);
+
+  mkdirSync(join(root, "collections"));
+  writeFileSync(join(root, "collections", "Posts.ts"), "export const Posts = { slug: 'posts', versions: { drafts: { schedulePublish: true } }, fields: [] };");
+  expect(await blogDraftAnswer(root, collections, { template: "faq", title: "Iets" }, secret, http)).toMatch(/^posts uses scheduled publishing/);
 });
 
 it("lets an AI save a draft version, never publish, and only with the current base", async () => {
@@ -205,7 +244,7 @@ it("reads the Blog screen's login from the keychain for MCP", async () => {
   const names: string[] = [];
   const read = async (name: string) => (names.push(name), JSON.stringify(secret));
   expect(await blogSecret("/Users/jij/klantportaal", read)).toEqual(secret);
-  expect(names[0]).toMatch(/^payload:[0-9a-f]{16}$/);
+  expect(names[0]).toBe("payload:476f93fba72c20a8"); // the Blog screen uses the same function (blogKey.ts)
   expect(await blogSecret("/x", async () => undefined)).toBeUndefined();
   expect(await blogSecret("/x", async () => "not json")).toBeUndefined();
 });

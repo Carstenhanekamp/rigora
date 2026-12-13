@@ -30,7 +30,7 @@ const promptFor = (project: string, f: Feature) =>
   ].join("\n");
 
 // Board Werkwijzen (4.3): running features, the step each is in, and the checklist of that step.
-export function WorkflowsPage({ project }: { project: Project }) {
+export function WorkflowsPage({ project, onEdit }: { project: Project; onEdit: () => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [selected, setSelected] = useState<string>();
   const [busy, setBusy] = useState<"run" | "sync">();
@@ -65,11 +65,17 @@ export function WorkflowsPage({ project }: { project: Project }) {
 
   const skills = d && (
     <section className={`${card} p-4`}>
-      <h2 className="m-0 text-(length:--text-ui) font-semibold">Werkwijze als skills</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="m-0 text-(length:--text-ui) font-semibold">Werkwijze als skills</h2>
+        <Button onPress={onEdit}>Bewerken</Button>
+      </div>
       {d.skills.length ? (
         d.skills.map((s) => (
           <div key={s.name} className="border-b border-line py-1.5">
-            <div className={`text-(length:--text-sm) ${mono}`}>.claude/skills/{s.name}</div>
+            <div className="flex items-center justify-between gap-2">
+              <span className={`text-(length:--text-sm) ${s.off ? "text-fg-3" : ""} ${mono}`}>.claude/skills/{s.name}</span>
+              {s.off && <Badge tone="neutral">Uit</Badge>}
+            </div>
             <div className="line-clamp-2 text-(length:--text-sm) text-fg-2" title={s.description}>
               {s.description}
             </div>

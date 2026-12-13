@@ -301,8 +301,28 @@ export interface Feature {
 
 export interface WorkflowOverview {
   features: Feature[];
-  skills: { name: string; path: string; description: string }[];
+  skills: { name: string; path: string; description: string; off?: true }[];
   agents: "synced" | "outdated" | "missing"; // the workflow block in AGENTS.md
+}
+
+// Werkwijze bewerken (4.3): one step is one skill folder, parsed into fields.
+export type FailRule = "fix" | "block" | "warn";
+export interface WorkflowStep {
+  folder: string; // .claude/skills/<folder>/SKILL.md, also the frontmatter name
+  name: string; // the # title
+  when: string; // frontmatter description
+  on: boolean;
+  rules: string[];
+  checks: string[]; // ids from the catalog
+  fail?: FailRule;
+  tries?: number; // 1 to 3, with "fix"
+  approve: boolean;
+  keep: { meta: string[]; checks: string[]; extra: string }; // text the editor does not know, written back as it was
+  source?: string; // the file as read; saving refuses when the file changed since
+}
+export interface WorkflowEditData {
+  steps: WorkflowStep[];
+  catalog: { id: string; label: string; command: string }[];
 }
 
 // Beveiliging (6.1): findings of local scanners and AI audits.

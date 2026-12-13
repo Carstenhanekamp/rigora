@@ -2,8 +2,8 @@ import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from 
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
-import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readWorkflow, refreshDomains, runChecksOnce, scanSecurity, setDomain, setTool, syncAgents, updateMcpConfig } from "@rigora/mcp";
-import type { IndexStatus } from "@rigora/protocol";
+import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
+import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -168,6 +168,18 @@ const methods: Record<string, Handler> = {
     const dir = projectRoot();
     await syncAgents(dir);
     return readWorkflow(dir, await readGitOverview(dir, gh).catch(() => undefined));
+  },
+  "workflow.steps": async () => (root ? readSteps(root) : null),
+  "workflow.template": async () => templateSteps(projectRoot()),
+  // Opslaan (plan 0013): the changed SKILL.md files, the order and the AGENTS.md block; no commit (decision 0016).
+  "workflow.save": async (params) => {
+    const dir = projectRoot();
+    const steps = params?.steps;
+    const changed = params?.changed;
+    if (!Array.isArray(steps) || !Array.isArray(changed)) throw new Error("Ongeldige stappen");
+    await saveSteps(dir, steps as WorkflowStep[], changed.map(String));
+    await syncAgents(dir);
+    return readSteps(dir);
   },
   "security.get": async () => (root ? { ...(await readSecurity(root)), ignored: (await readIgnored(root)).map((i) => i.key) } : null),
   "security.scan": async () => {

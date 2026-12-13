@@ -27,9 +27,26 @@ Every change follows the same steps: Ontwerpen, Bouwen, Checken, Testen, Uitroll
 - Branches, commits, pull requests and CI: Git and GitHub, as on the Git screen.
 - Check results: Rigora's cache folder, on this computer only.
 
+## Werkwijze bewerken
+
+*Bewerken* on the skills card opens the editor (plan 0013). Steps are on the left: pick one, move it up or down, or add one. In the middle you edit the selected step:
+
+- **Naam** and **Wanneer**: the title of the skill and its `description`, which tells Claude Code when to load it.
+- **Actief**: a step that is off keeps its folder, gets `disable-model-invocation: true` so Claude Code no longer loads it by itself (you can still start it with `/<name>`), and is left out of `AGENTS.md`.
+- **Wat Claude doet**: the rules, as a numbered list.
+- **Checks**: the project's own scripts (with its package manager), Semgrep, Gitleaks, OSV-Scanner, Claude `/security-review` and review by you.
+- **Als een check faalt**: repair it and run the checks again (at most 1 to 3 times), block, or warn. This rule is written in the skill itself, so the AI follows it without Rigora.
+- **Goedkeuring nodig**: Claude waits for you before the next step.
+
+The right side shows the `SKILL.md` that comes out. Text in a skill that the editor does not know (other sections or frontmatter keys) is kept. A skill whose text is more than a title and a numbered list (paragraphs, sub-bullets, code) keeps that text as it is; its rules are then not shown as separate lines.
+
+**Opslaan** writes the changed `SKILL.md` files, the order (`workflow.order` in `.rigora/config.json`) and the block in `AGENTS.md`. It does not commit: the files show up as changes on Git and go in with your next commit, through a branch and a pull request. If a skill changed outside the app since you opened it, saving refuses and asks you to reload. Unsaved changes stay when you switch pages; **Herstellen** throws them away.
+
+A project without skills starts with *Begin met de standaard werkwijze*: the five steps Ontwerpen, Bouwen, Checken, Testen and Uitrollen, with the project's own scripts as checks.
+
 ## Not yet
 
-Editing the workflow (*Werkwijze bewerken*), the CI workflow file and branch protection come with plan 0013.
+The CI workflow file (`.github/workflows/rigora.yml`) from the checks, templates per kind of project, and deleting a step (turn it off, or delete its folder by hand).
 
 ## MCP
 

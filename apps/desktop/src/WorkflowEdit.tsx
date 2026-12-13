@@ -1,0 +1,253 @@
+import { folderOf, renderSkill } from "@rigora/mcp/skill-text";
+import type { FailRule, Project, WorkflowEditData, WorkflowStep } from "@rigora/protocol";
+import { Button, PanelSkeleton, PanelState, Segmented, Switch, TopBar } from "@rigora/ui";
+import { useEffect, useState } from "react";
+import { call } from "./sidecar.ts";
+
+// Unsaved edits live in App, so they survive a page switch (like the memory screen).
+export type WorkflowDraft = { base: WorkflowStep[]; steps: WorkflowStep[] };
+type Load = { state: "loading" } | { state: "ready"; data: WorkflowEditData } | { state: "error"; message: string };
+
+const card = "rounded-(--radius-md) border border-line bg-bg";
+const mono = "font-(family-name:--font-mono)";
+const label = "mb-1.5 block text-(length:--text-sm) font-medium text-fg-2";
+const field = "h-(--size-button) w-full min-w-0 rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4";
+const FAIL: { id: FailRule; label: string }[] = [
+  { id: "fix", label: "Zelf repareren" },
+  { id: "block", label: "Blokkeren" },
+  { id: "warn", label: "Waarschuwen" },
+];
+
+function IconButton({ label: name, path, onPress, disabled }: { label: string; path: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" aria-label={name} disabled={disabled} onClick={onPress} className="grid size-6 flex-none place-items-center rounded-(--radius-sm) text-fg-2 outline-none hover:bg-surface-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-accent-4 disabled:opacity-30">
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path d={path} />
+      </svg>
+    </button>
+  );
+}
+const UP = "m4.5 9.5 3.5-3.5 3.5 3.5";
+const DOWN = "m4.5 6.5 3.5 3.5 3.5-3.5";
+const PLUS = "M8 3.5v9M3.5 8h9";
+
+const move = <T,>(list: T[], i: number, d: number) => {
+  const j = i + d;
+  if (j < 0 || j >= list.length) return list;
+  const next = [...list];
+  [next[i], next[j]] = [next[j], next[i]];
+  return next;
+};
+// A step is changed when its fields differ from what was read; a new step has no source.
+const changedOf = (d: WorkflowDraft) => d.steps.filter((s) => s.source === undefined || JSON.stringify(s) !== JSON.stringify(d.base.find((b) => b.folder === s.folder))).map((s) => s.folder);
+const isDirty = (d: WorkflowDraft) => changedOf(d).length > 0 || d.steps.map((s) => s.folder).join() !== d.base.map((s) => s.folder).join();
+
+// Board WerkwijzeBewerken (4.3): steps left, the selected step in the middle, its SKILL.md on the right.
+export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project: Project; draft?: WorkflowDraft; setDraft: (d: WorkflowDraft | undefined) => void; onDone: () => void }) {
+  const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [sel, setSel] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string>();
+  const [saved, setSaved] = useState(false);
+
+  const fetch = () =>
+    call<WorkflowEditData | null>("workflow.steps").then(
+      (data) => setLoad(data ? { state: "ready", data } : { state: "error", message: "Geen project geopend." }),
+      (e) => setLoad({ state: "error", message: (e as Error).message }),
+    );
+  useEffect(() => void fetch(), []);
+
+  const data = load.state === "ready" ? load.data : undefined;
+  const d: WorkflowDraft | undefined = draft ?? (data && { base: data.steps, steps: data.steps });
+  const dirty = !!d && isDirty(d);
+  const edit = (steps: WorkflowStep[]) => d && (setDraft({ base: d.base, steps }), setSaved(false), setFailed(undefined));
+  const cur = d?.steps[Math.min(sel, d.steps.length - 1)];
+  const at = d && cur ? d.steps.indexOf(cur) : 0;
+  const set = (change: Partial<WorkflowStep>) => d && cur && edit(d.steps.map((s, i) => (i === at ? { ...s, ...change } : s)));
+
+  const save = async () => {
+    if (!d) return;
+    setBusy(true);
+    setFailed(undefined);
+    try {
+      const fresh = await call<WorkflowEditData>("workflow.save", { steps: d.steps, changed: changedOf(d) });
+      setLoad({ state: "ready", data: fresh });
+      setDraft(undefined);
+      setSaved(true);
+    } catch (e) {
+      setFailed((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const template = async () => {
+    try {
+      const steps = await call<WorkflowStep[]>("workflow.template");
+      setDraft({ base: d?.base ?? [], steps });
+      setSel(0);
+    } catch (e) {
+      setFailed((e as Error).message);
+    }
+  };
+  const addStep = () => {
+    if (!d) return;
+    const taken = new Set(d.steps.map((s) => s.folder));
+    let n = 1;
+    while (taken.has(n === 1 ? "nieuwe-stap" : `nieuwe-stap-${n}`)) n++;
+    const folder = n === 1 ? "nieuwe-stap" : `nieuwe-stap-${n}`;
+    edit([...d.steps, { folder, name: "Nieuwe stap", when: "", on: true, rules: [""], checks: [], approve: false, keep: { meta: [], checks: [], extra: "" } }]);
+    setSel(d.steps.length);
+  };
+
+  const catalog = data?.catalog ?? [];
+  const status = failed ?? (dirty ? "Niet opgeslagen" : saved ? "Opgeslagen · nog niet gecommit" : "Gesynchroniseerd");
+
+  return (
+    <>
+      <TopBar crumbs={[project.name, "Werkwijzen", "Bewerken"]}>
+        <div className="flex items-center gap-2">
+          <Button onPress={onDone}>Klaar</Button>
+          {dirty && (
+            <>
+              <Button isDisabled={busy} onPress={() => (setDraft(undefined), setFailed(undefined))}>
+                Herstellen
+              </Button>
+              <Button variant="primary" isDisabled={busy} onPress={save}>
+                {busy ? "Opslaan…" : "Opslaan"}
+              </Button>
+            </>
+          )}
+        </div>
+      </TopBar>
+      <div className="flex flex-1 flex-wrap items-start gap-3 px-5 pt-4 pb-6">
+        {load.state === "loading" ? (
+          <div className={`${card} flex-1`}>
+            <PanelSkeleton />
+          </div>
+        ) : load.state === "error" ? (
+          <div className={`${card} flex flex-1`}>
+            <PanelState title="Werkwijze kon niet worden gelezen" text={load.message} error>
+              <Button onPress={() => (setLoad({ state: "loading" }), fetch())}>Opnieuw</Button>
+            </PanelState>
+          </div>
+        ) : !d || !cur ? (
+          <div className={`${card} flex flex-1`}>
+            <PanelState title="Nog geen werkwijze" text="De stappen komen als skills in .claude/skills, met dezelfde regels in AGENTS.md voor Codex.">
+              <Button onPress={template}>Begin met de standaard werkwijze</Button>
+              {failed && <p className="m-0 mt-2 text-(length:--text-sm) text-error-fg">{failed}</p>}
+            </PanelState>
+          </div>
+        ) : (
+          <>
+            <nav aria-label="Stappen" className="flex min-w-[200px] flex-[0_1_236px] flex-col gap-0.5">
+              <div className="px-2.5 pt-0.5 pb-1.5 text-(length:--text-sm) font-medium text-fg-2">Stappen</div>
+              {d.steps.map((s, i) => (
+                <div key={s.folder} className={`flex items-center gap-0.5 rounded-(--radius-sm) py-1.5 pr-1 pl-2.5 ${i === at ? "bg-surface-hover" : "hover:bg-surface"}`}>
+                  <button type="button" onClick={() => setSel(i)} aria-current={i === at ? "true" : undefined} className="min-w-0 flex-1 rounded-(--radius-sm) text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4">
+                    <span className={`block font-medium ${s.on ? "" : "text-fg-3 line-through"}`}>{s.name || "Naamloos"}</span>
+                    <span className={`block text-(length:--text-xs) text-fg-3 ${mono}`}>.claude/skills/{s.folder}</span>
+                  </button>
+                  <IconButton label={`${s.name} omhoog`} path={UP} disabled={i === 0} onPress={() => (edit(move(d.steps, i, -1)), setSel(i === at ? i - 1 : i - 1 === at ? i : at))} />
+                  <IconButton label={`${s.name} omlaag`} path={DOWN} disabled={i === d.steps.length - 1} onPress={() => (edit(move(d.steps, i, 1)), setSel(i === at ? i + 1 : i + 1 === at ? i : at))} />
+                </div>
+              ))}
+              <Button variant="ghost" className="mt-1.5 self-start" onPress={addStep}>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                  <path d={PLUS} />
+                </svg>
+                Stap toevoegen
+              </Button>
+            </nav>
+
+            <section aria-label="Stap bewerken" className={`${card} min-w-0 flex-[999_1_420px]`}>
+              <div className="flex items-center gap-2.5 border-b border-line px-4 py-2.5">
+                <span className={`min-w-0 text-(length:--text-xs) text-fg-2 [overflow-wrap:anywhere] ${mono}`}>.claude/skills/{cur.folder}/SKILL.md</span>
+                <span className="ml-auto text-(length:--text-sm) text-fg-2">Actief</span>
+                <Switch label="Stap actief" isSelected={cur.on} onChange={(on) => set({ on })} />
+              </div>
+              <div className="flex flex-col gap-4.5 p-4">
+                <div className="flex flex-wrap gap-3">
+                  <label className="flex-[1_1_160px]">
+                    <span className={label}>Naam</span>
+                    <input value={cur.name} onChange={(e) => set({ name: e.target.value, ...(cur.source === undefined ? { folder: folderOf(e.target.value) } : {}) })} className={field} />
+                  </label>
+                  <label className="flex-[3_1_280px]">
+                    <span className={label}>Wanneer</span>
+                    <input value={cur.when} onChange={(e) => set({ when: e.target.value })} className={field} />
+                  </label>
+                </div>
+
+                <div>
+                  <span className={label}>Wat Claude doet</span>
+                  <div className="flex flex-col gap-1.5">
+                    {cur.rules.map((r, i) => (
+                      <div key={i} className="flex items-center gap-1.5">
+                        <span className="w-4.5 flex-none text-right text-(length:--text-sm) text-fg-3 tabular-nums">{i + 1}</span>
+                        <label className="min-w-0 flex-1">
+                          <span className="sr-only">Regel {i + 1}</span>
+                          <input value={r} onChange={(e) => set({ rules: cur.rules.map((x, j) => (j === i ? e.target.value : x)) })} className={field} />
+                        </label>
+                        <IconButton label={`Regel ${i + 1} omhoog`} path={UP} disabled={i === 0} onPress={() => set({ rules: move(cur.rules, i, -1) })} />
+                        <IconButton label={`Regel ${i + 1} omlaag`} path={DOWN} disabled={i === cur.rules.length - 1} onPress={() => set({ rules: move(cur.rules, i, 1) })} />
+                        <IconButton label={`Regel ${i + 1} verwijderen`} path="m4.5 4.5 7 7M11.5 4.5l-7 7" onPress={() => set({ rules: cur.rules.filter((_, j) => j !== i) })} />
+                      </div>
+                    ))}
+                  </div>
+                  <Button variant="ghost" className="mt-1.5" onPress={() => set({ rules: [...cur.rules, ""] })}>
+                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                      <path d={PLUS} />
+                    </svg>
+                    Regel toevoegen
+                  </Button>
+                </div>
+
+                <div>
+                  <span className={label}>Checks</span>
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-x-4 gap-y-0.5">
+                    {catalog.map((c) => (
+                      <div key={c.id} className="flex min-h-8.5 items-center gap-2.5">
+                        <Switch label={c.label} isSelected={cur.checks.includes(c.id)} onChange={(on) => set({ checks: on ? [...cur.checks, c.id] : cur.checks.filter((x) => x !== c.id) })} />
+                        <span className="min-w-0">
+                          <span className="block">{c.label}</span>
+                          <span className={`block text-(length:--text-xs) text-fg-3 ${c.id === "review" ? "" : mono}`}>{c.command}</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <span className="text-(length:--text-sm) font-medium text-fg-2">Als een check faalt</span>
+                  <Segmented label="Als een check faalt" options={FAIL} value={(cur.fail ?? "") as FailRule} onChange={(fail) => set({ fail, tries: fail === "fix" ? (cur.tries ?? 2) : undefined })} />
+                </div>
+                {cur.fail === "fix" && (
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <span className="text-(length:--text-sm) font-medium text-fg-2">Maximaal pogingen</span>
+                    <Segmented label="Maximaal pogingen" options={["1", "2", "3"].map((n) => ({ id: n, label: `${n}x` }))} value={String(cur.tries ?? 2)} onChange={(n) => set({ tries: Number(n) })} />
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2.5 border-t border-line pt-2.5">
+                  <span className="font-medium">Goedkeuring nodig</span>
+                  <Switch label="Goedkeuring nodig" isSelected={cur.approve} onChange={(approve) => set({ approve })} />
+                </div>
+              </div>
+            </section>
+
+            <aside aria-label="Voorbeeld van het bestand" className={`${card} flex max-w-[360px] min-w-0 flex-[1_1_300px] flex-col overflow-hidden`}>
+              <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+                <span className="font-semibold">SKILL.md</span>
+                <span role={failed ? "alert" : undefined} className={`text-(length:--text-sm) ${failed ? "text-error-fg" : dirty ? "text-warning-fg" : "text-live-fg"}`}>
+                  {status}
+                </span>
+              </div>
+              <pre className={`m-0 flex-1 bg-surface px-4 py-3.5 text-(length:--text-xs) leading-relaxed whitespace-pre-wrap text-fg-2 [overflow-wrap:anywhere] ${mono}`}>
+                {renderSkill(cur, catalog)}
+              </pre>
+              <div className="border-t border-line px-4 py-2.5 text-(length:--text-sm) text-fg-2">Ook in AGENTS.md voor Codex</div>
+            </aside>
+          </>
+        )}
+      </div>
+    </>
+  );
+}

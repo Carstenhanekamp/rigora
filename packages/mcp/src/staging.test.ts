@@ -23,7 +23,7 @@ it("plans and sets up staging through gh, with the rules it sends", async () => 
     calls.push(args);
     const path = args.find((a) => a.startsWith("repos/")) ?? "";
     if (path.endsWith("branches/main")) return JSON.stringify({ commit: { sha: "3f9c2a1aaaa" }, protected: false });
-    if (path.includes("/pulls?")) return JSON.stringify([{ head: { sha: "prhead" } }]);
+    if (path.includes("/pulls?")) return JSON.stringify([{ merged_at: null, head: { sha: "abandoned" } }, { merged_at: "2026-12-10T10:00:00Z", head: { sha: "prhead" } }, { merged_at: "2026-12-01T10:00:00Z", head: { sha: "older" } }]);
     if (path.endsWith("branches/staging")) throw Object.assign(new Error("fail"), { stderr: 'gh: Branch not found (HTTP 404)' });
     if (path.includes("commits/prhead/check-runs")) return JSON.stringify({ check_runs: [{ name: "build" }, { name: "guard" }, { name: "build" }, { name: "@/etc/passwd" }, { name: "true" }, { name: "x {owner}" }] });
     if (path.endsWith("git/refs")) return "{}";

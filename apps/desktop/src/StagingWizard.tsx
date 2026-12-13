@@ -196,7 +196,10 @@ export function StagingWizard({ isOpen, onClose, onDone }: { isOpen: boolean; on
                   </ul>
                   <label className="flex cursor-pointer items-center gap-2.5 py-1 pl-6">
                     <input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} className="size-4 accent-fg" />
-                    <span>Eén goedkeurende review verplicht</span>
+                    <span>
+                      Eén goedkeurende review verplicht
+                      <span className="block text-(length:--text-sm) text-fg-2">vraagt een tweede persoon; je eigen PR goedkeuren kan niet</span>
+                    </span>
                   </label>
                 </>
               )}

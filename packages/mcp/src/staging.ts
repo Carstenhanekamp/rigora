@@ -42,7 +42,11 @@ export async function planStaging(root: string, defaultBranch: string, branch = 
   const example = [".env.example", ".env.sample", ".env.template", ".env.local.example"].find((f) => existsSync(join(root, f)));
   const names = example ? exampleNames(await readFile(join(root, example), "utf8")) : [];
   // Required checks come from the last pull request: jobs that only run on a push to main (deploy, release) would never pass on a PR.
-  const prHead = json(run, ["api", `repos/{owner}/{repo}/pulls?state=all&base=${enc(defaultBranch)}&per_page=1`], root).then((p: { head?: { sha?: string } }[]) => p[0]?.head?.sha, () => undefined);
+  // The last merged one: a newer Dependabot or abandoned PR may have run fewer checks.
+  const prHead = json(run, ["api", `repos/{owner}/{repo}/pulls?state=closed&base=${enc(defaultBranch)}&sort=updated&direction=desc&per_page=30`], root).then(
+    (p: { merged_at?: string | null; head?: { sha?: string } }[]) => p.filter((x) => x.merged_at).sort((a, b) => Date.parse(b.merged_at!) - Date.parse(a.merged_at!))[0]?.head?.sha,
+    () => undefined,
+  );
   const [head, exists, checks] = await Promise.all([
     json(run, ["api", `repos/{owner}/{repo}/branches/${enc(defaultBranch)}`], root),
     run(["api", `repos/{owner}/{repo}/branches/${enc(branch)}`, "--silent"], root).then(() => true, () => false),
@@ -74,7 +78,7 @@ export interface StagingChoice {
 export async function applyStaging(root: string, plan: StagingPlan, choice: StagingChoice, run: Run = ghRun): Promise<StagingStep[]> {
   if (!/^[\w./-]+$/.test(choice.branch) || choice.branch === plan.defaultBranch) throw new Error("Kies een andere branchnaam dan de hoofdbranch");
   if (!TARGETS.includes(choice.target)) throw new Error("Kies een hostingdoel");
-  if (choice.url && !isUrl(choice.url)) throw new Error("Het adres moet met https:// beginnen"); // before anything changes on GitHub
+  if (choice.url && !isUrl(choice.url)) throw new Error("Het adres moet met https:// of http:// beginnen"); // before anything changes on GitHub
   const steps: StagingStep[] = [];
   // 1. Branch on GitHub, from the default branch's commit; the working tree stays as it is.
   if (!plan.sha) steps.push({ id: "branch", label: "Branch", state: "error", detail: `geen commit gevonden op ${plan.defaultBranch}` });

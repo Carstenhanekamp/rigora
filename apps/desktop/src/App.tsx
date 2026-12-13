@@ -17,6 +17,7 @@ import { McpPage } from "./Mcp.tsx";
 import { MemoryPage, type Drafts, type MemoryLoad } from "./Memory.tsx";
 import { WorkflowEditPage, type WorkflowDraft } from "./WorkflowEdit.tsx";
 import { OverviewPage } from "./Overview.tsx";
+import { PackagesPage } from "./Packages.tsx";
 import { StructurePage } from "./Structure.tsx";
 
 type State =
@@ -142,6 +143,16 @@ const navItems: NavItem[] = [
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M10 2.5 16 5v4.8c0 3.6-2.5 6.3-6 7.7-3.5-1.4-6-4.1-6-7.7V5z" />
+      </svg>
+    ),
+  },
+  {
+    id: "packages",
+    label: "Pakketten",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10 2.5 17 6v8l-7 3.5L3 14V6z" />
+        <path d="m3 6 7 3.5L17 6M10 9.5v8" />
       </svg>
     ),
   },
@@ -350,6 +361,8 @@ export function App() {
           <HostingPage key={project.path} project={project} />
         ) : project && page === "domains" ? (
           <DomainsPage key={project.path} project={project} onChange={fetchIssues} />
+        ) : project && page === "packages" ? (
+          <PackagesPage key={project.path} project={project} />
         ) : project && page === "mcp" ? (
           <McpPage key={project.path} project={project} />
         ) : project && page === "overview" ? (

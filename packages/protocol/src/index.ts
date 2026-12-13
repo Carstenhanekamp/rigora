@@ -397,3 +397,36 @@ export interface HostingOverview {
   environments: HostingEnv[];
   github: { state: "ok" } | { state: "off"; reason: string };
 }
+
+// Pakketten (plan 0022): recipes from recipes/, what the project has and what installing one changes.
+export type RecipeChange =
+  | { kind: "create"; path: string; text: string }
+  | { kind: "keep"; path: string } // exists already, left alone
+  | { kind: "append"; path: string; lines: string[] }
+  | { kind: "script"; name: string; command: string }
+  | { kind: "install"; command: string[] }
+  | { kind: "exec"; command: string[] } // a tool from the installed packages, after the install (Playwright's browser)
+  | { kind: "manual"; text: string };
+
+export interface RecipeStatus {
+  id: string;
+  name: string;
+  category: string;
+  installed: boolean;
+  found?: string; // what showed it is installed: a package, file or route
+  env: string[];
+  changes: RecipeChange[]; // empty when installed
+  key: string; // of the changes; install refuses another key
+}
+
+export interface PackagesOverview {
+  packageManager: "pnpm" | "yarn" | "bun" | "npm";
+  recipes: RecipeStatus[];
+}
+
+export interface InstallStep {
+  label: string;
+  state: "done" | "skipped" | "error" | "manual";
+  detail: string;
+  retry?: boolean; // an exec step that failed; packages.retry runs it again
+}

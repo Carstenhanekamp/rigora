@@ -63,6 +63,8 @@
   /* Shadows: only the floating sidebar; work cards have none */
   --shadow-sidebar: 0 1px 0 0 rgb(0 0 0 / .0196), 0 1px 12px 0 rgb(0 0 0 / .0588), 0 0 1px 0 rgb(0 0 0 / .3216);
   --shadow-card: none;
+  /* Behind a modal dialog (board StagingWizard) */
+  --overlay: rgba(24, 24, 27, .28);
 }
 
 :root[data-theme="dark"] {
@@ -87,4 +89,5 @@
   --warning-bg: rgba(234, 88, 12, .18);
 
   --shadow-sidebar: 0 0 0 1px rgba(255, 255, 255, .06), 0 8px 24px rgba(0, 0, 0, .5);
+  --overlay: rgba(0, 0, 0, .5);
 }

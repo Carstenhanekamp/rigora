@@ -4,6 +4,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
 import { call } from "./sidecar.ts";
+import { StagingWizard } from "./StagingWizard.tsx";
 
 type Load = { state: "loading" } | { state: "ready"; data: HostingOverview } | { state: "error"; message: string };
 
@@ -59,6 +60,7 @@ export function HostingPage({ project }: { project: Project }) {
   const [busy, setBusy] = useState<"add" | "remove">();
   const [problem, setProblem] = useState<string>();
   const [copied, setCopied] = useState(false);
+  const [wizard, setWizard] = useState(false);
 
   const fetch = () =>
     call<HostingOverview | null>("hosting.get").then(
@@ -119,7 +121,10 @@ export function HostingPage({ project }: { project: Project }) {
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Hosting"]} detail={d && (d.environments.length === 1 ? "1 omgeving" : `${d.environments.length} omgevingen`)} />
+      <TopBar crumbs={[project.name, "Hosting"]} detail={d && (d.environments.length === 1 ? "1 omgeving" : `${d.environments.length} omgevingen`)}>
+        {d?.github.state === "ok" && <Button onPress={() => setWizard(true)}>Staging instellen</Button>}
+      </TopBar>
+      <StagingWizard isOpen={wizard} onClose={() => setWizard(false)} onDone={() => void fetch()} />
       {load.state === "loading" ? (
         <Panel title="Hosting">
           <PanelSkeleton />

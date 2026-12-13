@@ -1,7 +1,7 @@
 import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
-import { addEnvironment, readHosting, removeEnvironment } from "@rigora/mcp";
+import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readWorkflow, refreshDomains, runChecksOnce, scanSecurity, setDomain, setTool, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
@@ -173,6 +173,19 @@ const methods: Record<string, Handler> = {
   "security.scan": async () => {
     const dir = projectRoot();
     return { ...(await scanSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
+  },
+  // Staging wizard: plan reads only; apply changes GitHub (branch, protection) and runs only on the user's click.
+  "staging.plan": async () => {
+    const dir = projectRoot();
+    return planStaging(dir, (await readGitOverview(dir, gh).catch(() => undefined))?.defaultBranch ?? "main");
+  },
+  "staging.apply": async (params) => {
+    const dir = projectRoot();
+    const c = params?.choice ?? {};
+    const plan = await planStaging(dir, (await readGitOverview(dir, gh).catch(() => undefined))?.defaultBranch ?? "main", String(c.branch ?? "staging"), ghRun); // fresh, not cached
+    const steps = await applyStaging(dir, plan, { branch: String(c.branch ?? ""), target: c.target, ...(typeof c.url === "string" && c.url ? { url: c.url } : {}), protect: c.protect === true, review: c.review === true }, ghRun);
+    gh.clear();
+    return { steps, env: plan.env };
   },
   "hosting.get": async () => (root ? readHosting(root, (await readGitOverview(root, gh).catch(() => undefined))?.defaultBranch, gh) : null),
   "hosting.add": async (params) => {

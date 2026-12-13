@@ -5,3 +5,4 @@ export { Segmented } from "./Segmented.tsx";
 export { Sidebar, type NavItem, type SidebarProps } from "./Sidebar.tsx";
 export { TopBar } from "./TopBar.tsx";
 export { Switch } from "./Switch.tsx";
+export { Dialog } from "./Dialog.tsx";

@@ -129,6 +129,7 @@ it("saves changed steps and the order, refuses a file changed outside the app, a
   const fresh = { ...template[0], folder: "checken", source: undefined };
   await expect(saveSteps(root, [...data.steps.filter((s) => s.folder !== "checken"), fresh], ["checken"])).rejects.toThrow("bestaat al");
   await expect(saveSteps(root, [{ ...fresh, folder: "../x" }], ["../x"])).rejects.toThrow("Ongeldige mapnaam");
+  await expect(saveSteps(root, [{ ...fresh, folder: "..", source: "x" }], [".."])).rejects.toThrow("Ongeldige mapnaam");
   // An existing folder with another kind of name does not block saving the others.
   data = await readSteps(root);
   await saveSteps(root, [...data.steps.filter((s) => s.folder !== "bouwen"), { ...data.steps[0], folder: "My_Skill", source: "x" }], []);

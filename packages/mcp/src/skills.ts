@@ -52,7 +52,8 @@ const FOLDER = /^[a-z0-9][a-z0-9-]{0,40}$/;
 export async function saveSteps(root: string, steps: WorkflowStep[], changed: string[]): Promise<void> {
   const catalog = await checkCatalog(root);
   const folders = steps.map((s) => s.folder);
-  const bad = changed.find((f) => !FOLDER.test(f)); // existing folders with other names stay as they are
+  // New folders get a plain name; an existing folder keeps its own, as long as it stays inside .claude/skills.
+  const bad = steps.filter((s) => changed.includes(s.folder)).find((s) => (s.source === undefined ? !FOLDER.test(s.folder) : /[\\/]|^\.\.?$/.test(s.folder)))?.folder;
   if (bad !== undefined) throw new Error(`Ongeldige mapnaam: ${bad}`);
   if (new Set(folders).size !== folders.length) throw new Error("Twee stappen hebben dezelfde naam");
   const writes = steps.filter((s) => changed.includes(s.folder));

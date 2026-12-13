@@ -19,6 +19,15 @@ Where each environment of the project runs (production, staging, previews), whet
 - **Maak taken voor Claude** copies a prompt with what is missing. **Logs** opens the host's log page for the last deploy.
 - **Laatste uitrol**: commit, time, address and the last state changes of the deploy.
 
+## Staging instellen
+
+*Staging instellen* in the top bar opens a wizard. Nothing changes until you click *Instellen*. It then does four steps and shows how each went:
+
+1. **Branch**: creates the branch (default `staging`) on GitHub from the latest commit of the main branch. Your working tree is not touched. If the branch exists, this step is skipped.
+2. **Hostingdoel**: saves the staging environment (host and address), as *Nieuw doel* does.
+3. **Omgeving**: splits the names in `.env.example` into variables to copy from production, secrets that get a new value for staging, and the database, which should be a separate one. Secrets are never copied. Rigora cannot set them on the host yet, so this step stays on your list; *Kopieer lijst* copies it.
+4. **Bescherming**: protects the main branch through GitHub. Changes only come in through a pull request, the checks that ran on the main branch must be green, and force pushes and deleting are blocked. One approving review is optional. An existing protection is replaced; the wizard says so before you click. For private repositories on a free plan GitHub refuses this, and the wizard shows GitHub's reason.
+
 ## Where it comes from
 
 - Deploys: **GitHub Deployments**, read with the GitHub CLI (`gh`). Vercel, Netlify and AWS Amplify write every deploy there when they are connected to the repository. Rigora needs no host token for this.
@@ -29,7 +38,7 @@ Where each environment of the project runs (production, staging, previews), whet
 
 - *Uitrollen*: deploys follow your Git pushes for now; a deploy button needs the host's API.
 - Env variables on the host itself, and whether the database is reachable: need a host token and a read-only database user.
-- The staging wizard and moving between hosts come next.
+- Moving between hosts comes next.
 
 ## MCP
 

@@ -1,6 +1,6 @@
 ---
 status: approved
-step: build
+step: check
 branch: feat/staging-wizard
 ---
 
@@ -40,7 +40,7 @@ Each step shows done, skipped, to do by hand, or failed with GitHub's reason (fo
 
 ## Done when
 
-- [ ] Plan and apply with tests (fake `gh`)
-- [ ] Wizard dialog over Hosting with progress and errors
-- [ ] Docs in `docs/screens/hosting.md`
+- [x] Plan and apply with tests (fake `gh`)
+- [x] Wizard dialog over Hosting with progress and errors
+- [x] Docs in `docs/screens/hosting.md`
 - [ ] Review (subagent)

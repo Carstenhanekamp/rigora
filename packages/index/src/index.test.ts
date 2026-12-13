@@ -42,7 +42,7 @@ describe("ProjectIndex", () => {
     ]);
     expect(index.collections).toEqual([
       { slug: "orders", file: "collections/Orders.ts", fields: [{ name: "product", type: "relationship", relationTo: ["products"] }, { name: "quantity", type: "number" }] },
-      { slug: "products", file: "collections/Products.ts", fields: [{ name: "title", type: "text" }, { name: "price", type: "number" }] },
+      { slug: "products", file: "collections/Products.ts", fields: [{ name: "title", type: "text", required: true }, { name: "price", type: "number" }] },
       { slug: "settings", file: "globals/Settings.ts", fields: [{ name: "shopName", type: "text" }], global: true },
     ]);
     expect(index.summary()).toMatchObject({ files: 15, routes: 5, components: 9, collections: 2 });

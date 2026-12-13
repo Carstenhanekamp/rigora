@@ -1,0 +1,70 @@
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { GitBranch, GitOverview } from "@rigora/protocol";
+import { placeOf, runScript } from "@rigora/adapters";
+import { expect, it } from "vitest";
+import { formatWorkflow, readWorkflow, runChecks, syncAgents } from "./workflow.ts";
+
+process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-wf-cache-"));
+
+const branch = (name: string, over: Partial<GitBranch> = {}): GitBranch => ({ name, head: "aaa", subject: "", author: "", who: "you", date: 0, current: false, ahead: 0, behind: 0, ...over });
+const plan = (n: string, step: string, branchName?: string, status = "approved") => `---\nstatus: ${status}\nstep: ${step}\n${branchName ? `branch: ${branchName}\n` : ""}---\n\n# Plan ${n}: Feature ${n}\n`;
+
+it("finds running features with their step and checklist, runs checks, and keeps AGENTS.md in sync", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rigora-wf-"));
+  mkdirSync(join(root, ".rigora", "plans"), { recursive: true });
+  writeFileSync(join(root, ".rigora", "plans", "0001-blog.md"), plan("0001", "check", "feat/blog"));
+  writeFileSync(join(root, ".rigora", "plans", "0002-done.md"), plan("0002", "ship", "feat/done")); // merged: no commits ahead
+  writeFileSync(join(root, ".rigora", "plans", "0003-idea.md"), plan("0003", "design", undefined, "draft"));
+  writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { lint: "eslint .", typecheck: "tsc", "bad;rm": "x" } }));
+  for (const [name, desc] of [["test", "Tests last"], ["design", "Plan first"], ["build", "Own branch"]]) {
+    mkdirSync(join(root, ".claude", "skills", name), { recursive: true });
+    writeFileSync(join(root, ".claude", "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: ${desc}\n---\n`);
+  }
+  const git: GitOverview = { defaultBranch: "main", branches: [branch("main"), branch("feat/blog", { ahead: 12, current: true, head: "c1", ci: "failed" }), branch("feat/done")] } as unknown as GitOverview;
+
+  let o = await readWorkflow(root, git);
+  expect(o.features.map((f) => f.title)).toEqual(["Feature 0001", "Feature 0003"]);
+  const blog = o.features[0];
+  expect(blog.steps.map((s) => `${s.id}:${s.state}:${s.note ?? ""}`)).toEqual(["design:done:goedgekeurd", "build:done:12 commits", "check:current:4 open", "test:todo:", "ship:todo:"]);
+  expect(blog.checks.map((c) => `${c.label}:${c.state}`)).toEqual(["lint:none", "typecheck:none", "CI:error", "Review van de diff:none"]);
+  expect(o.skills.map((s) => s.name)).toEqual(["design", "build", "test"]);
+  expect(o.agents).toBe("missing");
+
+  // Local checks: typecheck fails with a file and line.
+  const run = async (_pm: string, script: string) => (script === "lint" ? { code: 0, output: "ok" } : { code: 2, output: "\u001b[31mapp/blog/page.tsx(42,7): error TS2322: string | undefined\u001b[0m" });
+  o = await runChecks(root, git, blog.plan, run);
+  expect(o.features[0].checks.slice(0, 2)).toEqual([
+    { id: "script:lint", label: "lint", state: "ok", detail: "geslaagd" },
+    { id: "script:typecheck", label: "typecheck", state: "error", detail: "app/blog/page.tsx:42", output: "app/blog/page.tsx(42,7): error TS2322: string | undefined" },
+  ]);
+  // A new commit makes the results stale.
+  const moved = { ...git, branches: git.branches.map((b) => (b.name === "feat/blog" ? { ...b, head: "c2" } : b)) };
+  expect((await readWorkflow(root, moved)).features[0].checks[0].state).toBe("none");
+  await expect(runChecks(root, { ...git, branches: git.branches.map((b) => ({ ...b, current: false })) }, blog.plan, run)).rejects.toThrow("Zet eerst feat/blog in je werkmap");
+  await expect(runScript(root, "bad;rm", run)).rejects.toThrow("Onbekend script");
+
+  // AGENTS.md: written at the end, then in place; other text stays.
+  writeFileSync(join(root, "AGENTS.md"), "# Rules\r\n\r\nBe kind.\r\n");
+  await syncAgents(root);
+  expect((await readWorkflow(root, git)).agents).toBe("synced");
+  const text = readFileSync(join(root, "AGENTS.md"), "utf8");
+  expect(text.startsWith("# Rules\r\n\r\nBe kind.\r\n\r\n<!-- rigora:workflow:start -->")).toBe(true);
+  expect(text).toContain("1. **design**: Plan first\r\n2. **build**: Own branch");
+  writeFileSync(join(root, ".claude", "skills", "test", "SKILL.md"), "---\nname: test\ndescription: Changed\n---\n");
+  expect((await readWorkflow(root, git)).agents).toBe("outdated");
+  await syncAgents(root);
+  expect(readFileSync(join(root, "AGENTS.md"), "utf8").match(/rigora:workflow:start/g)).toHaveLength(1);
+
+  expect(formatWorkflow(o).split("\n")[0]).toBe("2 running features. Skills: design, build, test; AGENTS.md block missing.");
+  expect(formatWorkflow(o, "blog")).toContain("FAIL typecheck  app/blog/page.tsx:42");
+  expect(formatWorkflow(o, "nope")).toContain("No running feature matches nope");
+});
+
+it("finds file and line in common outputs", () => {
+  expect(placeOf("src/a.ts:12:5 - error TS1")).toBe("src/a.ts:12");
+  expect(placeOf("  ./components/Nav.tsx:3:1  Error: x")).toBe("components/Nav.tsx:3");
+  expect(placeOf(" FAIL  tests/x.test.ts > y\n ❯ tests/x.test.ts:8:20")).toBe("tests/x.test.ts:8");
+  expect(placeOf("all good")).toBeUndefined();
+});

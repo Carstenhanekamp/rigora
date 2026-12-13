@@ -468,3 +468,73 @@ export interface FindabilityOverview {
   site?: string; // undefined: no production address and no domain
   report?: FindabilityReport; // last crawl, may be of another address
 }
+
+// Visitors (5.3): numbers from the user's own Rybbit; the API key stays in the OS keychain (decision 0022).
+export interface VisitorsConfig {
+  url: string; // the Rybbit instance, https://app.rybbit.io or self-hosted
+  site: string; // Rybbit site ID
+}
+
+export interface AnalyticsScript {
+  provider: "rybbit" | "plausible" | "umami" | "google" | "vercel" | "posthog" | "fathom" | "matomo";
+  file: string; // where it was found, relative
+  url?: string; // Rybbit: the instance the script loads from
+  site?: string; // Rybbit: data-site-id
+}
+
+export interface VisitorCount {
+  value: string; // a path or a referrer
+  count: number;
+}
+
+export interface VisitorStats {
+  days: number;
+  visitors: number;
+  pageviews: number;
+  sessions: number;
+  bounceRate: number; // percent
+  duration: number; // average session, seconds
+  perDay: { day: string; visitors: number; pageviews: number }[]; // YYYY-MM-DD, oldest first
+  pages: VisitorCount[];
+  sources: VisitorCount[];
+}
+
+export interface VisitorsOverview {
+  config?: VisitorsConfig;
+  scripts: AnalyticsScript[];
+  stats?: VisitorStats; // only when a key was given
+  error?: string; // Rybbit refused or could not be reached
+}
+
+// Pakketten (plan 0022): recipes from recipes/, what the project has and what installing one changes.
+export type RecipeChange =
+  | { kind: "create"; path: string; text: string }
+  | { kind: "keep"; path: string } // exists already, left alone
+  | { kind: "append"; path: string; lines: string[] }
+  | { kind: "script"; name: string; command: string }
+  | { kind: "install"; command: string[] }
+  | { kind: "exec"; command: string[] } // a tool from the installed packages, after the install (Playwright's browser)
+  | { kind: "manual"; text: string };
+
+export interface RecipeStatus {
+  id: string;
+  name: string;
+  category: string;
+  installed: boolean;
+  found?: string; // what showed it is installed: a package, file or route
+  env: string[];
+  changes: RecipeChange[]; // empty when installed
+  key: string; // of the changes; install refuses another key
+}
+
+export interface PackagesOverview {
+  packageManager: "pnpm" | "yarn" | "bun" | "npm";
+  recipes: RecipeStatus[];
+}
+
+export interface InstallStep {
+  label: string;
+  state: "done" | "skipped" | "error" | "manual";
+  detail: string;
+  retry?: boolean; // an exec step that failed; packages.retry runs it again
+}

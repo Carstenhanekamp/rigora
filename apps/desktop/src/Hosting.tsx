@@ -238,7 +238,7 @@ export function HostingPage({ project }: { project: Project }) {
                         onClick={() => void openUrl(current.deployment!.url!).catch((e) => setProblem(String(e)))}
                         className={`block max-w-full cursor-pointer truncate text-left text-fg underline-offset-2 hover:underline ${mono}`}
                       >
-                        {new URL(current.deployment.url).hostname}
+                        {URL.canParse(current.deployment.url) ? new URL(current.deployment.url).hostname : current.deployment.url}
                       </button>
                     )}
                   </div>

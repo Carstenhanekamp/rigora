@@ -7,7 +7,7 @@ import { ghRun, type Run } from "./github.ts";
 // Hosting (plan 0014): deploys from GitHub Deployments, readiness from the project's own files.
 
 export const kindOf = (environment: string): EnvKind | undefined =>
-  /prod/i.test(environment) ? "production" : /stag/i.test(environment) ? "staging" : /preview|pr-\d+|pull/i.test(environment) ? "preview" : undefined;
+  /prod/i.test(environment) && !/pre-?prod/i.test(environment) ? "production" : /stag/i.test(environment) ? "staging" : /preview|pr-\d+|pull/i.test(environment) ? "preview" : undefined;
 export const targetOfBot = (login = ""): HostTarget => (/vercel/i.test(login) ? "vercel" : /amplify/i.test(login) ? "amplify" : "other");
 
 type RawDeployment = { id: number; environment: string; sha: string; ref: string; created_at: string; creator?: { login?: string } };
@@ -19,11 +19,17 @@ export interface FoundDeploys {
 }
 
 export async function readDeployments(root: string, run: Run = ghRun, now = Date.now()): Promise<FoundDeploys> {
-  const list = JSON.parse(await run(["api", "repos/{owner}/{repo}/deployments?per_page=100"], root)) as RawDeployment[];
+  const deploys = (query = "") => run(["api", `repos/{owner}/{repo}/deployments?per_page=100${query}`], root).then((t) => JSON.parse(t) as RawDeployment[]);
+  const list = await deploys();
   const newest = new Map<EnvKind, RawDeployment>();
   for (const d of list) {
     const kind = kindOf(d.environment);
     if (kind && !newest.has(kind)) newest.set(kind, d); // the list is newest first
+  }
+  // Many previews can push production off the first page: ask for it by name.
+  if (!newest.has("production")) {
+    const prod = (await deploys("&environment=Production").catch(() => []))[0] ?? (await deploys("&environment=production").catch(() => []))[0];
+    if (prod) newest.set("production", prod);
   }
   const week = now - 7 * 864e5;
   const previews = new Set(list.filter((d) => kindOf(d.environment) === "preview" && Date.parse(d.created_at) > week).map((d) => d.ref)).size;
@@ -37,7 +43,7 @@ export async function readDeployments(root: string, run: Run = ghRun, now = Date
         state: (last?.state ?? "none") as Deployment["state"],
         sha: d.sha.slice(0, 7),
         at: Date.parse(last?.created_at ?? d.created_at),
-        ...(last?.environment_url || last?.target_url ? { url: last.environment_url || last.target_url } : {}),
+        ...(last?.environment_url ? { url: last.environment_url } : {}), // target_url is often the host's dashboard, not the site
         ...(last?.log_url || last?.target_url ? { logUrl: last.log_url || last.target_url } : {}),
         log: statuses
           .slice()
@@ -61,6 +67,8 @@ const IGNORED_ENV = /^(NODE_ENV|NEXT_RUNTIME|NEXT_PHASE|CI|VERCEL.*|PORT|HOSTNAM
 export function envNamesIn(source: string): string[] {
   const names = new Set<string>();
   for (const m of source.matchAll(/process\.env(?:\.([A-Z_][A-Z0-9_]*)|\[\s*["'`]([A-Z_][A-Z0-9_]*)["'`]\s*\])/g)) names.add(m[1] ?? m[2]);
+  // const { A, B: b, C = "x" } = process.env
+  for (const m of source.matchAll(/\{([^{}]*)\}\s*=\s*process\.env\b/g)) for (const part of m[1].split(",")) if (/^\s*([A-Z_][A-Z0-9_]*)\b/.test(part)) names.add(/^\s*([A-Z_][A-Z0-9_]*)/.exec(part)![1]);
   return [...names].filter((n) => !IGNORED_ENV.test(n));
 }
 export const exampleNames = (text: string) => [...text.matchAll(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/gm)].map((m) => m[1]);
@@ -82,6 +90,7 @@ export async function projectFacts(root: string, files: string[]): Promise<Proje
   const pkg = JSON.parse((await read("package.json")) ?? "{}");
   const nvm = (await read(".nvmrc")) ?? (await read(".node-version"));
   const node = nvm?.trim() ? { version: nvm.trim().replace(/^v/, ""), from: existsSync(join(root, ".nvmrc")) ? ".nvmrc" : ".node-version" } : pkg.engines?.node ? { version: String(pkg.engines.node), from: "package.json" } : undefined;
+  // shortcut: reads every source file on each call (about a second for a few thousand files); cache per file mtime when big repos feel slow.
   const code = files.filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !/(^|\/)(node_modules|\.next|dist)\//.test(f));
   const used = new Set<string>();
   for (let i = 0; i < code.length; i += 50) for (const text of await Promise.all(code.slice(i, i + 50).map(read))) if (text) for (const n of envNamesIn(text)) used.add(n);
@@ -97,8 +106,9 @@ export async function projectFacts(root: string, files: string[]): Promise<Proje
 }
 
 export type Probe = (url: string) => Promise<number>; // status code, 0 when unreachable
+// Addresses can come from anyone who may deploy to the repo: GET only, no redirects followed, body thrown away.
 export const liveProbe: Probe = (url) =>
-  fetch(url, { redirect: "follow", signal: AbortSignal.timeout(5000) }).then(
+  fetch(url, { redirect: "manual", signal: AbortSignal.timeout(5000) }).then(
     (r) => (r.body?.cancel(), r.status),
     () => 0,
   );
@@ -115,14 +125,16 @@ export async function readiness(env: EnvironmentConfig, facts: ProjectFacts, url
         ? { id: "env", label: `Env-variabelen ${facts.envUsed.length - missing.length} van ${facts.envUsed.length}`, state: "error", detail: `${missing.slice(0, 4).join(", ")}${missing.length > 4 ? ` en ${missing.length - 4} meer` : ""} niet in ${facts.example}` }
         : { id: "env", label: "Env-variabelen", state: "ok", detail: `${facts.envUsed.length} in ${facts.example}` },
   ];
-  if (!facts.health) items.push({ id: "health", label: "Health-check-route", state: "error", detail: "/api/health ontbreekt" });
-  else if (!url) items.push({ id: "health", label: "Health-check-route", state: "ok", detail: `${facts.health} in de code` });
+  const address = url && URL.canParse(url) && /^https?:$/.test(new URL(url).protocol) ? new URL(url) : undefined;
+  if (url && !address) items.push({ id: "health", label: "Health-check-route", state: "error", detail: `ongeldig adres: ${url.slice(0, 80)}` });
+  else if (!facts.health) items.push({ id: "health", label: "Health-check-route", state: "error", detail: "/api/health ontbreekt" });
+  else if (!address) items.push({ id: "health", label: "Health-check-route", state: "ok", detail: `${facts.health} in de code` });
   else {
-    const code = await probe(new URL(facts.health, url).toString());
+    const code = await probe(new URL(facts.health, address).toString());
     items.push({ id: "health", label: "Health-check-route", state: code >= 200 && code < 300 ? "ok" : "error", detail: code ? `${facts.health}: ${code}` : `${facts.health} niet bereikbaar` });
   }
   if (env.target === "homeserver") {
-    const host = url ? new URL(url).hostname : undefined;
+    const host = address?.hostname;
     const names = host ? await cname(host).catch(() => []) : [];
     const via = host?.endsWith(".ts.net") ? "Tailscale Funnel" : names.some((n) => n.endsWith("cfargotunnel.com")) ? "Cloudflare Tunnel" : undefined;
     items.push(via ? { id: "tunnel", label: "Tunnel naar buiten", state: "ok", detail: `${host} via ${via}` } : { id: "tunnel", label: "Tunnel naar buiten", state: "error", detail: host ? `${host} wijst niet naar een tunnel` : "geen adres ingesteld" });

@@ -52,7 +52,7 @@ export async function readHosting(root: string, defaultBranch = "main", run: Run
   return { environments, github };
 }
 
-export const isUrl = (u: string) => /^https?:\/\/[^\s/]+/.test(u);
+export const isUrl = (u: string) => URL.canParse(u) && /^https?:$/.test(new URL(u).protocol);
 export async function addEnvironment(root: string, env: EnvironmentConfig): Promise<void> {
   if (!isEnv(env)) throw new Error("Onbekende omgeving of doel");
   if (env.url && !isUrl(env.url)) throw new Error("Het adres moet met https:// beginnen");
@@ -62,14 +62,14 @@ export async function addEnvironment(root: string, env: EnvironmentConfig): Prom
 }
 export const removeEnvironment = (root: string, kind: EnvKind) => updateConfig(root, "environments", (old) => ((old as unknown[] | undefined) ?? []).filter((e) => !(isEnv(e) && e.kind === kind)));
 
-const stateText: Record<string, string> = { success: "live", failure: "failed", error: "failed", pending: "deploying", queued: "queued", in_progress: "deploying", inactive: "replaced", none: "no state" };
+const stateText: Record<string, string | undefined> = { success: "live", failure: "failed", error: "failed", pending: "deploying", queued: "queued", in_progress: "deploying", inactive: "replaced", none: "no state" };
 export function formatHosting(o: HostingOverview, environment?: string): string {
   const pick = environment ? o.environments.find((e) => e.kind === (kindOf(environment) ?? environment)) : undefined;
   const gh = o.github.state === "off" ? ` (${o.github.reason}; no deploys)` : "";
   if (environment && !pick) return `No environment ${environment}. Known: ${o.environments.map((e) => e.kind).join(", ") || "none"}.${gh}`;
   const line = (e: HostingEnv) => {
     const open = e.ready.filter((r) => r.state === "error").length;
-    const d = e.deployment ? `${stateText[e.deployment.state]} ${e.deployment.sha} ${new Date(e.deployment.at).toISOString().slice(0, 16).replace("T", " ")}` : "no deploy found";
+    const d = e.deployment ? `${stateText[e.deployment.state] ?? e.deployment.state} ${e.deployment.sha} ${new Date(e.deployment.at).toISOString().slice(0, 16).replace("T", " ")}` : "no deploy found";
     return `${kindLabel[e.kind]}: ${targetLabel[e.target]}${e.branch ? `, ${e.branch}` : ""}, ${d}${e.previews !== undefined ? `, ${e.previews} preview deploys in 7 days` : ""}${open ? `, ${open} readiness points` : ""}`;
   };
   if (pick)

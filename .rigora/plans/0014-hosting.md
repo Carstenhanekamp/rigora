@@ -1,6 +1,6 @@
 ---
 status: approved
-step: check
+step: ship
 branch: feat/hosting
 ---
 
@@ -48,4 +48,4 @@ Board Hosting: environment cards with host, branch and state, *Nieuw doel*; read
 - [x] MCP tool with short answer
 - [x] Screen with loading, empty and error states, matches the board
 - [x] Docs page `docs/screens/hosting.md`
-- [ ] Review (subagent)
+- [x] Review (subagent): an address that does not parse is a readiness error instead of breaking the screen (and is refused when added), the probe uses only the deploy's own address and follows no redirects, production is asked for by name when previews fill the first page, `const { X } = process.env` is read, preprod is not production

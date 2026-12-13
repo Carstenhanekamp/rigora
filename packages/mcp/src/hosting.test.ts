@@ -68,6 +68,11 @@ it("uses configured environments, checks the tunnel, and works without GitHub", 
   const staging = o.environments[0];
   expect(staging).toMatchObject({ kind: "staging", target: "homeserver", configured: true, url: "https://staging.example.nl" });
   expect(staging.ready.slice(-2).map((r) => `${r.id}:${r.state}:${r.detail}`)).toEqual(["health:error:/api/health: 503", "tunnel:ok:staging.example.nl via Cloudflare Tunnel"]);
+  // A hand-edited, broken address does not break the screen.
+  writeFileSync(join(root, ".rigora", "config.json"), JSON.stringify({ environments: [{ kind: "staging", target: "vps", url: "https://host:80a" }] }));
+  o = await readHosting(root, "main", offline, async () => 200, async () => []);
+  expect(o.environments[0].ready.find((r) => r.id === "health")).toMatchObject({ state: "error", detail: "ongeldig adres: https://host:80a" });
+  await expect(addEnvironment(root, { kind: "staging", target: "vps", url: "https://[x" })).rejects.toThrow("https://");
   await removeEnvironment(root, "staging");
   o = await readHosting(root, "main", offline, async () => 200, async () => []);
   expect(o.environments).toEqual([]);
@@ -75,8 +80,8 @@ it("uses configured environments, checks the tunnel, and works without GitHub", 
 });
 
 it("reads env names, example files, health routes and environment names", () => {
-  expect(envNamesIn("process.env.A_B; process.env[\"C\"]; process.env.VERCEL_URL; process.env.lower")).toEqual(["A_B", "C"]);
+  expect(envNamesIn("process.env.A_B; process.env[\"C\"]; process.env.VERCEL_URL; process.env.lower; const { D, E: e, F = 1 } = process.env")).toEqual(["A_B", "C", "D", "E", "F"]);
   expect(exampleNames("# c\nA=1\n  export B=\nnot a line")).toEqual(["A", "B"]);
   expect(["app/api/health/route.ts", "src/app/(site)/api/healthz/route.js", "pages/api/status.ts", "src/pages/api/health/index.ts", "app/api/healthy/route.ts"].map((f) => HEALTH.exec(f)?.[1])).toEqual(["health", "healthz", "status", "health", undefined]);
-  expect(["Production", "Preview – site", "staging", "pr-12", "qa"].map(kindOf)).toEqual(["production", "preview", "staging", "preview", undefined]);
+  expect(["Production", "Preview – site", "staging", "pr-12", "qa", "preprod"].map(kindOf)).toEqual(["production", "preview", "staging", "preview", undefined, undefined]);
 });

@@ -277,6 +277,34 @@ export interface DomainsOverview {
   checkedAt?: number;
 }
 
+// Werkwijzen (4.3, 2.7): running features, their step and its checklist.
+export type StepId = "design" | "build" | "check" | "test" | "ship";
+export type CheckItemState = "ok" | "error" | "running" | "none"; // none: not run yet, or up to you
+
+export interface CheckItem {
+  id: string; // "script:lint", "ci", "plan", …
+  label: string;
+  state: CheckItemState;
+  detail?: string; // file:line, a count, "door jou"
+  output?: string; // last lines of a failing script
+}
+
+export interface Feature {
+  plan: string; // .rigora/plans/0012-x.md
+  title: string;
+  branch?: string;
+  step: StepId;
+  steps: { id: StepId; state: "done" | "current" | "todo"; note?: string }[];
+  checks: CheckItem[]; // of the current step
+  checkedOut: boolean; // the branch is the one in the working tree, so local checks can run
+}
+
+export interface WorkflowOverview {
+  features: Feature[];
+  skills: { name: string; path: string; description: string }[];
+  agents: "synced" | "outdated" | "missing"; // the workflow block in AGENTS.md
+}
+
 // Beveiliging (6.1): findings of local scanners and AI audits.
 export type Severity = "critical" | "high" | "medium" | "low";
 export type SecuritySource = "semgrep" | "gitleaks" | "osv" | "security-review" | "cloudflare-audit" | "aikido";

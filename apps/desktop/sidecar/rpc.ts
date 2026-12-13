@@ -1,7 +1,7 @@
 import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
-import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, refreshDomains, scanSecurity, setDomain, setTool, updateMcpConfig } from "@rigora/mcp";
+import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readWorkflow, refreshDomains, runChecksOnce, scanSecurity, setDomain, setTool, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -157,6 +157,16 @@ const methods: Record<string, Handler> = {
     const dir = projectRoot();
     await setDomain(dir, String(params?.name ?? ""), false);
     return readDomains(dir);
+  },
+  "workflow.get": async () => (root ? readWorkflow(root, await readGitOverview(root, gh).catch(() => undefined)) : null),
+  "workflow.run": async (params) => {
+    const dir = projectRoot();
+    return runChecksOnce(dir, await readGitOverview(dir, gh).catch(() => undefined), String(params?.plan ?? ""));
+  },
+  "workflow.syncAgents": async () => {
+    const dir = projectRoot();
+    await syncAgents(dir);
+    return readWorkflow(dir, await readGitOverview(dir, gh).catch(() => undefined));
   },
   "security.get": async () => (root ? { ...(await readSecurity(root)), ignored: (await readIgnored(root)).map((i) => i.key) } : null),
   "security.scan": async () => {

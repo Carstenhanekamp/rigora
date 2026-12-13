@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { addRecent, loadRecent } from "./recent.ts";
 import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
+import { DatabasePage } from "./Database.tsx";
 import { DomainsPage } from "./Domains.tsx";
 import { GitPage, type GitLoad } from "./Git.tsx";
 import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
@@ -63,6 +64,16 @@ const navItems: NavItem[] = [
         <path d="M10 2.5 17.5 6.5 10 10.5 2.5 6.5z" />
         <path d="m2.5 10 7.5 4 7.5-4" />
         <path d="m2.5 13.5 7.5 4 7.5-4" />
+      </svg>
+    ),
+  },
+  {
+    id: "database",
+    label: "Database",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <ellipse cx="10" cy="5" rx="6" ry="2.5" />
+        <path d="M4 5v10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V5M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5" />
       </svg>
     ),
   },
@@ -283,6 +294,8 @@ export function App() {
           />
         ) : project && page === "memory" ? (
           <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} onRetry={fetchMemory} onChange={(m) => setMemory({ state: "ready", memory: m })} />
+        ) : project && page === "database" ? (
+          <DatabasePage key={project.path} project={project} index={index} git={git} />
         ) : project && page === "domains" ? (
           <DomainsPage key={project.path} project={project} onChange={fetchIssues} />
         ) : project && page === "mcp" ? (

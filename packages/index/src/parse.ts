@@ -1,4 +1,4 @@
-import type { Collection, Component, IndexedFile, Route } from "@rigora/protocol";
+import type { Collection, Component, Field, IndexedFile, Route } from "@rigora/protocol";
 import { Node, Project, SyntaxKind, type JsxOpeningElement, type ObjectLiteralExpression, type ParameterDeclaration, type SourceFile, type TypeNode } from "ts-morph";
 
 // Syntax only: no type checker, no other files. One in-memory project is reused per process.
@@ -136,14 +136,38 @@ function collectionsOf(sf: SourceFile, file: string): Collection[] {
     out.push({
       slug,
       file,
-      fields: items.filter(Node.isObjectLiteralExpression).flatMap((f) => {
-        const name = stringProp(f, "name");
-        return name ? [{ name, type: stringProp(f, "type") ?? "unknown" }] : [];
-      }),
+      fields: fieldsOf(items),
       ...(global ? { global } : {}),
     });
   }
   return out;
+}
+
+// Payload fields. Fields in a row, collapsible or tab belong to the collection itself; a group or array stays one field.
+function fieldsOf(items: Node[]): Field[] {
+  return items.filter(Node.isObjectLiteralExpression).flatMap((f): Field[] => {
+    const type = stringProp(f, "type") ?? "unknown";
+    const inner = (obj: ObjectLiteralExpression) => arrayProp(obj, "fields");
+    if (type === "row" || type === "collapsible") return fieldsOf(inner(f));
+    if (type === "tabs") return arrayProp(f, "tabs").filter(Node.isObjectLiteralExpression).flatMap((t) => (stringProp(t, "name") ? [{ name: stringProp(t, "name")!, type: "group" }] : fieldsOf(inner(t))));
+    const name = stringProp(f, "name");
+    if (!name) return [];
+    const strings = (key: string) => {
+      const p = f.getProperty(key);
+      const init = Node.isPropertyAssignment(p) ? p.getInitializer() : undefined;
+      if (literal(init)) return [literal(init)!];
+      if (!Node.isArrayLiteralExpression(init)) return undefined;
+      return init.getElements().flatMap((e) => (literal(e) ? [literal(e)!] : Node.isObjectLiteralExpression(e) && stringProp(e, "value") ? [stringProp(e, "value")!] : []));
+    };
+    const flag = (key: string) => f.getProperty(key)?.getLastChild()?.getText() === "true" || undefined;
+    const field: Field = { name, type, relationTo: strings("relationTo"), options: strings("options"), required: flag("required"), unique: flag("unique"), list: flag("hasMany") };
+    return [Object.fromEntries(Object.entries(field).filter(([, v]) => v !== undefined)) as Field];
+  });
+}
+
+function arrayProp(obj: ObjectLiteralExpression, key: string): Node[] {
+  const p = obj.getProperty(key);
+  return Node.isPropertyAssignment(p) ? (p.getInitializerIfKind(SyntaxKind.ArrayLiteralExpression)?.getElements() ?? []) : [];
 }
 
 const literal = (node: Node | undefined) =>

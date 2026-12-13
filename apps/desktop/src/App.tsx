@@ -6,6 +6,7 @@ import { groupNav } from "./nav.ts";
 import { addRecent, loadRecent } from "./recent.ts";
 import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
+import { BlogPage } from "./Blog.tsx";
 import { DatabasePage } from "./Database.tsx";
 import { DomainsPage } from "./Domains.tsx";
 import { FindabilityPage } from "./Findability.tsx";
@@ -155,6 +156,16 @@ const navItems: NavItem[] = [
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M10 2.5 16 5v4.8c0 3.6-2.5 6.3-6 7.7-3.5-1.4-6-4.1-6-7.7V5z" />
+      </svg>
+    ),
+  },
+  {
+    id: "blog",
+    label: "Blog",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M13.5 3.5 16.5 6.5 8 15H5v-3z" />
+        <path d="M11.5 5.5l3 3M4 17.5h12" />
       </svg>
     ),
   },
@@ -385,6 +396,8 @@ export function App() {
           <HostingPage key={project.path} project={project} />
         ) : project && page === "domains" ? (
           <DomainsPage key={project.path} project={project} onChange={fetchIssues} />
+        ) : project && page === "blog" ? (
+          <BlogPage key={project.path} project={project} index={index} />
         ) : project && page === "findability" ? (
           <FindabilityPage key={project.path} project={project} onChange={fetchIssues} onNavigate={navigate} />
         ) : project && page === "visitors" ? (

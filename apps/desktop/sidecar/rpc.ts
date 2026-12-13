@@ -1,7 +1,8 @@
-import { cachedRun, fetchRemote, ghRun, GIT_PERIODS, readCommitFiles, readGitOverview } from "@rigora/adapters";
+import { cachedRun, fetchRemote, ghRun, GIT_PERIODS, readCommitFiles, readGitOverview, secretOf } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
+import { readBlog, readPost, savePost } from "@rigora/mcp";
 import { currentReport, readFindability, refreshFindability } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
@@ -64,6 +65,10 @@ function projectRoot(): string {
   if (!root) throw new Error("No project open");
   return root;
 }
+const blogCollections = () => {
+  if (!index) throw new Error("De index is nog niet klaar");
+  return index.structure().collections;
+};
 const memory = async (dir: string) => readMemory(dir, (await readHandled())[dir] ?? []);
 // Only items in the list can be read or written, so an id never reaches outside the project or the inbox.
 async function memoryItem(dir: string, id: unknown) {
@@ -158,6 +163,10 @@ const methods: Record<string, Handler> = {
     if (!index) return null;
     return readDataModel(dir, index.structure().collections, typeof params?.compare === "string" && params.compare ? params.compare : undefined);
   },
+  // Blog (plan 0023): the UI reads the login from the OS keychain and sends it with every call; only the JWT stays in memory.
+  "blog.get": async (params) => (root && index ? readBlog(root, index.structure().collections, secretOf(params?.secret)) : null),
+  "blog.post": async (params) => readPost(projectRoot(), blogCollections(), String(params?.id ?? ""), secretOf(params?.secret)),
+  "blog.save": async (params) => savePost(projectRoot(), blogCollections(), String(params?.id ?? ""), { fields: params?.fields, base: String(params?.base ?? ""), publish: params?.publish === true }, secretOf(params?.secret)),
   "domains.get": async () => (root ? readDomains(root) : null),
   "domains.check": async () => refreshDomains(projectRoot()),
   "domains.add": async (params) => {

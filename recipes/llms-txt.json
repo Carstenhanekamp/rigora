@@ -1,0 +1,22 @@
+{
+  "id": "llms-txt",
+  "name": "llms.txt",
+  "category": "Vindbaarheid",
+  "detect": {
+    "files": ["public/llms.txt"],
+    "routes": ["/llms.txt"]
+  },
+  "files": [
+    {
+      "path": "public/llms.txt",
+      "lines": [
+        "# {{name}}",
+        "",
+        "## Pages",
+        "",
+        "{{routeLinks}}"
+      ]
+    }
+  ],
+  "manual": ["Vul een korte beschrijving aan onder de titel en houd de lijst bij als er pagina's bijkomen"]
+}

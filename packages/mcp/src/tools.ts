@@ -26,6 +26,7 @@ export const TOOLS: ToolMeta[] = [
   { name: "rigora_hosting", module: "Hosting", answer: "één regel per omgeving", profiles: ["build", "ship"] },
   { name: "rigora_workflow", module: "Werkwijzen", answer: "één regel per feature", profiles: ["design", "build", "ship"] },
   { name: "rigora_check_domains", module: "Domeinen", answer: "één regel per domein", profiles: ["build", "ship"] },
+  { name: "rigora_packages", module: "Pakketten", answer: "één regel per recept", profiles: ["design", "build"] },
 ];
 
 export interface McpConfig {

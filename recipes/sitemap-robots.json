@@ -1,0 +1,42 @@
+{
+  "id": "sitemap-robots",
+  "name": "Sitemap en robots.txt",
+  "category": "Vindbaarheid",
+  "detect": {
+    "packages": ["next-sitemap"],
+    "files": ["{{src}}app/sitemap.ts", "{{src}}app/sitemap.js", "{{src}}app/sitemap.xml", "public/sitemap.xml"],
+    "routes": ["/sitemap.xml"]
+  },
+  "files": [
+    {
+      "path": "{{src}}app/sitemap.ts",
+      "lines": [
+        "import type { MetadataRoute } from \"next\";",
+        "",
+        "// The static pages when this file was made; add new pages here.",
+        "const site = process.env.NEXT_PUBLIC_SITE_URL ?? \"http://localhost:3000\";",
+        "const paths: string[] = {{routes}};",
+        "",
+        "export default function sitemap(): MetadataRoute.Sitemap {",
+        "  return paths.map((path) => ({ url: new URL(path, site).toString() }));",
+        "}"
+      ]
+    },
+    {
+      "path": "{{src}}app/robots.ts",
+      "lines": [
+        "import type { MetadataRoute } from \"next\";",
+        "",
+        "const site = process.env.NEXT_PUBLIC_SITE_URL ?? \"http://localhost:3000\";",
+        "",
+        "export default function robots(): MetadataRoute.Robots {",
+        "  return {",
+        "    rules: { userAgent: \"*\", allow: \"/\", disallow: [\"/admin\", \"/api\"] },",
+        "    sitemap: new URL(\"/sitemap.xml\", site).toString(),",
+        "  };",
+        "}"
+      ]
+    }
+  ],
+  "env": ["NEXT_PUBLIC_SITE_URL"]
+}

@@ -7,8 +7,7 @@ import { join } from "node:path";
 async function prismaTables(root: string): Promise<DataTable[]> {
   const list = async (dir: string[]) => (await readdir(join(root, ...dir)).catch(() => [] as string[])).map((f) => [...dir, f].join("/"));
   const paths = [...(await list([])), ...(await list(["prisma"])), ...(await list(["prisma", "schema"]))].filter((p) => prismaPath.test(p));
-  const files = await Promise.all(paths.map(async (p) => ({ p, text: await readFile(join(root, ...p.split("/")), "utf8").catch(() => "") })));
-  return files.flatMap((f) => parsePrisma(f.text, f.p));
+  return parsePrisma(await Promise.all(paths.map(async (path) => ({ path, text: await readFile(join(root, ...path.split("/")), "utf8").catch(() => "") }))));
 }
 
 // The data model of this checkout (Payload from the index, Prisma from disk), and with compare the difference with that branch.
@@ -18,7 +17,7 @@ export async function readDataModel(root: string, collections: Collection[], com
   if (!compare) return { tables };
   const files = await schemaFilesAt(root, compare);
   const prisma = files.filter((f) => f.path.endsWith(".prisma"));
-  const there = [...payloadTablesOf(files.filter((f) => !f.path.endsWith(".prisma"))), ...prisma.flatMap((f) => parsePrisma(f.text, f.path))];
+  const there = [...payloadTablesOf(files.filter((f) => !f.path.endsWith(".prisma"))), ...parsePrisma(prisma)];
   return { tables, compare: diffTables(tables, there, compare) };
 }
 
@@ -47,10 +46,13 @@ export function formatDataModel(m: DataModel, table?: string): string {
   if (!m.tables.length && !diff?.onlyThere.length) return "No data model found: no Payload collections or Prisma schema in this project.";
   const width = Math.max(...m.tables.map((t) => t.name.length)) + 2;
   const count = (s: string) => m.tables.filter((t) => t.source === s).length;
-  const lines = m.tables.map((t) => {
+  const MAX = 60; // a short answer; the rest per table
+  const lines = m.tables.slice(0, MAX).map((t) => {
     const rel = [...new Set(t.fields.flatMap((f) => f.relationTo ?? []))];
     return `${t.name.padEnd(width)}${t.kind.padEnd(11)}${String(t.fields.length).padStart(3)} fields${rel.length ? `  → ${rel.join(", ")}` : ""}  ${t.file}`;
   });
+  if (m.tables.length > MAX) lines.push(`… ${m.tables.length - MAX} more; ask with table for one.`);
   const changes = diffLines();
+  if (changes.length > MAX) changes.splice(MAX, changes.length, `… more differences; ask with table for one.`);
   return [`${m.tables.length} tables (Payload ${count("payload")}, Prisma ${count("prisma")}). Read only.`, ...lines, ...(diff ? [changes.length ? `Differences with ${diff.ref}:` : `No differences with ${diff.ref}.`, ...changes] : [])].join("\n");
 }

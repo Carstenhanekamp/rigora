@@ -1,6 +1,6 @@
 ---
 status: approved
-step: check
+step: ship
 branch: feat/database
 ---
 
@@ -39,4 +39,4 @@ Board Database: top bar with the number of tables and *Vergelijk met* (a branch)
 - [x] MCP tool with short answer
 - [x] Screen with loading, empty and error states, matches the board
 - [x] Docs page `docs/screens/database.md`
-- [ ] Review (subagent)
+- [x] Review (subagent): block end at a lone `}`, comments outside strings, multi-file schemas parsed together, diff includes required, unique and options, failed compare falls back to this checkout, null model is an error, answer capped, tokens

@@ -11,20 +11,25 @@ export const payloadTablesOf = (files: { path: string; text: string }[]): DataTa
 
 const SCALARS = new Set(["String", "Int", "BigInt", "Float", "Decimal", "Boolean", "DateTime", "Json", "Bytes", "Unsupported"]);
 
+// `//` comments, but not inside a string such as @default("https://…").
+const uncomment = (text: string) => text.replace(/^((?:[^"\n/]|"[^"\n]*"|\/(?!\/))*)\/\/.*$/gm, "$1");
+
+// All files of one schema together: a relation or enum may live in another file (prisma/schema/*.prisma).
 // shortcut: a line parser for models and enums, not the Prisma grammar; composite types and views are skipped.
-export function parsePrisma(text: string, file: string): DataTable[] {
-  const blocks = [...text.replace(/\/\/.*$/gm, "").matchAll(/^\s*(model|enum)\s+(\w+)\s*\{([^}]*)\}/gm)];
-  const enums = new Map(blocks.filter((b) => b[1] === "enum").map((b) => [b[2], b[3].split(/\s+/).filter((w) => /^\w+$/.test(w))]));
-  const models = new Set(blocks.filter((b) => b[1] === "model").map((b) => b[2]));
+export function parsePrisma(files: { path: string; text: string }[]): DataTable[] {
+  // A block ends at a line that is only `}`, so a `}` in @default("{}") does not end it.
+  const blocks = files.flatMap((f) => [...uncomment(f.text).matchAll(/^\s*(model|enum)\s+(\w+)\s*\{([\s\S]*?)^\s*\}/gm)].map((b) => [b[1], b[2], b[3], f.path] as const));
+  const enums = new Map(blocks.filter((b) => b[0] === "enum").map((b) => [b[1], b[2].split("\n").map((l) => l.trim().split(/\s+/)[0]).filter((w) => /^\w+$/.test(w))]));
+  const models = new Set(blocks.filter((b) => b[0] === "model").map((b) => b[1]));
   return blocks
-    .filter((b) => b[1] === "model")
-    .map(([, , name, body]) => ({
+    .filter((b) => b[0] === "model")
+    .map(([, name, body, file]) => ({
       name,
       kind: "model" as const,
       source: "prisma" as const,
       file,
       fields: body.split("\n").flatMap((line): Field[] => {
-        const m = line.trim().match(/^(\w+)\s+(\w+)(\[\])?(\?)?(.*)$/);
+        const m = line.trim().match(/^(\w+)\s+(\w+)(?:\([^)]*\))?(\[\])?(\?)?(.*)$/);
         if (!m) return [];
         const [, field, type, list, optional, rest] = m;
         const out: Field = { name: field, type: SCALARS.has(type) ? type : enums.has(type) ? "enum" : models.has(type) ? "relation" : type };
@@ -38,7 +43,9 @@ export function parsePrisma(text: string, file: string): DataTable[] {
     }));
 }
 
-const typeOf = (f: Field) => f.type + (f.relationTo ? ` → ${f.relationTo.join(", ")}` : "") + (f.list ? "[]" : "");
+// Everything a migration cares about: type, relation, list, options, required, unique.
+const typeOf = (f: Field) =>
+  [f.type + (f.relationTo ? ` → ${f.relationTo.join(", ")}` : "") + (f.list ? "[]" : ""), f.options && `(${f.options.join(" | ")})`, f.required && "required", f.unique && "unique"].filter(Boolean).join(" ");
 
 // What differs between this checkout (here) and another branch (there), per table.
 export function diffTables(here: DataTable[], there: DataTable[], ref: string): NonNullable<DataModel["compare"]> {

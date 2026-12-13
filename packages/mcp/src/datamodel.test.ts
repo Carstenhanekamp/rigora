@@ -34,6 +34,7 @@ it("reads Prisma from disk, compares with a branch through git, and answers in s
   const text = formatDataModel(model);
   expect(text.split("\n")[0]).toBe("2 tables (Payload 1, Prisma 1). Read only.");
   expect(text).toContain("orders.vat  only here (number)");
+  expect(formatDataModel({ tables: Array.from({ length: 70 }, (_, i) => ({ name: `t${i}`, kind: "model" as const, source: "prisma" as const, file: "schema.prisma", fields: [] })) }).split("\n")).toHaveLength(62);
   expect(text).toContain("pages  table only on staging (collections/Pages.ts)");
   expect(formatDataModel(model, "orders")).toContain("customer  relationship  → customers");
   await expect(readDataModel(root, collections, "--output=x")).rejects.toThrow("Onbekende branch");

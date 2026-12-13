@@ -154,9 +154,9 @@ export const prismaPath = /^(schema\.prisma|prisma\/([^/]+|schema\/[^/]+)\.prism
 // The files the data model comes from, as they are on another branch: Payload configs found with git grep, and Prisma schemas.
 export async function schemaFilesAt(root: string, ref: string): Promise<{ path: string; text: string }[]> {
   if (ref.startsWith("-") || !(await git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).catch(() => ""))) throw new Error(`Onbekende branch: ${ref}`);
-  const found = await git(root, ["grep", "-l", "-I", "-E", "CollectionConfig|GlobalConfig", ref, "--", "*.ts", "*.tsx", "*.js", "*.mjs"]).catch((e) => (e.code === 1 ? "" : Promise.reject(e)));
+  const found = await git(root, ["-c", "core.quotePath=false", "grep", "-l", "-I", "-E", "CollectionConfig|GlobalConfig", ref, "--", "*.ts", "*.tsx", "*.js", "*.mjs"]).catch((e) => (e.code === 1 ? "" : Promise.reject(e)));
   const payload = found.split("\n").filter(Boolean).map((l) => l.slice(ref.length + 1));
-  const prisma = (await git(root, ["ls-tree", "-r", "--name-only", ref])).split("\n").filter((p) => prismaPath.test(p));
+  const prisma = (await git(root, ["-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", ref])).split("\n").filter((p) => prismaPath.test(p));
   const paths = [...payload, ...prisma].filter((p) => !p.split("/").some((part) => part === "node_modules" || part.startsWith(".")));
   return Promise.all(paths.map(async (path) => ({ path, text: await git(root, ["show", `${ref}:${path}`]) })));
 }

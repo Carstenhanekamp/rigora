@@ -79,11 +79,17 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
     setFailed(undefined);
     try {
       const model = await call<DataModel | null>("database.get", { compare: ref });
-      if (mine === ticket.current && model) setLoad({ state: "ready", model });
+      if (mine !== ticket.current) return;
+      if (model) setLoad({ state: "ready", model });
+      else setLoad({ state: "error", message: "De projectindex is nog niet klaar." });
     } catch (e) {
       if (mine !== ticket.current) return;
-      if (load.state === "ready" && ref) (setFailed((e as Error).message), setCompare(""));
-      else setLoad({ state: "error", message: (e as Error).message });
+      if (load.state === "ready" && ref) {
+        // Back to this checkout alone, so no differences with an older branch stay on screen.
+        setCompare("");
+        await fetch("");
+        setFailed((e as Error).message);
+      } else setLoad({ state: "error", message: (e as Error).message });
     } finally {
       if (mine === ticket.current) setComparing(false);
     }
@@ -177,21 +183,21 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
                       type="button"
                       aria-pressed={on}
                       onClick={() => setSelected(b.t.name)}
-                      className={`absolute overflow-hidden rounded-[9px] bg-bg text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${on ? "shadow-[0_0_0_1.5px_var(--color-accent-6)]" : b.there ? "border border-dashed border-warning-fg" : "border border-line"}`}
+                      className={`absolute overflow-hidden rounded-(--radius-md) bg-bg text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${on ? "shadow-[0_0_0_1.5px_var(--color-accent-6)]" : b.there ? "border border-dashed border-warning-fg" : "border border-line"}`}
                       style={{ left: b.x, top: b.y, width: W, height: b.h }}
                     >
-                      <span className="flex h-[30px] items-center justify-between gap-2 border-b border-line px-2.5 font-semibold">
+                      <span className="flex h-7.5 items-center justify-between gap-2 border-b border-line px-2.5 font-semibold">
                         <span className="truncate">{b.t.name}</span>
                         {tableChanged && <span className="text-(length:--text-xs) font-normal text-warning-fg">{b.there ? `op ${diff?.ref}` : diff?.onlyHere.includes(b.t.name) ? "nieuw" : "gewijzigd"}</span>}
                       </span>
-                      <span className={`block px-2.5 pb-2 text-[11px] ${mono}`}>
+                      <span className={`block px-2.5 pb-2 text-(length:--text-xs) ${mono}`}>
                         {b.fields.map((f) => (
-                          <span key={f.name} className="flex h-[18px] items-center justify-between gap-1.5">
+                          <span key={f.name} className="flex h-4.5 items-center justify-between gap-1.5">
                             <span className={`truncate ${changeOf(b.t.name, f.name) || b.there ? "text-warning-fg" : ""}`}>{f.name}</span>
                             <span className="truncate text-fg-2">{shortType(f)}</span>
                           </span>
                         ))}
-                        {b.more > 0 && <span className="flex h-[18px] items-center font-(family-name:--font-sans) text-fg-2">+ {b.more} meer</span>}
+                        {b.more > 0 && <span className="flex h-4.5 items-center font-(family-name:--font-sans) text-fg-2">+ {b.more} meer</span>}
                       </span>
                     </button>
                   );
@@ -215,8 +221,8 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
                   const c = changeOf(current.t.name, f.name);
                   return (
                     <li key={f.name} className="flex justify-between gap-2 border-b border-line py-1.5">
-                      <span className={`text-(length:--text-sm) ${mono} ${c ? "text-warning-fg" : ""}`}>{f.name}</span>
-                      <span className="text-right text-(length:--text-sm) text-fg-2">{c && diff ? changeText(c, diff.ref) : rules(f)}</span>
+                      <span className={`${mono} ${c ? "text-warning-fg" : ""}`}>{f.name}</span>
+                      <span className="text-right text-fg-2">{c && diff ? changeText(c, diff.ref) : rules(f)}</span>
                     </li>
                   );
                 })}
@@ -224,8 +230,8 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
                   .filter((c) => c.change === "only-there")
                   .map((c) => (
                     <li key={c.field} className="flex justify-between gap-2 border-b border-line py-1.5">
-                      <span className={`text-(length:--text-sm) text-warning-fg ${mono}`}>{c.field}</span>
-                      <span className="text-right text-(length:--text-sm) text-fg-2">{changeText(c, diff!.ref)}</span>
+                      <span className={`text-warning-fg ${mono}`}>{c.field}</span>
+                      <span className="text-right text-fg-2">{changeText(c, diff!.ref)}</span>
                     </li>
                   ))}
               </ul>

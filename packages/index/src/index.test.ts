@@ -128,6 +128,9 @@ describe("components", () => {
     const page = parseFile("app/page.tsx", 'export default function Page() { return <main><Button label={x} /><Button label="Koop" size={2} wide>Nu</Button></main>; }');
     const [info] = buildComponents([button, page], { routes: [], components: [], collections: [] }).filter((c) => c.name === "Button");
     expect(info.example).toEqual({ props: { label: "Koop", size: 2, wide: true, children: "Nu" }, from: "usage" });
+    const list = parseFile("components/List.tsx", 'export function List({ items, tags }: { items: Item[]; tags: Array<string> }) { return <ul className=" list ">{items}</ul>; }');
+    const [listInfo] = buildComponents([list], { routes: [], components: [], collections: [] });
+    expect(listInfo).toMatchObject({ rootClass: "list", example: { props: { items: [], tags: [] }, from: "type" } });
   });
 });
 

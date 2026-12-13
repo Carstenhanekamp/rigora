@@ -41,7 +41,7 @@
     ],
     "externalBin": [
       "binaries/rigora",
-      "binaries/esbuild"
+      "binaries/rigora-esbuild"
     ]
   }
 }

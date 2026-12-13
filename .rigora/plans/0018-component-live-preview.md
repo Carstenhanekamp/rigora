@@ -1,6 +1,6 @@
 ---
 status: approved
-step: build
+step: check
 ---
 
 # 0018: Live component preview
@@ -45,5 +45,5 @@ Rigora bundles each component itself, separately from the project's own dev serv
 - [x] 3. Props
 - [x] 4. Render
 - [x] 5. Detail panel
-- [ ] 6. Screens, on request only
+- [x] 6. Screens, on request only (PR #22)
 - [x] 7. MCP

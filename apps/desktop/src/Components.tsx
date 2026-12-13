@@ -90,12 +90,9 @@ export function ComponentsPage({
 
 function Card({ component: c, selected, onSelect }: { component: ComponentInfo; selected: boolean; onSelect: () => void }) {
   const border = selected ? "border-transparent shadow-[0_0_0_1.5px_var(--text-2)]" : c.duplicate ? "border-dashed border-warning-fg" : "border-line";
+  // The button lies over the card instead of around it: the preview's iframe may not sit inside a button.
   return (
-    <button
-      onClick={onSelect}
-      aria-current={selected ? "true" : undefined}
-      className={`flex flex-col overflow-hidden rounded-(--radius-md) border bg-bg text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${border}`}
-    >
+    <div className={`relative flex flex-col overflow-hidden rounded-(--radius-md) border bg-bg text-left has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-accent-4 ${border}`}>
       <div aria-hidden="true" className="flex h-24 items-center justify-center overflow-hidden bg-surface px-3">
         <LivePreview component={c}>
           <Sketch component={c} />
@@ -110,7 +107,8 @@ function Card({ component: c, selected, onSelect }: { component: ComponentInfo; 
           {short(c.file)} · {c.screen ? c.usedIn[0] : count(c.usedIn.length, "scherm", "schermen")}
         </div>
       </div>
-    </button>
+      <button onClick={onSelect} aria-current={selected ? "true" : undefined} aria-label={c.name} title={c.file} className="absolute inset-0 outline-none" />
+    </div>
   );
 }
 

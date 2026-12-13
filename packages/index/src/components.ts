@@ -82,7 +82,7 @@ export function buildComponents(list: IndexedFile[], structure: Structure, tscon
   return infos;
 }
 
-// Without a use: strings get the prop name, a string union its first value, required booleans false, `children` a word.
+// Without a use: strings get the prop name, a string union its first value, arrays [], required booleans false, `children` a word.
 export function typeProps(c: Component): PreviewProps {
   const out: PreviewProps = {};
   for (const t of c.propTypes) {
@@ -92,6 +92,7 @@ export function typeProps(c: Component): PreviewProps {
     if (name === "children") out.children = "Tekst";
     else if (type === "string") out[name] = name;
     else if (first !== undefined) out[name] = first;
+    else if (/\[\]$|^(readonly\s+)?(Readonly)?Array</.test(type)) out[name] = [];
     else if (type === "boolean" && !optional) out[name] = false;
     else if (type === "number" && !optional) out[name] = 0;
   }

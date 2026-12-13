@@ -9,7 +9,7 @@ import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
 import { join } from "node:path";
-import { buildPreview, record } from "./preview/index.ts";
+import { buildPreview, clean, clearPreviews, record } from "./preview/index.ts";
 
 // JSON-RPC 2.0 over stdio, one message per line. Notifications (no id) go out through `notify`.
 export type Notify = (method: string, params: unknown) => void;
@@ -78,7 +78,7 @@ const listed = async (dir: string) => {
   return m;
 };
 
-// Plan 0018: only a component in the index can be previewed, so no other file is ever bundled.
+// Plan 0018: only a component in the index can be a preview's entry; the bundler refuses files outside the project.
 // The list is kept per index update: every visible card asks for its preview.
 let previewList: { index: ProjectIndex; at: number; list: ReturnType<ProjectIndex["componentInfo"]> } | undefined;
 function previewComponent(params: any) {
@@ -96,6 +96,7 @@ const methods: Record<string, Handler> = {
     if (ticket === opens) {
       root = project.path;
       stopDevServers(project.path);
+      clearPreviews();
       startIndex(project.path, notify);
     } // else a newer open won the race
     return project;
@@ -106,14 +107,15 @@ const methods: Record<string, Handler> = {
   "preview.build": async (params) => {
     const dir = projectRoot();
     const { index, c } = previewComponent(params);
-    return buildPreview(dir, c, index.structure());
+    return buildPreview(dir, c, index.structure(), previewList!.list, { force: params?.force === true });
   },
-  // How the render in the app's iframe went: { ok: true } or { ok: false, code: "render" | "timeout", detail }.
+  // How the render in the app's iframe went: { ok: true }, { ok: false, code: "render" | "timeout", detail },
+  // or { cancel: true } when the frame was removed before it answered.
   "preview.result": async (params) => {
     const dir = projectRoot();
     const { c } = previewComponent(params);
     const s = params?.status;
-    const status = s?.ok === true ? { ok: true as const } : { ok: false as const, code: s?.code === "timeout" ? ("timeout" as const) : ("render" as const), detail: String(s?.detail ?? "").slice(0, 200) };
+    const status = s?.cancel === true ? null : s?.ok === true ? { ok: true as const } : { ok: false as const, code: s?.code === "timeout" ? ("timeout" as const) : ("render" as const), detail: clean(String(s?.detail ?? "")) };
     record(dir, `${c.file}#${c.name}`, status);
     return true;
   },

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
+import { readPreviews } from "@rigora/index";
 import { closeIndex, handleLine } from "./rpc.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-rpc-"));
@@ -32,7 +33,15 @@ it("builds previews only for components in the index", async () => {
   const button = (await rpc("preview.build", { file: "components/Button.tsx", name: "Button" })).result;
   expect(button).toMatchObject({ ok: false, code: "build", detail: expect.stringContaining('Could not resolve "react') });
   expect((await rpc("preview.build", { file: "app/page.tsx", name: "Page" })).result).toEqual({ ok: false, code: "screen" });
-  expect((await rpc("preview.result", { file: "components/Nav.tsx", name: "Nav", status: { ok: false, code: "evil", detail: 1 } })).result).toBe(true);
+  // Whatever the frame sends is reduced to a known status with a short, clean detail.
+  expect((await rpc("preview.result", { file: "components/Nav.tsx", name: "Nav", status: { ok: false, code: "evil", detail: "boom\u0000\n" + "x".repeat(500) } })).result).toBe(true);
+  await new Promise((r) => setTimeout(r, 50));
+  const saved = readPreviews(fixture)["components/Nav.tsx#Nav"];
+  expect(saved).toMatchObject({ ok: false, code: "render" });
+  expect(saved.ok === false && saved.detail).toBe(("boom " + "x".repeat(500)).slice(0, 200));
+  await rpc("preview.result", { file: "components/Nav.tsx", name: "Nav", status: { cancel: true } });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(readPreviews(fixture)["components/Nav.tsx#Nav"]).toBeUndefined();
 });
 
 it("reports unknown methods, bad JSON and failures", async () => {

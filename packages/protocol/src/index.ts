@@ -24,6 +24,7 @@ export interface Component {
   root?: string; // outermost intrinsic tag
   text?: string; // first literal text in the JSX
   async?: boolean; // an async (server) component: never previewed
+  rootClass?: string; // literal className of the outermost element, to wrap previews in a page's classes
 }
 
 export interface Route {
@@ -113,10 +114,11 @@ export interface ComponentInfo extends Component {
   example: { props: PreviewProps; from: "usage" | "type" }; // props for the live preview (plan 0018)
 }
 
-// Live component preview (plan 0018). `children` is text; other values are literal props.
-export type PreviewProps = Record<string, string | number | boolean>;
+// Live component preview (plan 0018). `children` is text; other values are literal props, or [] for an array prop.
+export type PreviewProps = Record<string, string | number | boolean | never[]>;
 // Why a component has no live preview: a screen or async component (never tried), a build or render failure.
-export type PreviewStatus = { ok: true } | { ok: false; code: "screen" | "async" | "private" | "build" | "render" | "timeout"; detail?: string };
+// "pending": a render started and never reported back, so it may have frozen the app; it waits for a click next time.
+export type PreviewStatus = { ok: true } | { ok: false; code: "screen" | "async" | "private" | "build" | "render" | "timeout" | "pending"; detail?: string };
 
 export type Ci = "passed" | "failed" | "running";
 export type Who = "you" | "claude" | "other";

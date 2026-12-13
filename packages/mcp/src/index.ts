@@ -112,7 +112,7 @@ export async function memoryInstructions(root: string): Promise<string | undefin
 
 // Without a name: counts and one line per component, PAGE at a time. With a name: its props, use and look-alikes.
 // Plan 0018: whether the live preview in the app renders. Screens are not previewed; untried components say nothing.
-const previewReasons = { screen: "screen", async: "async server component", private: "not exported", build: "build failed", render: "render failed", timeout: "render timed out" } as const;
+const previewReasons = { screen: "screen", async: "async server component", private: "not exported", build: "build failed", render: "render failed", timeout: "render timed out", pending: "last render did not finish (it may have frozen the app)" } as const;
 function previewText(c: ComponentInfo, p: PreviewStatus | undefined, long: boolean): string | undefined {
   const status: PreviewStatus | undefined = c.screen ? undefined : c.async ? { ok: false, code: "async" } : !c.exported ? { ok: false, code: "private" } : p;
   if (!status) return undefined;

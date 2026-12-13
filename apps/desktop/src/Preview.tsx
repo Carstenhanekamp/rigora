@@ -1,4 +1,5 @@
 import type { ComponentInfo, PreviewStatus } from "@rigora/protocol";
+import { Button } from "@rigora/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "./sidecar.ts";
 
@@ -18,23 +19,34 @@ const reasons: Record<Failure["code"], string> = {
   build: "Bouwen mislukt",
   render: "Renderen mislukt",
   timeout: "Renderen duurde te lang",
+  pending: "Renderen niet afgerond",
 };
 
 // One build per component per index load: a new component list (after a save) asks again.
+// `force` renders a component whose last render never finished (it may have frozen the app); card and panel both follow.
 const builds = new WeakMap<ComponentInfo, Promise<Build>>();
-function build(c: ComponentInfo): Promise<Build> {
-  let b = builds.get(c);
+const forced = new Set<() => void>();
+function build(c: ComponentInfo, force = false): Promise<Build> {
+  let b = force ? undefined : builds.get(c);
   if (!b) {
-    b = call<Build>("preview.build", { file: c.file, name: c.name }).catch((error: Error) => ({ ok: false, code: "build", detail: error.message }));
+    b = call<Build>("preview.build", { file: c.file, name: c.name, force }).catch((error: Error) => ({ ok: false, code: "build", detail: error.message }));
     builds.set(c, b);
+    if (force) forced.forEach((f) => f());
   }
   return b;
 }
 
 function usePreview(c: ComponentInfo, active: boolean) {
   const [s, setS] = useState<State>({ state: "idle" });
+  const [epoch, setEpoch] = useState(0);
   const frame = useRef<HTMLIFrameElement>(null);
   const url = s.state === "frame" || s.state === "ready" ? s.url : undefined;
+
+  useEffect(() => {
+    const bump = () => setEpoch((n) => n + 1);
+    forced.add(bump);
+    return () => void forced.delete(bump);
+  }, []);
 
   useEffect(() => {
     if (!active || c.screen) return setS({ state: "idle" });
@@ -42,12 +54,12 @@ function usePreview(c: ComponentInfo, active: boolean) {
     setS({ state: "loading" });
     build(c).then((b) => live && setS(b.ok ? { state: "frame", url: b.url } : { state: "failed", failure: b }));
     return () => void (live = false);
-  }, [c, active]);
+  }, [c, active, epoch]);
 
   // The frame tells how the render went; no answer in time counts as a failure and removes the frame.
   useEffect(() => {
     if (!url) return;
-    const report = (status: PreviewStatus) => call("preview.result", { file: c.file, name: c.name, status }).catch(() => {});
+    const report = (status: PreviewStatus | { cancel: true }) => call("preview.result", { file: c.file, name: c.name, status }).catch(() => {});
     let settled = false;
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow || e.data?.rigora !== true) return;
@@ -72,10 +84,11 @@ function usePreview(c: ComponentInfo, active: boolean) {
     return () => {
       clearTimeout(timer);
       removeEventListener("message", onMessage);
+      if (!settled) report({ cancel: true }); // scrolled away before it answered: not a render that froze
     };
   }, [url, c]);
 
-  return { s, url, frame };
+  return { s, url, frame, retry: () => void build(c, true) };
 }
 
 // Cards out of view stay sketches; a card scrolled away drops its frame.
@@ -120,7 +133,7 @@ export function LivePreview({ component: c, children }: { component: ComponentIn
 
 // Detail panel: the same render at the panel's width, the props it used, or why there is none.
 export function PreviewDetails({ component: c }: { component: ComponentInfo }) {
-  const { s, url, frame } = usePreview(c, true);
+  const { s, url, frame, retry } = usePreview(c, true);
   if (c.screen) return null;
   const props = Object.entries(c.example.props);
   const failed = s.state === "failed" ? s.failure : undefined;
@@ -134,6 +147,11 @@ export function PreviewDetails({ component: c }: { component: ComponentInfo }) {
         <div className="text-(length:--text-sm)">
           <div className="text-fg-2">{reasons[failed.code]}</div>
           {failed.detail && <div className={`${mono} mt-1 break-words text-fg-2`}>{failed.detail}</div>}
+          {failed.code === "pending" && (
+            <div className="mt-2">
+              <Button onPress={retry}>Renderen</Button>
+            </div>
+          )}
         </div>
       ) : (
         <>

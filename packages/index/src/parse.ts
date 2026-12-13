@@ -78,8 +78,17 @@ function componentsOf(sf: SourceFile, file: string, exports: string[]): Componen
       ...(tags[0] ? { root: tags[0] } : {}),
       ...(text ? { text: text.slice(0, 40) } : {}),
       ...((fn as Node & { isAsync?: () => boolean }).isAsync?.() ? { async: true } : {}),
+      ...rootClassOf(fn),
     };
   });
+}
+
+// The literal className of the first intrinsic element: a page's `<main className="pg-features">`.
+function rootClassOf(fn: Node): { rootClass?: string } {
+  const el = fn.getFirstDescendant((d) => (Node.isJsxOpeningElement(d) || Node.isJsxSelfClosingElement(d)) && /^[a-z]/.test(d.getTagNameNode().getText()));
+  const attr = el && (Node.isJsxOpeningElement(el) || Node.isJsxSelfClosingElement(el)) ? el.getAttribute("className") : undefined;
+  const value = Node.isJsxAttribute(attr) ? literalProp(attr.getInitializer()) : undefined;
+  return typeof value === "string" && value.trim() ? { rootClass: value.trim() } : {};
 }
 
 // Per PascalCase tag, the first use whose props are all literals and whose children are only text.

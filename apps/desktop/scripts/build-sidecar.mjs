@@ -41,7 +41,7 @@ console.log(`sidecar: ${bin}`);
 // Live component previews (plan 0018) bundle with esbuild, whose binary cannot live inside the sidecar:
 // it ships next to it as a second externalBin, and the sidecar points ESBUILD_BINARY_PATH at it.
 const esbuildPkg = dirname(createRequire(import.meta.url).resolve(`@esbuild/${process.platform}-${process.arch}/package.json`, { paths: [dirname(createRequire(import.meta.url).resolve("esbuild"))] }));
-const esbuildBin = join(root, "src-tauri", "binaries", `esbuild-${triple}${exe}`);
+const esbuildBin = join(root, "src-tauri", "binaries", `rigora-esbuild-${triple}${exe}`);
 copyFileSync(join(esbuildPkg, exe ? "esbuild.exe" : join("bin", "esbuild")), esbuildBin);
 if (!exe) chmodSync(esbuildBin, 0o755);
 console.log(`esbuild: ${esbuildBin}`);

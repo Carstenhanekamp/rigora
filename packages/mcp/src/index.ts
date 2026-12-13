@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { activeTools, readMcpConfig } from "./tools.ts";
 import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
-import { formatBlog, formatPost, readBlog, readPost } from "./blog.ts";
+import { blogSecret, createDraft, formatBlog, formatDraftSaved, formatPost, formatTemplates, readBlog, readPost, readTemplates, saveDraft } from "./blog.ts";
 import { formatHosting, readHosting } from "./hosting.ts";
 import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts";
 import { formatPackages, readPackages } from "./packages.ts";
@@ -389,20 +389,59 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_blog",
     {
       description:
-        "Blog posts of the project's own Payload, read through its running local dev server: without post, one line per post with status, date, slug and title; with post (slug or id), its excerpt, meta description, SEO and GEO checks and the body as Markdown. Read only, and without a login only what Payload shows anyone; posts are edited and published on Rigora's Blog screen.",
+        "Blog posts of the project's own Payload, read through its running local dev server: without post, one line per post with status, date, slug and title; with post (slug or id), its excerpt, meta description, SEO and GEO checks, updatedAt and the body as Markdown; with templates, the templates for new posts. Read only. Uses the login from Rigora's Blog screen when there is one, else shows what Payload shows anyone.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         post: z.string().optional().describe('Slug or id of one post, for example "facturen-automatisch-versturen"'),
+        templates: z.boolean().optional().describe("List the templates for new posts instead"),
       },
     },
-    async ({ path, post }) => {
+    async ({ path, post, templates }) => {
       try {
         const [project, collections] = await withIndex(cwd, path, (project, index) => [project, index.structure().collections] as const);
-        const blog = await readBlog(project.path, collections);
+        if (templates) return text(formatTemplates(await readTemplates(project.path)));
+        const secret = await blogSecret(project.path);
+        const blog = await readBlog(project.path, collections, secret);
         if (!post || blog.state !== "ready") return text(formatBlog(blog));
         const found = blog.posts.find((p) => p.slug === post || p.id === post);
         if (!found) return text(`No post ${post}. Call without post for the list.`);
-        return text(formatPost(await readPost(project.path, collections, found.id)));
+        return text(formatPost(await readPost(project.path, collections, found.id, secret)));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  register(
+    "rigora_blog_draft",
+    {
+      description:
+        "Write a blog draft in the project's own Payload, through its local dev server, with the login from Rigora's Blog screen. Without post: a new draft from a template (see rigora_blog with templates). With post (slug or id) and base (its updatedAt from rigora_blog): saves the given fields as a new draft version; a published post's live version stays as it is. body is the whole text as Markdown; keep `<!-- type n -->` lines as they are, each alone on its line. Never publishes: going live needs a click on Rigora's Blog screen.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        post: z.string().optional().describe("Slug or id of the post to edit; leave out for a new draft"),
+        base: z.string().optional().describe("The post's updatedAt as last read; required when editing, so a newer save is never overwritten"),
+        template: z.string().optional().describe('Template for a new draft, for example "how-to"; default "artikel"'),
+        title: z.string().optional(),
+        slug: z.string().optional(),
+        excerpt: z.string().optional(),
+        description: z.string().optional().describe("Meta description"),
+        body: z.string().optional().describe("The whole body as Markdown"),
+      },
+    },
+    async ({ path, post, base, template, ...fields }) => {
+      try {
+        const [project, collections] = await withIndex(cwd, path, (project, index) => [project, index.structure().collections] as const);
+        const secret = await blogSecret(project.path);
+        if (!secret) return text("No Payload login for MCP: sign in once on Rigora's Blog screen (on Windows MCP cannot read the keychain yet).");
+        if (!post) return text(formatDraftSaved(await createDraft(project.path, collections, { template: template ?? "artikel", ...fields }, secret), [], true));
+        if (!base) return text("base is required when editing: pass the post's updatedAt from rigora_blog.");
+        const blog = await readBlog(project.path, collections, secret);
+        if (blog.state !== "ready") return text(formatBlog(blog));
+        const found = blog.posts.find((p) => p.slug === post || p.id === post);
+        if (!found) return text(`No post ${post}. Call rigora_blog for the list.`);
+        const { post: saved, changed } = await saveDraft(project.path, collections, found.id, { base, ...fields }, secret);
+        return text(formatDraftSaved(saved, changed));
       } catch (error) {
         return failure(error);
       }
@@ -617,7 +656,7 @@ function recordCall(client: string, tool: string) {
 export { connectClient, mcpTools, readMcpOverview } from "./clients.ts";
 export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
-export { formatBlog, formatPost, readBlog, readPost, savePost } from "./blog.ts";
+export { createDraft, formatBlog, formatPost, readBlog, readPost, readTemplates, savePost } from "./blog.ts";
 export { applyStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";
 export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";

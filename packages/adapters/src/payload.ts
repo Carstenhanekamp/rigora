@@ -37,6 +37,9 @@ export const secretOf = (value: unknown): PayloadSecret | undefined => {
   return undefined;
 };
 
+// The keychain entry of a project's Payload login, as the Blog screen writes it: `payload:` and 16 hex of SHA-256(path).
+export const payloadKeyName = (projectPath: string) => `payload:${createHash("sha256").update(projectPath).digest("hex").slice(0, 16)}`;
+
 const tokens = new Map<string, string>(); // a login's JWT per server, kept while the process runs; keyed by a hash
 const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/json" };
 const firstError = (body: any) => (Array.isArray(body?.errors) ? body.errors.map((e: any) => e?.message).filter(Boolean)[0] : undefined) as string | undefined;
@@ -100,6 +103,8 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     // shortcut: the newest 200 posts, whole documents; page or use `select` (Payload 3) for blogs larger than that.
     list: async (): Promise<PayloadDoc[]> => (await request(`/${c}?limit=200&depth=0&draft=true&sort=-updatedAt`)).docs ?? [],
     get: (id: string): Promise<PayloadDoc> => request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=true`),
+    // Always a draft: a new post never goes live from Rigora without a click on Publiceren.
+    create: async (data: Record<string, unknown>): Promise<PayloadDoc> => (await request(`/${c}?depth=0&draft=true`, { method: "POST", body: JSON.stringify({ ...data, _status: "draft" }) })).doc,
     // draft: saves a new draft version and leaves the published one as it is.
     update: async (id: string, data: Record<string, unknown>, draft: boolean): Promise<PayloadDoc> =>
       (await request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=${draft}`, { method: "PATCH", body: JSON.stringify(data) })).doc,

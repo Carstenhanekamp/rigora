@@ -12,6 +12,14 @@ const mono = "font-(family-name:--font-mono)";
 const field = `h-(--size-button) min-w-0 flex-1 rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4 ${mono}`;
 const kindLabel: Record<EnvKind, string> = { production: "Productie", staging: "Staging", preview: "Previews" };
 const targetLabel: Record<HostTarget, string> = { vercel: "Vercel", amplify: "AWS Amplify", vps: "VPS", homeserver: "Homeserver", other: "Anders" };
+// No URL.canParse: older WebKit on macOS lacks it.
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
+};
 const failed = (e: HostingEnv) => e.deployment?.state === "failure" || e.deployment?.state === "error";
 const busyDeploy = (e: HostingEnv) => ["pending", "queued", "in_progress"].includes(e.deployment?.state ?? "");
 
@@ -238,7 +246,7 @@ export function HostingPage({ project }: { project: Project }) {
                         onClick={() => void openUrl(current.deployment!.url!).catch((e) => setProblem(String(e)))}
                         className={`block max-w-full cursor-pointer truncate text-left text-fg underline-offset-2 hover:underline ${mono}`}
                       >
-                        {URL.canParse(current.deployment.url) ? new URL(current.deployment.url).hostname : current.deployment.url}
+                        {hostOf(current.deployment.url)}
                       </button>
                     )}
                   </div>

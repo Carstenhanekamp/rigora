@@ -40,6 +40,9 @@ it("keeps the last run per source, marks what is gone as resolved, and answers i
 
   // An AI audit reports, then reports again with one finding fixed.
   await reportFindings(root, "security-review", [{ title: "SQL met ongefilterde invoer", severity: "high", file: "app/api/x.ts", line: 31 }, { title: "Geen rate limit", severity: "medium" }]);
+  const twice = await reportFindings(root, "security-review", [{ title: "SQL", severity: "high", file: "a.ts", line: 3 }, { title: "SQL", severity: "high", file: "a.ts", line: 9 }]);
+  expect(twice.findings).toHaveLength(2); // two hits of one rule in one file stay two
+  await reportFindings(root, "security-review", [{ title: "SQL met ongefilterde invoer", severity: "high", file: "app/api/x.ts", line: 31 }, { title: "Geen rate limit", severity: "medium" }]);
   const again = await reportFindings(root, "security-review", [{ title: "Geen rate limit", severity: "medium" }]);
   expect(again.resolved.map((f) => f.title)).toEqual(["SQL met ongefilterde invoer"]);
   await expect(reportFindings(root, "gitleaks", [])).rejects.toThrow("through its scanner");

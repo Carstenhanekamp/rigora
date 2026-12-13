@@ -131,7 +131,7 @@ export async function runScanner(scanner: Scanner, root: string, exec: Exec = li
   }
   // OSV-Scanner exits 1 when it finds something and 128 when there is no lockfile. v2 has `scan source`, v1 not.
   let r = await exec(bin, ["scan", "source", "-r", "--format", "json", "."], root);
-  if (![0, 1, 128].includes(r.code) && /unknown|not defined|usage|no help topic/i.test(r.stderr)) r = await exec(bin, ["-r", "--format", "json", "."], root);
+  if (![0, 1, 128].includes(r.code) && /unknown|not defined|usage|no help topic|not found|no such file/i.test(r.stderr)) r = await exec(bin, ["-r", "--format", "json", "."], root);
   if (![0, 1, 128].includes(r.code)) throw failed("OSV-Scanner", r);
   return r.code === 128 ? [] : parseOsv(r.stdout, root);
 }

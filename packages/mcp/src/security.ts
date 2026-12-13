@@ -56,13 +56,17 @@ export type Reported = { title: string; severity: Severity; file?: string; line?
 // An AI audit or Aikido reports what it found; that replaces the source's last report.
 export async function reportFindings(root: string, source: SecuritySource, reported: Reported[]): Promise<SourceRun> {
   if (!AUDITS.includes(source)) throw new Error(`${source} reports through its scanner, not by hand`);
+  const seen = new Map<string, number>();
   const findings = reported.map((r): Finding => {
     const rule = r.rule || r.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60) || createHash("sha256").update(r.title).digest("hex").slice(0, 12);
     // Written by an AI: keep only paths inside the project.
     const file = r.file?.split("\\").join("/").replace(/^\.\//, "");
     const inside = file && !isAbsolute(file) && !/^[a-z]:/i.test(file) && !file.split("/").includes("..") ? file : undefined;
-    // No line number in the key, so an edit above the finding keeps its status.
-    return { key: `${source}:${rule}:${inside ?? ""}`, source, rule, title: r.title, severity: r.severity, ...(inside ? { file: inside } : {}), ...(inside && r.line ? { line: r.line } : {}), ...(r.detail ? { detail: r.detail } : {}), ...(r.fix ? { fix: r.fix } : {}) };
+    // No line number in the key, so an edit above the finding keeps its status: the nth time a rule hits a file, like Semgrep.
+    const base = `${source}:${rule}:${inside ?? ""}`;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return { key: `${base}:${n}`, source, rule, title: r.title, severity: r.severity, ...(inside ? { file: inside } : {}), ...(inside && r.line ? { line: r.line } : {}), ...(r.detail ? { detail: r.detail } : {}), ...(r.fix ? { fix: r.fix } : {}) };
   });
   const run = nextRun((await readRuns(root)).find((r) => r.source === source), source, { findings: [...new Map(findings.map((f) => [f.key, f])).values()] });
   await saveRuns(root, [run]);

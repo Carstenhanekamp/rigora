@@ -1,6 +1,7 @@
 import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
+import { addEnvironment, readHosting, removeEnvironment } from "@rigora/mcp";
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readWorkflow, refreshDomains, runChecksOnce, scanSecurity, setDomain, setTool, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
@@ -172,6 +173,17 @@ const methods: Record<string, Handler> = {
   "security.scan": async () => {
     const dir = projectRoot();
     return { ...(await scanSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
+  },
+  "hosting.get": async () => (root ? readHosting(root, (await readGitOverview(root, gh).catch(() => undefined))?.defaultBranch, gh) : null),
+  "hosting.add": async (params) => {
+    const dir = projectRoot();
+    await addEnvironment(dir, params?.environment);
+    return readHosting(dir, (await readGitOverview(dir, gh).catch(() => undefined))?.defaultBranch, gh);
+  },
+  "hosting.remove": async (params) => {
+    const dir = projectRoot();
+    await removeEnvironment(dir, params?.kind);
+    return readHosting(dir, (await readGitOverview(dir, gh).catch(() => undefined))?.defaultBranch, gh);
   },
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.

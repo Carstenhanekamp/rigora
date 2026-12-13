@@ -8,6 +8,7 @@ import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { DatabasePage } from "./Database.tsx";
 import { DomainsPage } from "./Domains.tsx";
 import { WorkflowsPage } from "./Workflows.tsx";
+import { HostingPage } from "./Hosting.tsx";
 import { SecurityPage } from "./Security.tsx";
 import { GitPage, type GitLoad } from "./Git.tsx";
 import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
@@ -109,6 +110,17 @@ const navItems: NavItem[] = [
         <circle cx="5.5" cy="15.5" r="2" />
         <circle cx="14.5" cy="7.5" r="2" />
         <path d="M5.5 6.5v7M14.5 9.5c0 3-3 3.5-8 4.4" />
+      </svg>
+    ),
+  },
+  {
+    id: "hosting",
+    label: "Hosting",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="2.5" y="3" width="15" height="6" rx="1.5" />
+        <rect x="2.5" y="11" width="15" height="6" rx="1.5" />
+        <path d="M5.5 6h.5M5.5 14h.5" />
       </svg>
     ),
   },
@@ -323,6 +335,8 @@ export function App() {
           <WorkflowsPage key={project.path} project={project} />
         ) : project && page === "security" ? (
           <SecurityPage key={project.path} project={project} onChange={fetchIssues} />
+        ) : project && page === "hosting" ? (
+          <HostingPage key={project.path} project={project} />
         ) : project && page === "domains" ? (
           <DomainsPage key={project.path} project={project} onChange={fetchIssues} />
         ) : project && page === "mcp" ? (

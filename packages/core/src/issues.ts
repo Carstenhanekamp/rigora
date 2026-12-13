@@ -1,11 +1,11 @@
-import type { ComponentInfo, GitOverview, Issue } from "@rigora/protocol";
+import type { ComponentInfo, DomainCheck, GitOverview, Issue } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeJson } from "./write.ts";
 
 // Every finding as one kind of object (project document 2.5). Errors first, then newest first.
-export function buildIssues(components: ComponentInfo[] | undefined, git: GitOverview | null | undefined): Issue[] {
-  const issues: Issue[] = [];
+export function buildIssues(components: ComponentInfo[] | undefined, git: GitOverview | null | undefined, domains: DomainCheck[] = []): Issue[] {
+  const issues: Issue[] = domains.flatMap(domainIssues);
   for (const b of git?.branches ?? [])
     if (b.ci === "failed")
       issues.push({
@@ -32,6 +32,23 @@ export function buildIssues(components: ComponentInfo[] | undefined, git: GitOve
   }
   const rank = { error: 0, warning: 1 };
   return issues.sort((a, b) => rank[a.severity] - rank[b.severity] || (b.at ?? 0) - (a.at ?? 0));
+}
+
+const days = (at: number | undefined, now: number) => Math.floor(((at ?? now) - now) / 86_400_000);
+export function domainIssues(d: DomainCheck): Issue[] {
+  const out: Issue[] = [];
+  // The severity is in the key: when a warning becomes an error, an ignored warning does not hide it.
+  const add = (check: string, severity: Issue["severity"], title: string) =>
+    out.push({ key: `domain:${check}:${severity}:${d.name}`, source: "domain", severity, title, place: { url: `https://${d.name}` }, area: "domains", at: d.checkedAt });
+  if (d.dns.state === "error") add("dns", "error", `${d.name}: ${d.dns.error ?? "geen DNS-record"}`);
+  if (d.ssl.state === "error") add("ssl", "error", `SSL van ${d.name}: ${d.ssl.error ?? "ongeldig"}`);
+  if (d.ssl.state === "warning") add("ssl", "warning", `SSL-certificaat van ${d.name} verloopt over ${days(d.ssl.expires, d.checkedAt)} dagen`);
+  if (d.registration.state === "error") add("registration", "error", `Registratie van ${d.name}: ${d.registration.error ?? "verlopen"}`);
+  if (d.registration.state === "warning") add("registration", "warning", `Registratie van ${d.name} verloopt over ${days(d.registration.expires, d.checkedAt)} dagen`);
+  const missing = [d.mail.spf === false && "SPF", d.mail.dmarc === false && "DMARC"].filter(Boolean);
+  if (d.mail.state === "error") add("mail", "error", missing.length ? `${missing.join(" en ")} ontbreekt op ${d.name}` : `Mailrecords van ${d.name}: ${d.mail.error}`);
+  if (d.mail.dkim === false) add("dkim", "warning", `DKIM niet gevonden op ${d.name}`);
+  return out;
 }
 
 type Ignored = { key: string; at: number }[];

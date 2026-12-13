@@ -1,6 +1,4 @@
-import { writeJson } from "@rigora/core";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readConfig, updateConfig } from "@rigora/core";
 
 export type Profile = "design" | "build" | "ship";
 export const PROFILES: Profile[] = ["design", "build", "ship"];
@@ -23,6 +21,7 @@ export const TOOLS: ToolMeta[] = [
   { name: "rigora_read_memory", module: "Geheugen", answer: "titels, details op verzoek", profiles: ["design", "build", "ship"] },
   { name: "rigora_log_decision", module: "Geheugen", answer: "bevestiging", profiles: ["design", "build"] },
   { name: "rigora_get_db_schema", module: "Database", answer: "één regel per tabel", profiles: ["design", "build"] },
+  { name: "rigora_check_domains", module: "Domeinen", answer: "één regel per domein", profiles: ["build", "ship"] },
 ];
 
 export interface McpConfig {
@@ -30,39 +29,19 @@ export interface McpConfig {
   overrides: Partial<Record<Profile, Record<string, boolean>>>; // switches that differ from the profile's defaults
 }
 
-const file = (root: string) => join(root, ".rigora", "config.json");
-
-// Missing: empty. Broken (a merge conflict, a trailing comma): an error, so it is never written over.
-async function readConfigFile(root: string): Promise<Record<string, unknown>> {
-  const text = await readFile(file(root), "utf8").catch((e) => (e.code === "ENOENT" ? "{}" : Promise.reject(e)));
-  try {
-    const json = JSON.parse(text);
-    if (json && typeof json === "object" && !Array.isArray(json)) return json;
-  } catch {}
-  throw new Error(`${file(root)} kan niet worden gelezen; los het eerst op`);
-}
-
 export async function readMcpConfig(root: string): Promise<McpConfig> {
-  const all: Record<string, unknown> = await readConfigFile(root).catch(() => ({}));
-  const mcp = (all.mcp ?? {}) as Partial<McpConfig>; // for reading, defaults will do
+  const all: Record<string, unknown> = await readConfig(root).catch(() => ({}));
+  return mcpConfigOf(all.mcp);
+}
+const mcpConfigOf = (value: unknown): McpConfig => {
+  const mcp = (value ?? {}) as Partial<McpConfig>; // for reading, defaults will do
   const profile = PROFILES.includes(mcp.profile as Profile) ? (mcp.profile as Profile) : "build";
   const overrides = mcp.overrides && typeof mcp.overrides === "object" ? mcp.overrides : {};
   return { profile, overrides };
 }
 
-// Only the mcp key changes; other settings in config.json stay as they are. Changes run one after another,
-// so two quick clicks both land.
-let queue: Promise<unknown> = Promise.resolve();
-export function updateMcpConfig(root: string, change: (config: McpConfig) => McpConfig): Promise<McpConfig> {
-  const run = queue.then(async () => {
-    const all = await readConfigFile(root);
-    const next = change(await readMcpConfig(root));
-    await writeJson(file(root), { ...all, mcp: next });
-    return next;
-  });
-  queue = run.catch(() => {});
-  return run;
-}
+// Only the mcp key changes; other settings in config.json stay as they are.
+export const updateMcpConfig = (root: string, change: (config: McpConfig) => McpConfig): Promise<McpConfig> => updateConfig(root, "mcp", (value) => change(mcpConfigOf(value)));
 export const writeMcpConfig = (root: string, config: McpConfig) => updateMcpConfig(root, () => config);
 
 export function isActive(config: McpConfig, tool: ToolMeta, profile = config.profile): boolean {

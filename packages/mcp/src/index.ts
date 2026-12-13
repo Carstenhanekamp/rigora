@@ -8,8 +8,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { activeTools, readMcpConfig } from "./tools.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
+import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
 import { cacheDir, ProjectIndex } from "@rigora/index";
-import type { Ci, ComponentInfo, GitOverview, IndexSummary, Issue, Structure, Who } from "@rigora/protocol";
+import type { Ci, ComponentInfo, GitOverview, IndexSummary, Issue, IssueArea, Structure, Who } from "@rigora/protocol";
 import { z } from "zod";
 
 const frameworkLabel = { nextjs: "Next.js", unknown: "Unknown framework" } as const;
@@ -173,7 +174,7 @@ export function formatGit(o: GitOverview, branch?: string, now = Date.now()): st
   return lines.join("\n");
 }
 
-const areaText = { structure: "Structuur", components: "Componenten", git: "Git" } as const;
+const areaText: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", git: "Git", domains: "Domeinen" };
 
 // Counts, then one line per issue: severity, title, place, the screen it belongs to.
 export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored = false): string {
@@ -261,7 +262,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_list_issues",
     {
       description:
-        "Everything in the project that needs attention, in one list: failing CI, components that copy another, and more as checks are added. Errors first. Ignored issues are left out unless asked for.",
+        "Everything in the project that needs attention, in one list: failing CI, components that copy another, domain problems, and more as checks are added. Errors first. Ignored issues are left out unless asked for.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         severity: z.enum(["error", "warning"]).optional().describe("Only errors or only warnings"),
@@ -272,7 +273,8 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
       try {
         const [project, components] = await withIndex(cwd, path, (project, index) => [project, index.componentInfo()] as const); // the index closes when this returns
         const overview = await readGit(project.path).catch(() => undefined);
-        return text(formatIssues(withIgnored(buildIssues(components, overview), await readIgnored(project.path)), severity, ignored));
+        const domains = (await readDomains(project.path)).checks;
+        return text(formatIssues(withIgnored(buildIssues(components, overview, domains), await readIgnored(project.path)), severity, ignored));
       } catch (error) {
         return failure(error);
       }
@@ -364,6 +366,27 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
   );
 
+  register(
+    "rigora_check_domains",
+    {
+      description:
+        "The project's domains: per domain where DNS points, days until the SSL certificate and the registration expire, and whether SPF, DKIM and DMARC are set; then the exact DNS records to add. Only reads; Rigora never changes DNS. Results are at most a day old unless fresh is set.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        fresh: z.boolean().optional().describe("Check again now instead of using today's result"),
+      },
+    },
+    async ({ path, fresh }) => {
+      try {
+        const project = await readProject(resolve(cwd, path ?? "."));
+        const known = await readDomains(project.path);
+        return text(formatDomains(fresh || isStale(known) ? await refreshDomains(project.path) : known));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
   return server;
 }
 
@@ -388,4 +411,5 @@ function recordCall(client: string, tool: string) {
 
 export { connectClient, mcpTools, readMcpOverview } from "./clients.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
+export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

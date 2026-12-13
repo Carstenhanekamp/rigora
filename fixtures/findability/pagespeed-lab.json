@@ -1,0 +1,9 @@
+{
+  "lighthouseResult": {
+    "audits": {
+      "largest-contentful-paint": { "numericValue": 2412.5 },
+      "cumulative-layout-shift": { "numericValue": 0.061 }
+    }
+  },
+  "loadingExperience": { "id": "https://voorbeeld.nl/" }
+}

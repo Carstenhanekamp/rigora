@@ -5,7 +5,7 @@ import { useState } from "react";
 export type IssuesLoad = { state: "loading" } | { state: "ready"; issues: Issue[] } | { state: "error"; message: string };
 
 const mono = "font-(family-name:--font-mono)";
-export const areaLabel: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", git: "Git", domains: "Domeinen", security: "Beveiliging" };
+export const areaLabel: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", git: "Git", domains: "Domeinen", security: "Beveiliging", findability: "Vindbaarheid" };
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 export const placeOf = (i: Issue) => [i.place.file && (i.place.line ? `${i.place.file}:${i.place.line}` : i.place.file), i.place.branch].filter(Boolean).join(" · ");
 

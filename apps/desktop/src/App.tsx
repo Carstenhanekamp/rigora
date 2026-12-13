@@ -6,8 +6,10 @@ import { groupNav } from "./nav.ts";
 import { addRecent, loadRecent } from "./recent.ts";
 import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
+import { BlogPage } from "./Blog.tsx";
 import { DatabasePage } from "./Database.tsx";
 import { DomainsPage } from "./Domains.tsx";
+import { FindabilityPage } from "./Findability.tsx";
 import { WorkflowsPage } from "./Workflows.tsx";
 import { HostingPage } from "./Hosting.tsx";
 import { VisitorsPage } from "./Visitors.tsx";
@@ -139,11 +141,31 @@ const navItems: NavItem[] = [
     ),
   },
   {
+    id: "findability",
+    label: "Vindbaarheid",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="8.5" cy="8.5" r="5" />
+        <path d="m12.2 12.2 4.8 4.8" />
+      </svg>
+    ),
+  },
+  {
     id: "security",
     label: "Beveiliging",
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M10 2.5 16 5v4.8c0 3.6-2.5 6.3-6 7.7-3.5-1.4-6-4.1-6-7.7V5z" />
+      </svg>
+    ),
+  },
+  {
+    id: "blog",
+    label: "Blog",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M13.5 3.5 16.5 6.5 8 15H5v-3z" />
+        <path d="M11.5 5.5l3 3M4 17.5h12" />
       </svg>
     ),
   },
@@ -302,12 +324,14 @@ export function App() {
   const openIssues = issues.state === "ready" ? issues.issues.filter((i) => !i.ignored) : [];
   const domainIssues = openIssues.filter((i) => i.area === "domains");
   const securityIssues = openIssues.filter((i) => i.area === "security");
+  const findabilityIssues = openIssues.filter((i) => i.area === "findability");
   const counts: Record<string, Partial<NavItem>> = {
     issues: { count: openIssues.length, countTone: openIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     components: { count: duplicates },
     git: { count: failing },
     domains: { count: domainIssues.length, countTone: domainIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     security: { count: securityIssues.length, countTone: securityIssues.some((i) => i.severity === "error") ? "error" : "warning" },
+    findability: { count: findabilityIssues.length, countTone: findabilityIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     memory: { count: memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "inbox").length : 0 },
   };
   const nav = groupNav(navItems.map((item) => ({ ...item, ...counts[item.id] })));
@@ -372,6 +396,10 @@ export function App() {
           <HostingPage key={project.path} project={project} />
         ) : project && page === "domains" ? (
           <DomainsPage key={project.path} project={project} onChange={fetchIssues} />
+        ) : project && page === "blog" ? (
+          <BlogPage key={project.path} project={project} index={index} />
+        ) : project && page === "findability" ? (
+          <FindabilityPage key={project.path} project={project} onChange={fetchIssues} onNavigate={navigate} />
         ) : project && page === "visitors" ? (
           <VisitorsPage key={project.path} project={project} />
         ) : project && page === "packages" ? (

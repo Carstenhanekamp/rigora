@@ -1,0 +1,280 @@
+{
+  "id": 12,
+  "title": "Facturen automatisch versturen",
+  "slug": "facturen-automatisch-versturen",
+  "excerpt": "Zo neemt een portaal het versturen van facturen over.",
+  "publishedAt": "2026-11-11T09:00:00.000Z",
+  "content": {
+    "root": {
+      "type": "root",
+      "children": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Een factuur die ",
+              "format": 0,
+              "detail": 0,
+              "mode": "normal",
+              "style": "",
+              "version": 1
+            },
+            {
+              "type": "text",
+              "text": "vanzelf",
+              "format": 1,
+              "detail": 0,
+              "mode": "normal",
+              "style": "",
+              "version": 1
+            },
+            {
+              "type": "text",
+              "text": " gaat, wordt ",
+              "format": 0,
+              "detail": 0,
+              "mode": "normal",
+              "style": "",
+              "version": 1
+            },
+            {
+              "type": "text",
+              "text": "sneller",
+              "format": 2,
+              "detail": 0,
+              "mode": "normal",
+              "style": "",
+              "version": 1
+            },
+            {
+              "type": "text",
+              "text": " betaald.",
+              "format": 0,
+              "detail": 0,
+              "mode": "normal",
+              "style": "",
+              "version": 1
+            }
+          ],
+          "direction": "ltr",
+          "format": "",
+          "indent": 0,
+          "version": 1,
+          "textFormat": 0,
+          "textStyle": ""
+        },
+        {
+          "type": "heading",
+          "tag": "h2",
+          "children": [
+            {
+              "type": "text",
+              "text": "Hoe werkt het?",
+              "format": 0,
+              "detail": 0,
+              "mode": "normal",
+              "style": "",
+              "version": 1
+            }
+          ],
+          "direction": "ltr",
+          "format": "",
+          "indent": 0,
+          "version": 1
+        },
+        {
+          "type": "list",
+          "listType": "number",
+          "start": 1,
+          "tag": "ol",
+          "children": [
+            {
+              "type": "listitem",
+              "value": 1,
+              "children": [
+                {
+                  "type": "text",
+                  "text": "De factuur krijgt de status ",
+                  "format": 0,
+                  "detail": 0,
+                  "mode": "normal",
+                  "style": "",
+                  "version": 1
+                },
+                {
+                  "type": "text",
+                  "text": "open",
+                  "format": 16,
+                  "detail": 0,
+                  "mode": "normal",
+                  "style": "",
+                  "version": 1
+                },
+                {
+                  "type": "text",
+                  "text": ".",
+                  "format": 0,
+                  "detail": 0,
+                  "mode": "normal",
+                  "style": "",
+                  "version": 1
+                }
+              ],
+              "direction": "ltr",
+              "format": "",
+              "indent": 0,
+              "version": 1
+            },
+            {
+              "type": "listitem",
+              "value": 2,
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Het portaal stuurt een mail.",
+                  "format": 0,
+                  "detail": 0,
+                  "mode": "normal",
+                  "style": "",
+                  "version": 1
+                }
+              ],
+              "direction": "ltr",
+              "format": "",
+              "indent": 0,
+              "version": 1
+            }
+          ],
+          "direction": "ltr",
+          "format": "",
+          "indent": 0,
+          "version": 1
+        },
+        {
+          "type": "upload",
+          "relationTo": "media",
+          "value": 7,
+          "fields": null,
+          "format": "",
+          "version": 3,
+          "id": "65f0a1"
+        },
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Lees ook ",
+              "format": 0,
+              "detail": 0,
+              "mode": "normal",
+              "style": "",
+              "version": 1
+            },
+            {
+              "type": "link",
+              "fields": {
+                "linkType": "custom",
+                "newTab": false,
+                "url": "/blog/wat-kost-het",
+                "doc": null
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "text": "wat het kost",
+                  "format": 0,
+                  "detail": 0,
+                  "mode": "normal",
+                  "style": "",
+                  "version": 1
+                }
+              ],
+              "direction": "ltr",
+              "format": "",
+              "indent": 0,
+              "version": 3,
+              "id": "6750b1c2a9"
+            },
+            {
+              "type": "text",
+              "text": ".",
+              "format": 0,
+              "detail": 0,
+              "mode": "normal",
+              "style": "",
+              "version": 1
+            }
+          ],
+          "direction": "ltr",
+          "format": "",
+          "indent": 0,
+          "version": 1,
+          "textFormat": 0,
+          "textStyle": ""
+        },
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Onderstreept",
+              "format": 8,
+              "detail": 0,
+              "mode": "normal",
+              "style": "",
+              "version": 1
+            }
+          ],
+          "direction": "ltr",
+          "format": "",
+          "indent": 0,
+          "version": 1,
+          "textFormat": 8,
+          "textStyle": ""
+        },
+        {
+          "type": "paragraph",
+          "children": [],
+          "direction": "ltr",
+          "format": "",
+          "indent": 0,
+          "version": 1,
+          "textFormat": 0,
+          "textStyle": ""
+        },
+        {
+          "type": "quote",
+          "children": [
+            {
+              "type": "text",
+              "text": "Tip: stuur na 7 dagen een herinnering.",
+              "format": 0,
+              "detail": 0,
+              "mode": "normal",
+              "style": "",
+              "version": 1
+            }
+          ],
+          "direction": "ltr",
+          "format": "center",
+          "indent": 0,
+          "version": 1
+        }
+      ],
+      "direction": "ltr",
+      "format": "",
+      "indent": 0,
+      "version": 1
+    }
+  },
+  "meta": {
+    "title": null,
+    "description": "",
+    "image": 4
+  },
+  "_status": "draft",
+  "createdAt": "2026-11-01T10:00:00.000Z",
+  "updatedAt": "2026-12-12T16:42:00.000Z"
+}

@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./skill-text": "./src/skillText.ts"
+    "./skill-text": "./src/skillText.ts",
+    "./blog-checks": "./src/blogChecks.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."
@@ -14,6 +15,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "@rigora/adapters": "workspace:*",
+    "@rigora/checks": "workspace:*",
     "@rigora/core": "workspace:*",
     "@rigora/index": "workspace:*",
     "@rigora/protocol": "workspace:*",

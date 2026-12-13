@@ -1,0 +1,57 @@
+{
+  "canAccessAdmin": false,
+  "collections": {
+    "users": {
+      "fields": {
+        "email": {
+          "read": {
+            "permission": true
+          }
+        }
+      }
+    },
+    "posts": {
+      "fields": {
+        "title": {
+          "read": {
+            "permission": true
+          }
+        },
+        "slug": {
+          "read": {
+            "permission": true
+          }
+        },
+        "excerpt": {
+          "read": {
+            "permission": true
+          }
+        },
+        "content": {
+          "read": {
+            "permission": true
+          }
+        },
+        "publishedAt": {
+          "read": {
+            "permission": true
+          }
+        },
+        "meta": {
+          "read": {
+            "permission": true
+          }
+        },
+        "_status": {
+          "read": {
+            "permission": true
+          }
+        }
+      }
+    },
+    "media": {
+      "fields": {}
+    }
+  },
+  "globals": {}
+}

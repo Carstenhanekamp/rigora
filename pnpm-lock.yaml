@@ -84,6 +84,15 @@ importers:
 
   packages/adapters:
     dependencies:
+      '@rigora/checks':
+        specifier: workspace:*
+        version: link:../checks
+      '@rigora/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+
+  packages/checks:
+    dependencies:
       '@rigora/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -114,6 +123,9 @@ importers:
       '@rigora/adapters':
         specifier: workspace:*
         version: link:../adapters
+      '@rigora/checks':
+        specifier: workspace:*
+        version: link:../checks
       '@rigora/core':
         specifier: workspace:*
         version: link:../core

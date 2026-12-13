@@ -8,6 +8,7 @@ export { CHECK_SCRIPTS, packageManager, placeOf, runScript, scriptsOf, TEST_SCRI
 export { parseGitleaks, parseOsv, parseSemgrep, runScanner, scannerPath, SCANNERS, type Exec, type Scanner } from "./scanners.ts";
 export { fetchRemote, GIT_PERIODS, prismaPath, readCommitFiles, readGit, remoteName, schemaFilesAt, whoOf } from "./git.ts";
 export { apexOf, checkDomain, checkDomains, domainOf, liveNet, NO_RECORD, providerOf, targetOf, type Net } from "./domains.ts";
+export { crawlSite, liveWeb, MAX_PAGES, speedOf, type Web } from "./crawl.ts";
 export { cleanValue, findScripts, keyName, liveRybbit, readKeychain, readRybbit, RYBBIT_ERRORS, VISITOR_PERIODS, type RybbitGet } from "./visitors.ts";
 export { ciOf, findBin, GhMissing, ghRun, readGitHub, type Run } from "./github.ts";
 
@@ -49,3 +50,5 @@ export async function readGitOverview(root: string, run?: Run, days?: number): P
   }
   return { remote, defaultBranch: local.defaultBranch, protected: isProtected, branches: local.branches, commits: local.commits, github };
 }
+export { fromMarkdown, toMarkdown, type Lexical, type LexNode } from "./lexical.ts";
+export { devUrl, payloadApi, PayloadError, secretOf, type Http, type PayloadDoc, type PayloadSecret } from "./payload.ts";

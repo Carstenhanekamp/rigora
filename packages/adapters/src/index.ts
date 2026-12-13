@@ -2,6 +2,7 @@ import type { GitOverview } from "@rigora/protocol";
 import { readGit, remoteName } from "./git.ts";
 import { GhMissing, readGitHub, type Run } from "./github.ts";
 
+export { envNamesIn, exampleNames, HEALTH, kindOf, liveProbe, projectFacts, readDeployments, readiness, targetFromFiles, targetOfBot, type Cname, type FoundDeploys, type Probe, type ProjectFacts } from "./hosting.ts";
 export { parseGitleaks, parseOsv, parseSemgrep, runScanner, scannerPath, SCANNERS, type Exec, type Scanner } from "./scanners.ts";
 export { fetchRemote, prismaPath, readCommitFiles, readGit, remoteName, schemaFilesAt, whoOf } from "./git.ts";
 export { apexOf, checkDomain, checkDomains, domainOf, liveNet, NO_RECORD, providerOf, targetOf, type Net } from "./domains.ts";

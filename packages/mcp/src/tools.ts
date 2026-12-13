@@ -23,6 +23,7 @@ export const TOOLS: ToolMeta[] = [
   { name: "rigora_list_security_issues", module: "Beveiliging", answer: "aantallen, dan één regel per bevinding", profiles: ["build", "ship"] },
   { name: "rigora_report_security_findings", module: "Beveiliging", answer: "bevestiging", profiles: ["build"] },
   { name: "rigora_get_db_schema", module: "Database", answer: "één regel per tabel", profiles: ["design", "build"] },
+  { name: "rigora_hosting", module: "Hosting", answer: "één regel per omgeving", profiles: ["build", "ship"] },
   { name: "rigora_check_domains", module: "Domeinen", answer: "één regel per domein", profiles: ["build", "ship"] },
 ];
 

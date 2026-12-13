@@ -308,3 +308,43 @@ export interface SecurityOverview {
   installed: Record<"semgrep" | "gitleaks" | "osv", boolean>;
   ignored?: string[]; // issue keys (`scanner:` + finding key) ignored as false positives
 }
+
+// Hosting (4.5): where each environment runs, its last deploy, and whether the project is ready for it.
+export type EnvKind = "production" | "staging" | "preview";
+export type HostTarget = "vercel" | "amplify" | "vps" | "homeserver" | "other";
+
+export interface EnvironmentConfig {
+  kind: EnvKind;
+  target: HostTarget;
+  branch?: string;
+  url?: string;
+}
+
+export interface Deployment {
+  environment: string; // GitHub's name, "Production", "Preview", "staging"
+  state: "success" | "failure" | "error" | "pending" | "queued" | "in_progress" | "inactive" | "none";
+  sha: string;
+  at: number; // ms
+  url?: string;
+  logUrl?: string;
+  log: { at: number; state: string; text: string }[]; // last state changes, newest last
+}
+
+export interface ReadyItem {
+  id: "build" | "node" | "env" | "health" | "tunnel";
+  label: string;
+  state: "ok" | "error" | "none";
+  detail: string;
+}
+
+export interface HostingEnv extends EnvironmentConfig {
+  configured: boolean; // from .rigora/config.json, else found
+  deployment?: Deployment;
+  previews?: number; // preview: deploys (distinct commits) in the last 7 days
+  ready: ReadyItem[];
+}
+
+export interface HostingOverview {
+  environments: HostingEnv[];
+  github: { state: "ok" } | { state: "off"; reason: string };
+}

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { activeTools, readMcpConfig } from "./tools.ts";
 import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
+import { formatHosting, readHosting } from "./hosting.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import type { Ci, ComponentInfo, GitOverview, IndexSummary, Issue, IssueArea, Structure, Who } from "@rigora/protocol";
@@ -445,6 +446,27 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
   );
 
+  register(
+    "rigora_hosting",
+    {
+      description:
+        "Where the project's environments run (production, staging, previews): host, branch and the last deploy from GitHub Deployments, plus readiness (build, Node version, env variables in .env.example, health route, tunnel). Without environment, one line each; with one, its readiness list and last deploy log.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        environment: z.string().optional().describe('"production", "staging" or "preview"'),
+      },
+    },
+    async ({ path, environment }) => {
+      try {
+        const project = await readProject(resolve(cwd, path ?? "."));
+        const overview = await readGit(project.path).catch(() => undefined);
+        return text(formatHosting(await readHosting(project.path, overview?.defaultBranch), environment));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
   return server;
 }
 
@@ -470,5 +492,6 @@ function recordCall(client: string, tool: string) {
 export { connectClient, mcpTools, readMcpOverview } from "./clients.ts";
 export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
+export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

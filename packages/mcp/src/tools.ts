@@ -27,6 +27,7 @@ export const TOOLS: ToolMeta[] = [
   { name: "rigora_workflow", module: "Werkwijzen", answer: "één regel per feature", profiles: ["design", "build", "ship"] },
   { name: "rigora_check_domains", module: "Domeinen", answer: "één regel per domein", profiles: ["build", "ship"] },
   { name: "rigora_blog", module: "Blog", answer: "één regel per post", profiles: ["design", "build"] },
+  { name: "rigora_findability", module: "Vindbaarheid", answer: "samenvatting, dan één regel per probleem", profiles: ["build", "ship"] },
   { name: "rigora_visitors", module: "Bezoekers", answer: "samenvatting · top 5", profiles: ["design", "build", "ship"] },
   { name: "rigora_packages", module: "Pakketten", answer: "één regel per recept", profiles: ["design", "build"] },
 ];

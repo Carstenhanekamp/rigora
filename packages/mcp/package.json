@@ -15,6 +15,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "@rigora/adapters": "workspace:*",
+    "@rigora/checks": "workspace:*",
     "@rigora/core": "workspace:*",
     "@rigora/index": "workspace:*",
     "@rigora/protocol": "workspace:*",

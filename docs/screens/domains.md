@@ -37,3 +37,5 @@ The suggested DMARC record starts with `p=none`, so reports come in and no mail 
 
 - Notifications and the background check from the menu bar.
 - Whether a domain points to the *right* host: that needs the hosting targets (Hosting screen).
+
+Adding or removing a domain writes the list back cleaned: `Shop.nl.` becomes `shop.nl`, and a name that is not a domain is left out.

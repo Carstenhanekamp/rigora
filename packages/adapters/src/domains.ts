@@ -113,11 +113,12 @@ export function providerOf(ns: string[]): DomainCheck["provider"] {
 // The SPF record of the mail host the MX points to. Unknown hosts get none: a guess could send good mail to spam.
 export function spfFor(mx: string[]): string | undefined {
   const hosts = mx.map(clean);
-  if (hosts.some((h) => h.endsWith("google.com") || h.endsWith("googlemail.com"))) return "v=spf1 include:_spf.google.com ~all";
-  if (hosts.some((h) => h.endsWith("mail.protection.outlook.com"))) return "v=spf1 include:spf.protection.outlook.com -all";
-  if (hosts.some((h) => h.endsWith("zoho.eu"))) return "v=spf1 include:zoho.eu ~all";
-  if (hosts.some((h) => h.endsWith("zoho.com"))) return "v=spf1 include:zoho.com ~all";
-  if (hosts.some((h) => h.endsWith("protonmail.ch"))) return "v=spf1 include:_spf.protonmail.ch ~all";
+  const at = (domain: string) => hosts.some((h) => h === domain || h.endsWith(`.${domain}`));
+  if (at("google.com") || at("googlemail.com")) return "v=spf1 include:_spf.google.com ~all";
+  if (at("mail.protection.outlook.com")) return "v=spf1 include:spf.protection.outlook.com -all";
+  if (at("zoho.eu")) return "v=spf1 include:zoho.eu ~all";
+  if (at("zoho.com")) return "v=spf1 include:zoho.com ~all";
+  if (at("protonmail.ch")) return "v=spf1 include:_spf.protonmail.ch ~all";
   return undefined;
 }
 

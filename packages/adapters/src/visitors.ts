@@ -11,11 +11,20 @@ export const keyName = (url: string) => `rybbit:${url}`; // the keychain account
 
 // GET with the key; answers the parsed JSON or throws a message for the screen.
 export type RybbitGet = (url: string, key: string) => Promise<unknown>;
+// Dutch for the screen; rigora_visitors answers in English.
+export const RYBBIT_ERRORS: Record<string, string> = {
+  "Rybbit is niet bereikbaar": "Rybbit could not be reached",
+  "Rybbit antwoordt niet": "Rybbit did not answer in time",
+  "Rybbit stuurt door; de sleutel gaat alleen naar het opgegeven adres": "Rybbit redirected; the key only goes to the configured address",
+  "Rybbit weigert de API-sleutel": "Rybbit refused the API key",
+  "Site niet gevonden in Rybbit": "Site not found in Rybbit",
+};
 export const liveRybbit: RybbitGet = async (url, key) => {
   // No redirects: the key must only go to the address the user typed.
-  const res = await fetch(url, { headers: { authorization: `Bearer ${key}` }, redirect: "error", signal: AbortSignal.timeout(10_000) }).catch(() => {
-    throw new Error("Rybbit is niet bereikbaar");
+  const res = await fetch(url, { headers: { authorization: `Bearer ${key}` }, redirect: "manual", signal: AbortSignal.timeout(10_000) }).catch((e: Error) => {
+    throw new Error(e.name === "TimeoutError" || e.name === "AbortError" ? "Rybbit antwoordt niet" : "Rybbit is niet bereikbaar");
   });
+  if (res.status >= 300 && res.status < 400) throw new Error("Rybbit stuurt door; de sleutel gaat alleen naar het opgegeven adres");
   if (res.status === 401 || res.status === 403) throw new Error("Rybbit weigert de API-sleutel");
   if (res.status === 404) throw new Error("Site niet gevonden in Rybbit");
   if (!res.ok) throw new Error(`Rybbit gaf fout ${res.status}`);
@@ -24,8 +33,10 @@ export const liveRybbit: RybbitGet = async (url, key) => {
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+// Paths and referrers come from anyone who visits the site (referrer spam): no control or bidi characters, at most 80.
+export const cleanValue = (v: unknown) => String(v ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").slice(0, 80);
 const counts = (body: unknown): VisitorCount[] =>
-  ((body as { data?: { data?: { value?: unknown; count?: unknown }[] } })?.data?.data ?? []).map((r) => ({ value: String(r.value ?? ""), count: num(r.count) }));
+  ((body as { data?: { data?: { value?: unknown; count?: unknown }[] } })?.data?.data ?? []).map((r) => ({ value: cleanValue(r.value), count: num(r.count) }));
 
 export async function readRybbit(config: VisitorsConfig, key: string, days: number, get: RybbitGet = liveRybbit, today = new Date()): Promise<VisitorStats> {
   const dayList = Array.from({ length: days }, (_, i) => ymd(new Date(today.getFullYear(), today.getMonth(), today.getDate() - (days - 1 - i))));

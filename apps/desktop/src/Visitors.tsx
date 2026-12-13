@@ -1,7 +1,7 @@
 import type { AnalyticsScript, Project, VisitorCount, VisitorsOverview, VisitorStats } from "@rigora/protocol";
 import { Badge, Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { openUrl } from "./editor.ts";
 import { call } from "./sidecar.ts";
 
@@ -123,19 +123,23 @@ export function VisitorsPage({ project }: { project: Project }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
 
-  const fetch = async (days = period) => {
+  const request = useRef(0); // a period switch while a slower answer is on its way: only the newest counts
+  const refresh = async (days = period) => {
+    const mine = ++request.current;
+    const show = (next: Load) => mine === request.current && setLoad(next);
     try {
       const base = await call<VisitorsOverview | null>("visitors.get");
-      if (!base) return setLoad({ state: "error", message: "Geen project geopend." });
+      if (!base) return show({ state: "error", message: "Geen project geopend." });
       const rybbit = base.scripts.find((s) => s.provider === "rybbit");
       setForm((f) => ({ url: f.url || base.config?.url || rybbit?.url || "", site: f.site || base.config?.site || rybbit?.site || "", key: "" }));
-      const key = base.config ? await invoke<string | null>("secret_get", { name: keyName(base.config.url) }) : null;
-      setLoad({ state: "ready", data: key ? await call<VisitorsOverview>("visitors.get", { key, days: Number(days) }) : base, keyMissing: !!base.config && !key });
+      // A keychain that cannot be read counts as a missing key: the form and Ontkoppelen stay reachable.
+      const key = base.config ? await invoke<string | null>("secret_get", { name: keyName(base.config.url) }).catch((e) => (mine === request.current && setProblem(message(e)), null)) : null;
+      show({ state: "ready", data: key ? await call<VisitorsOverview>("visitors.get", { key, days: Number(days) }) : base, keyMissing: !!base.config && !key });
     } catch (e) {
-      setLoad({ state: "error", message: message(e) });
+      show({ state: "error", message: message(e) });
     }
   };
-  useEffect(() => void fetch(), []);
+  useEffect(() => void refresh(), []);
 
   const connect = async (ev: FormEvent) => {
     ev.preventDefault();
@@ -145,6 +149,8 @@ export function VisitorsPage({ project }: { project: Project }) {
       // The sidecar checks the key with Rybbit first; only an accepted key goes in the keychain.
       const data = await call<VisitorsOverview>("visitors.connect", { url: form.url, site: form.site, key: form.key, days: Number(period) });
       await invoke("secret_set", { name: keyName(data.config!.url), value: form.key.trim() });
+      const old = load.state === "ready" ? load.data.config?.url : undefined;
+      if (old && old !== data.config!.url) await invoke("secret_delete", { name: keyName(old) }).catch(() => {}); // the new key is saved; a leftover is harmless
       setForm((f) => ({ ...f, key: "" }));
       setEditing(false);
       setLoad({ state: "ready", data, keyMissing: false });
@@ -158,8 +164,8 @@ export function VisitorsPage({ project }: { project: Project }) {
     setBusy(true);
     setProblem(undefined);
     try {
-      await invoke("secret_delete", { name: keyName(url) });
       setLoad({ state: "ready", data: await call<VisitorsOverview>("visitors.disconnect"), keyMissing: false });
+      await invoke("secret_delete", { name: keyName(url) }).catch((e) => setProblem(`Ontkoppeld, maar de sleutel kon niet uit de sleutelhanger: ${message(e)}`));
     } catch (e) {
       setProblem(message(e));
     } finally {
@@ -245,7 +251,7 @@ export function VisitorsPage({ project }: { project: Project }) {
   return (
     <>
       <TopBar crumbs={[project.name, "Bezoekers"]} detail={s && `Rybbit · laatste ${s.days} dagen`}>
-        {s && <Segmented label="Periode" options={PERIODS} value={period} onChange={(p) => (setPeriod(p), void fetch(p))} />}
+        {(s || (load.state === "loading" && request.current > 1)) && <Segmented label="Periode" options={PERIODS} value={period} onChange={(p) => (setPeriod(p), setLoad({ state: "loading" }), void refresh(p))} />}
       </TopBar>
       {load.state === "loading" ? (
         <Panel title="Bezoekers">
@@ -254,7 +260,7 @@ export function VisitorsPage({ project }: { project: Project }) {
       ) : load.state === "error" || !d ? (
         <Panel title="Bezoekers">
           <PanelState error title="Bezoekers konden niet worden gelezen" text={load.state === "error" ? load.message : ""}>
-            <Button onPress={() => (setLoad({ state: "loading" }), void fetch())}>Opnieuw</Button>
+            <Button onPress={() => (setLoad({ state: "loading" }), void refresh())}>Opnieuw</Button>
           </PanelState>
         </Panel>
       ) : (
@@ -272,7 +278,7 @@ export function VisitorsPage({ project }: { project: Project }) {
             ) : d.error || !s ? (
               <Panel title="Bezoekers">
                 <PanelState error title="Rybbit kon niet worden gelezen" text={d.error}>
-                  <Button onPress={() => (setLoad({ state: "loading" }), void fetch())}>Opnieuw</Button>
+                  <Button onPress={() => (setLoad({ state: "loading" }), void refresh())}>Opnieuw</Button>
                 </PanelState>
               </Panel>
             ) : (

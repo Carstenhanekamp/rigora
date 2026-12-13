@@ -1,4 +1,4 @@
-import { findScripts, liveRybbit, readRybbit, VISITOR_PERIODS, type RybbitGet } from "@rigora/adapters";
+import { findScripts, liveRybbit, readRybbit, RYBBIT_ERRORS, VISITOR_PERIODS, type RybbitGet } from "@rigora/adapters";
 import { readConfig, updateConfig } from "@rigora/core";
 import type { AnalyticsScript, VisitorsConfig, VisitorsOverview } from "@rigora/protocol";
 
@@ -15,7 +15,7 @@ export const providerLabel: Record<AnalyticsScript["provider"], string> = {
   matomo: "Matomo",
 };
 
-const isConfig = (c: unknown): c is VisitorsConfig => !!c && typeof (c as VisitorsConfig).url === "string" && typeof (c as VisitorsConfig).site === "string";
+const isConfig = (c: unknown): c is VisitorsConfig => !!c && typeof (c as VisitorsConfig).url === "string" && (c as VisitorsConfig).url.length <= 190 && typeof (c as VisitorsConfig).site === "string";
 export const readVisitorsConfig = async (root: string): Promise<VisitorsConfig | undefined> => {
   const c = (await readConfig(root)).visitors;
   return isConfig(c) ? c : undefined;
@@ -38,6 +38,7 @@ export async function connectVisitors(root: string, files: readonly string[], in
   const url = String(input.url ?? "").trim().replace(/\/+$/, "");
   const site = String(input.site ?? "").trim();
   const key = String(input.key ?? "").trim();
+  if (url.length > 190) throw new Error("Het adres is te lang"); // the keychain name is capped at 200
   if (!URL.canParse(url) || new URL(url).protocol !== "https:" || new URL(url).search || new URL(url).hash) throw new Error("Het adres moet met https:// beginnen");
   if (!/^[\w-]{1,64}$/.test(site)) throw new Error("Ongeldig site-ID");
   if (!key) throw new Error("Geen API-sleutel");
@@ -57,7 +58,7 @@ const scriptLine = (scripts: AnalyticsScript[]) => (scripts.length ? `Tracking s
 export function formatVisitors(o: VisitorsOverview, keyMissing = false): string {
   if (!o.config) return `Visitor stats not connected. ${scriptLine(o.scripts)} Connect the user's own Rybbit on Rigora's Bezoekers screen.`;
   const head = `Rybbit ${new URL(o.config.url).host}, site ${o.config.site}`;
-  if (o.error) return `${head}: ${o.error}.`;
+  if (o.error) return `${head}: ${RYBBIT_ERRORS[o.error] ?? o.error.replace(/^Rybbit gaf fout (\d+)$/, "Rybbit answered with HTTP $1")}.`;
   if (!o.stats) return `${head}. ${keyMissing ? "The API key is not readable here (it stays in the OS keychain); open Bezoekers in Rigora." : "No numbers."} ${scriptLine(o.scripts)}`;
   const s = o.stats;
   const minutes = Math.floor(s.duration / 60);

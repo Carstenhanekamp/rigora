@@ -16,7 +16,7 @@ Fill in the Rybbit address (`https://app.rybbit.io` or your own), the site ID an
 - address and site ID in `.rigora/config.json` under `visitors` (not secret);
 - the API key in the OS keychain (macOS Keychain, Windows Credential Manager, Secret Service on Linux), never in a file or the local database.
 
-The key is only sent to the address you typed, over https, and redirects are not followed. *Ontkoppelen* removes both.
+The key is only sent to the address you typed, over https, and redirects are refused. Paths and referrers come from visitors, so they are shown cut to 80 characters. *Ontkoppelen* removes both.
 
 ## Empty state
 
@@ -30,4 +30,4 @@ Without a connection the screen says which analytics script the code has. Rigora
 
 ## MCP
 
-`rigora_visitors` gives the key figures in one line, then the top 5 pages and sources; `days` is 7, 30 or 90. When Rybbit is not connected it says which analytics script the code has. `rigora mcp` runs without the app, so it reads the key itself: on macOS with `security` (macOS asks once to allow it), on Linux with `secret-tool`. On Windows it cannot read the key and answers without numbers.
+`rigora_visitors` gives the key figures in one line, then the top 5 pages and sources; `days` is 7, 30 or 90. When Rybbit is not connected it says which analytics script the code has. `rigora mcp` runs without the app, so it reads the key itself: on macOS with `security`, on Linux with `secret-tool`. macOS then asks for access: choose *Allow*, not *Always Allow*. *Always Allow* lets every program you run read the key through `security` without asking. On Windows it cannot read the key and answers without numbers.

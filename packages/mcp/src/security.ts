@@ -1,0 +1,93 @@
+import { runScanner, scannerPath, SCANNERS, type Exec, type Scanner } from "@rigora/adapters";
+import { writeJson } from "@rigora/core";
+import { cacheDir } from "@rigora/index";
+import type { Finding, SecurityOverview, SecuritySource, Severity, SourceRun } from "@rigora/protocol";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+// Beveiliging (plan 0011): the last run per source stays on this computer, never in the repo.
+const cacheFile = (root: string) => join(cacheDir(), `security-${createHash("sha256").update(root).digest("hex").slice(0, 16)}.json`);
+export const AUDITS: SecuritySource[] = ["security-review", "cloudflare-audit", "aikido"];
+export const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
+
+const readRuns = (root: string): Promise<SourceRun[]> => readFile(cacheFile(root), "utf8").then(JSON.parse).catch(() => []);
+
+export async function readSecurity(root: string): Promise<SecurityOverview> {
+  const installed = Object.fromEntries(SCANNERS.map((s) => [s, !!scannerPath(s)])) as SecurityOverview["installed"];
+  return { runs: await readRuns(root), installed };
+}
+
+// One write at a time: a scan and an AI report can end together.
+let queue: Promise<unknown> = Promise.resolve();
+function saveRuns(root: string, fresh: SourceRun[]): Promise<SourceRun[]> {
+  const run = queue.then(async () => {
+    const old = await readRuns(root);
+    const next = [...old.filter((r) => !fresh.some((f) => f.source === r.source)), ...fresh];
+    await writeJson(cacheFile(root), next);
+    return next;
+  });
+  queue = run.catch(() => {});
+  return run;
+}
+
+// A finding of the run before that is gone now is resolved. A failed run keeps the last findings and says why.
+function nextRun(previous: SourceRun | undefined, source: SecuritySource, result: { findings: Finding[] } | { error: string }): SourceRun {
+  if ("error" in result) return { source, ranAt: Date.now(), error: result.error, findings: previous?.findings ?? [], resolved: previous?.resolved ?? [] };
+  const keys = new Set(result.findings.map((f) => f.key));
+  return { source, ranAt: Date.now(), findings: result.findings, resolved: (previous?.findings ?? []).filter((f) => !keys.has(f.key)) };
+}
+
+// Runs every installed scanner, side by side.
+export async function scanSecurity(root: string, exec?: Exec, paths: Partial<Record<Scanner, string | undefined>> = {}): Promise<SecurityOverview> {
+  const old = await readRuns(root);
+  const bins = SCANNERS.map((s) => [s, s in paths ? paths[s] : scannerPath(s)] as const).filter(([, bin]) => bin);
+  if (!bins.length) throw new Error("Geen scanner geïnstalleerd. Installeer Semgrep CE, Gitleaks of OSV-Scanner en scan opnieuw.");
+  const fresh = await Promise.all(
+    bins.map(async ([s, bin]) =>
+      nextRun(
+        old.find((r) => r.source === s),
+        s,
+        await runScanner(s, root, exec, bin).then(
+          (findings) => ({ findings }),
+          (e: Error) => ({ error: e.message }),
+        ),
+      ),
+    ),
+  );
+  await saveRuns(root, fresh);
+  return readSecurity(root);
+}
+
+export type Reported = { title: string; severity: Severity; file?: string; line?: number; rule?: string; detail?: string; fix?: string };
+
+// An AI audit or Aikido reports what it found; that replaces the source's last report.
+export async function reportFindings(root: string, source: SecuritySource, reported: Reported[]): Promise<SourceRun> {
+  if (!AUDITS.includes(source)) throw new Error(`${source} reports through its scanner, not by hand`);
+  const findings = reported.map((r): Finding => {
+    const rule = r.rule ?? r.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60);
+    return { key: `${source}:${rule}:${r.file ?? ""}:${r.line ?? ""}`, source, rule, title: r.title, severity: r.severity, ...(r.file ? { file: r.file.split("\\").join("/") } : {}), ...(r.line ? { line: r.line } : {}), ...(r.detail ? { detail: r.detail } : {}), ...(r.fix ? { fix: r.fix } : {}) };
+  });
+  const run = nextRun((await readRuns(root)).find((r) => r.source === source), source, { findings: [...new Map(findings.map((f) => [f.key, f])).values()] });
+  await saveRuns(root, [run]);
+  return run;
+}
+
+export const sourceName: Record<SecuritySource, string> = { semgrep: "Semgrep CE", gitleaks: "Gitleaks", osv: "OSV-Scanner", "security-review": "Claude /security-review", "cloudflare-audit": "Cloudflare security-audit", aikido: "Aikido" };
+const severityName: Record<Severity, string> = { critical: "critical", high: "high", medium: "medium", low: "low" };
+export const placeOf = (f: Finding) => [f.file && (f.line ? `${f.file}:${f.line}` : f.file), f.package, f.commit && `commit ${f.commit}`].filter(Boolean).join(" · ");
+
+// Counts first, then one line per open finding, worst first.
+export function formatSecurity(o: SecurityOverview, ignored: Set<string>, all = false): string {
+  const findings = o.runs.flatMap((r) => r.findings).filter((f) => all || !ignored.has(`scanner:${f.key}`));
+  const missing = SCANNERS.filter((s) => !o.installed[s] && !o.runs.some((r) => r.source === s));
+  const head = o.runs.length
+    ? `${findings.length} ${all ? "findings" : "open"}: ${SEVERITIES.map((s) => `${findings.filter((f) => f.severity === s).length} ${severityName[s]}`).join(", ")}.`
+    : "No scan yet.";
+  const runs = o.runs.map((r) => `${sourceName[r.source]}: ${r.error ? `failed (${r.error})` : `${r.findings.length} found`}${r.ranAt ? `, ${new Date(r.ranAt).toISOString().slice(0, 16).replace("T", " ")}` : ""}`);
+  const sorted = [...findings].sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
+  const MAX = 40;
+  const lines = sorted.slice(0, MAX).map((f) => `${severityName[f.severity].padEnd(9)}${f.title}  ${placeOf(f)}  (${sourceName[f.source]}${ignored.has(`scanner:${f.key}`) ? ", ignored" : ""})`);
+  if (sorted.length > MAX) lines.push(`… ${sorted.length - MAX} more.`);
+  return [head, ...runs, ...(missing.length ? [`Not installed: ${missing.map((s) => sourceName[s]).join(", ")}.`] : []), ...lines].join("\n");
+}

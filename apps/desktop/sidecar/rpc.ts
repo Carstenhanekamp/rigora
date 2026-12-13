@@ -1,7 +1,7 @@
 import { cachedRun, fetchRemote, ghRun, readCommitFiles, readGitOverview } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
-import { connectClient, mcpTools, PROFILES, readDomains, readMcpOverview, refreshDomains, setDomain, setTool, updateMcpConfig } from "@rigora/mcp";
+import { connectClient, mcpTools, PROFILES, readDomains, readMcpOverview, readSecurity, refreshDomains, scanSecurity, setDomain, setTool, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -95,7 +95,8 @@ const methods: Record<string, Handler> = {
     const components = index.componentInfo();
     const overview = await readGitOverview(root, gh).catch(() => undefined); // issues from the index still show
     const domains = (await readDomains(root)).checks;
-    return withIgnored(buildIssues(components, overview, domains), await readIgnored(root));
+    const findings = (await readSecurity(root)).runs.flatMap((r) => r.findings);
+    return withIgnored(buildIssues(components, overview, domains, findings), await readIgnored(root));
   },
   "issues.ignore": async (params) => {
     const key = String(params?.key ?? "");
@@ -152,6 +153,8 @@ const methods: Record<string, Handler> = {
     await setDomain(dir, String(params?.name ?? ""), false);
     return readDomains(dir);
   },
+  "security.get": async () => (root ? readSecurity(root) : null),
+  "security.scan": async () => scanSecurity(projectRoot()),
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.
   "mcp.set": async (params) => {

@@ -51,7 +51,17 @@ async function connect(root: string, collections: Collection[], secret?: Payload
   const c = postsCollection(collections);
   if (!c) return undefined;
   const url = devUrl(await readFile(join(root, "package.json"), "utf8").catch(() => "{}"));
-  return { c, url, mapping: mappingOf(c), api: payloadApi(url, c.slug, secret, http) };
+  const mapping = mappingOf(c);
+  const expected = [mapping.title, mapping.body].filter((name) => c.fields.some((f) => f.name === name));
+  return { c, url, mapping, api: payloadApi(url, c.slug, secret, http, expected) };
+}
+
+// The heading levels the collection's Lexical editor allows (HeadingFeature's enabledHeadingSizes), when the file says.
+// shortcut: the first such list in the collection file; with two rich text fields that differ, the wrong one may count.
+async function headingsOf(root: string, c: Collection) {
+  const text = await readFile(join(root, ...c.file.split("/")), "utf8").catch(() => "");
+  const list = /enabledHeadingSizes\s*:\s*\[([^\]]*)\]/.exec(text)?.[1];
+  return list ? [...list.matchAll(/h[1-6]/g)].map((m) => m[0]) : undefined;
 }
 
 // Without a secret the list is what Payload shows anyone; the screen asks for a login then, MCP shows it as is.
@@ -82,18 +92,23 @@ export async function readPost(root: string, collections: Collection[], id: stri
 // base: the post's updatedAt when the edit started; when it changed since (someone saved in Payload's admin), nothing is written.
 // publish: false saves a draft version (collections with drafts); true makes it the published version.
 export async function savePost(root: string, collections: Collection[], id: string, change: { fields: BlogFields; base: string; publish: boolean }, secret?: PayloadSecret, http?: Http): Promise<BlogPostDetail> {
-  const { mapping: m, api: payload } = await api(root, collections, secret, http);
+  const { c, mapping: m, api: payload } = await api(root, collections, secret, http);
   const f = change.fields;
   if (typeof f?.title !== "string" || typeof f.body !== "string") throw new Error("Geen post om op te slaan");
   const doc = await payload.get(id);
   if (doc.updatedAt !== change.base) throw new Error("Deze post is intussen gewijzigd. Kopieer je wijziging, kies Herstellen en voeg hem opnieuw toe.");
-  const data: Record<string, unknown> = { [m.title]: f.title, [m.body]: fromMarkdown(f.body, doc[m.body]) };
-  if (m.slug && typeof f.slug === "string") data[m.slug] = f.slug;
-  if (m.excerpt && typeof f.excerpt === "string") data[m.excerpt] = f.excerpt;
+  // Only what changed is sent; an untouched body is never rebuilt.
+  const now = detailOf(m, doc).fields;
+  const data: Record<string, unknown> = {};
+  if (f.title !== now.title) data[m.title] = f.title;
+  if (f.body !== now.body) data[m.body] = fromMarkdown(f.body, doc[m.body], await headingsOf(root, c));
+  if (m.slug && typeof f.slug === "string" && f.slug !== now.slug) data[m.slug] = f.slug;
+  if (m.excerpt && typeof f.excerpt === "string" && f.excerpt !== now.excerpt) data[m.excerpt] = f.excerpt;
   const seo = seoOf(m, doc);
-  if (seo && typeof f.description === "string") data[seo] = { ...((doc[seo] as object | null) ?? {}), description: f.description };
+  if (seo && typeof f.description === "string" && f.description !== now.description) data[seo] = { ...((doc[seo] as object | null) ?? {}), description: f.description };
   const drafts = "_status" in doc;
   if (drafts) data._status = change.publish ? "published" : "draft";
+  if (!Object.keys(data).length) return detailOf(m, doc);
   return detailOf(m, await payload.update(id, data, drafts && !change.publish));
 }
 

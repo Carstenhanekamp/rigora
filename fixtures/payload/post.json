@@ -177,7 +177,8 @@
               "fields": {
                 "linkType": "custom",
                 "newTab": false,
-                "url": "/blog/wat-kost-het"
+                "url": "/blog/wat-kost-het",
+                "doc": null
               },
               "children": [
                 {
@@ -193,7 +194,8 @@
               "direction": "ltr",
               "format": "",
               "indent": 0,
-              "version": 3
+              "version": 3,
+              "id": "6750b1c2a9"
             },
             {
               "type": "text",
@@ -256,7 +258,7 @@
             }
           ],
           "direction": "ltr",
-          "format": "",
+          "format": "center",
           "indent": 0,
           "version": 1
         }

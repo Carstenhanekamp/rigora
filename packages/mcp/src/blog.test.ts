@@ -1,4 +1,4 @@
-import { devUrl, type Http } from "@rigora/adapters";
+import { devUrl, payloadApi, type Http } from "@rigora/adapters";
 import type { Collection } from "@rigora/protocol";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,8 +23,8 @@ const collections: Collection[] = [
   },
 ];
 
-// A recorded Payload: logs in with one password, answers the list and the post, notes every request.
-function fakePayload() {
+// A recorded Payload: logs in with one password or one API key, answers the list and the post, notes every request.
+function fakePayload(access = fixture("access.json")) {
   const calls: { method: string; url: string; auth?: string; body?: any }[] = [];
   let post = fixture("post.json");
   const http: Http = async (url, init) => {
@@ -33,8 +33,10 @@ function fakePayload() {
     calls.push({ method: init?.method ?? "GET", url, auth, body });
     const json = (status: number, value: unknown) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
     const path = new URL(url).pathname;
+    if (path === "/api/access") return json(200, access);
+    if (path === "/api/users/me") return json(200, { user: auth === "users API-Key key-1" ? { id: 1 } : null });
     if (path === "/api/users/login") return body.password === "goed" ? json(200, { token: "jwt-1", user: { id: 1 } }) : json(401, { errors: [{ message: "The email or password provided is incorrect." }] });
-    if (auth !== "JWT jwt-1") return json(403, { errors: [{ message: "You are not allowed to perform this action." }] });
+    if (auth !== "JWT jwt-1" && auth !== "users API-Key key-1") return json(403, { errors: [{ message: "You are not allowed to perform this action." }] });
     if (path === "/api/posts") return json(200, fixture("posts-list.json"));
     if (path === "/api/posts/12" && init?.method === "PATCH") return json(200, { doc: (post = { ...post, ...body, updatedAt: "2026-12-13T10:00:00.000Z" }), message: "Updated successfully." });
     if (path === "/api/posts/12") return json(200, post);
@@ -76,12 +78,29 @@ it("lists posts after a login and asks for one without", async () => {
   expect(formatBlog({ state: "none" })).toContain("No blog found");
 });
 
-it("shows no dev server as offline, and never calls anything but localhost", async () => {
+it("shows no dev server as offline", async () => {
   const http: Http = async () => {
     throw new TypeError("fetch failed");
   };
   expect(await readBlog(project(), collections, secret, http)).toEqual({ state: "offline", url: "http://localhost:3005", collection: "posts" });
   expect(await readBlog(project(), [collections[0]], secret, http)).toEqual({ state: "none" });
+});
+
+it("never sends a login to anything but this project's Payload on localhost", async () => {
+  const { http, calls } = fakePayload();
+  for (const url of ["https://cms.example.com", "http://localhost.example.com:3000", "http://10.0.0.2:3000"]) expect(() => payloadApi(url, "posts", secret, http)).toThrow("Not a local dev server");
+  expect(calls).toEqual([]);
+
+  // Another app on the port: its /api/access has no posts collection with the expected fields.
+  const other = fakePayload({ collections: { posts: { fields: { name: {} } } } });
+  await expect(readBlog(project(), collections, secret, other.http)).rejects.toThrow("draait niet de Payload van dit project (geen collectie posts met title, content)");
+  expect(other.calls.map((c) => new URL(c.url).pathname)).toEqual(["/api/access"]);
+});
+
+it("checks an API key before it counts as signed in", async () => {
+  const { http } = fakePayload();
+  expect(await readBlog(project(), collections, { apiKey: "wrong" }, http)).toMatchObject({ state: "login", message: "Payload accepteert deze API-sleutel niet" });
+  expect(await readBlog(project(), collections, { apiKey: "key-1" }, http)).toMatchObject({ state: "ready", signedIn: true });
 });
 
 it("reads a post as Markdown with checks, saves a draft and publishes only on request", async () => {
@@ -101,10 +120,16 @@ it("reads a post as Markdown with checks, saves a draft and publishes only on re
   expect(patch.url).toBe("http://localhost:3005/api/posts/12?depth=0&draft=true");
   expect(patch.body).toMatchObject({ title: "Facturen vanzelf versturen", _status: "draft", meta: { image: 4, description: fields.description } });
   expect(patch.body.content.root.children[3]).toEqual(fixture("post.json").content.root.children[3]); // the upload stays as it was
+  expect(patch.body).not.toHaveProperty("slug"); // unchanged fields are not sent
   expect(saved).toMatchObject({ title: "Facturen vanzelf versturen", status: "draft", updatedAt: "2026-12-13T10:00:00.000Z" });
 
-  await savePost(root, collections, "12", { fields, base: saved.updatedAt, publish: true }, secret, http);
+  await savePost(root, collections, "12", { fields: saved.fields, base: saved.updatedAt, publish: true }, secret, http);
   expect(calls.filter((c) => c.method === "PATCH").at(-1)).toMatchObject({ url: "http://localhost:3005/api/posts/12?depth=0&draft=false", body: { _status: "published" } });
+  expect(Object.keys(calls.filter((c) => c.method === "PATCH").at(-1)!.body)).toEqual(["_status"]); // publishing without edits writes no fields
+
+  const untouched = await readPost(root, collections, "12", secret, http);
+  await savePost(root, collections, "12", { fields: { ...untouched.fields, title: "Nog een titel" }, base: untouched.updatedAt, publish: false }, secret, http);
+  expect(calls.filter((c) => c.method === "PATCH").at(-1)!.body).toEqual({ title: "Nog een titel", _status: "draft" }); // the body is not rebuilt
 });
 
 it("scores a post on the board's SEO and GEO checks", () => {

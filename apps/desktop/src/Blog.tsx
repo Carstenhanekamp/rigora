@@ -16,7 +16,19 @@ const card = "rounded-(--radius-md) border border-line bg-bg";
 const mono = "font-(family-name:--font-mono)";
 const input = "h-(--size-input) w-full rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4";
 const label = "mb-1 block text-(length:--text-sm) font-medium text-fg-2";
-const keyOf = (project: Project) => `payload:${project.path}`; // the keychain entry, under the service "rigora"
+// The keychain entry (service "rigora"): short and stable per project folder.
+async function nameOf(project: Project) {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(project.path)));
+  return `payload:${[...hash.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+const readSecret = async (project: Project): Promise<Secret | undefined> => {
+  const stored = await invoke<string | null>("secret_get", { name: await nameOf(project) });
+  try {
+    return stored ? (JSON.parse(stored) as Secret) : undefined;
+  } catch {
+    return undefined; // not ours: sign in again
+  }
+};
 const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short" }) : "");
 const time = (iso: string) => new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
 const words = (s: string) => (s.replace(/<!--.*?-->/g, "").match(/\S+/g) ?? []).length;
@@ -31,6 +43,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
   const [failed, setFailed] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [, rerender] = useState(0);
+  const [keychain, setKeychain] = useState<string>(); // a keychain error: the sign-in form shows it
   const ticket = useRef(0);
   const ready = index?.state === "ready";
 
@@ -38,8 +51,10 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
     const mine = ++ticket.current;
     setLoad({ state: "loading" });
     try {
-      const stored = await invoke<string | null>("secret_get", { key: keyOf(project) });
-      const s = stored ? (JSON.parse(stored) as Secret) : undefined;
+      const s = await readSecret(project).then(
+        (v) => (setKeychain(undefined), v),
+        (e) => (setKeychain(`Sleutelhanger niet bereikbaar: ${String(e)}`), undefined),
+      );
       const blog = await call<Blog | null>("blog.get", { secret: s });
       if (mine !== ticket.current || !blog) return; // null: the index is not ready yet; it is asked again then
       setSecret(s);
@@ -93,12 +108,14 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
       setLoad((l) => (l.state === "ready" && l.blog.state === "ready" ? { state: "ready", blog: { ...l.blog, posts: l.blog.posts.map((p) => (p.id === saved.id ? { ...p, ...strip(saved) } : p)) } } : l));
     } catch (error) {
       setFailed((error as Error).message);
+      if (/intussen gewijzigd/.test((error as Error).message)) drop(current.id); // read again; Herstellen then starts from it
     } finally {
       setBusy(false);
     }
   };
+  const drop = (id: string) => setPosts(({ [id]: _, ...rest }) => rest);
   const signOut = async () => {
-    await invoke("secret_delete", { key: keyOf(project) });
+    await invoke("secret_delete", { name: await nameOf(project) }).catch((e) => setKeychain(String(e)));
     setPosts({});
     fetchBlog();
   };
@@ -115,7 +132,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
             <Button variant="ghost" onPress={signOut}>
               Afmelden
             </Button>
-            {dirty && <Button onPress={() => (drafts.delete(key), setFailed(undefined), rerender((n) => n + 1))}>Herstellen</Button>}
+            {dirty && <Button onPress={() => (drafts.delete(key), setFailed(undefined), drop(current!.id))}>Herstellen</Button>}
             {detail && withDrafts ? (
               <>
                 <Button isDisabled={!dirty || busy} onPress={() => save(false)}>
@@ -160,11 +177,15 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
         <Panel title="Blog">
           <Login
             url={blog!.url}
-            message={blog!.state === "login" ? blog!.message : undefined}
+            message={keychain ?? (blog!.state === "login" ? blog!.message : undefined)}
             onLogin={async (s) => {
               const answer = await call<Blog | null>("blog.get", { secret: s });
               if (answer?.state !== "ready") return answer?.state === "login" ? (answer.message ?? "Payload vraagt nog steeds om in te loggen") : "De dev-server antwoordt niet meer";
-              await invoke("secret_set", { key: keyOf(project), value: JSON.stringify(s) });
+              // Signed in either way; a keychain that refuses only means signing in again next time.
+              await invoke("secret_set", { name: await nameOf(project), value: JSON.stringify(s) }).then(
+                () => setKeychain(undefined),
+                (e) => setKeychain(`Niet bewaard in de sleutelhanger: ${String(e)}`),
+              );
               setSecret(s);
               setLoad({ state: "ready", blog: answer });
             }}
@@ -203,9 +224,9 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
               </div>
             ) : (
               <>
-                {failed && (
+                {(failed ?? keychain) && (
                   <div role="alert" className="border-b border-line px-3.5 py-2 text-(length:--text-sm) text-error-fg">
-                    {failed}
+                    {failed ?? keychain}
                   </div>
                 )}
                 <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-10 py-8">

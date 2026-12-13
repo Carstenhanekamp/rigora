@@ -1,6 +1,6 @@
 ---
 status: approved
-step: build
+step: check
 branch: feat/database
 ---
 
@@ -25,7 +25,7 @@ Project document 3.2, board Database: the data model as a diagram (collections a
 
 ## Screen
 
-Board Database: top bar with the number of tables and *Vergelijk met* (a branch); the diagram as cards on a dotted canvas with relation lines; the selected table and its relations in dark, changed fields in the warning colour; a detail panel with the file, the fields with their rules, the differences and *Open in editor*. States: loading, empty (no Payload or Prisma found), error, comparing.
+Board Database: top bar with the number of tables and *Vergelijk met* (a branch); the diagram as cards on a dotted canvas with relation lines; the selected table and its relations in dark, changed fields in the warning colour; a detail panel with the file, the fields with their rules, the differences and *Open in editor*. States: loading, empty (no Payload or Prisma found), error, comparing. Placed in the sidebar between Componenten and Geheugen, as on the board.
 
 ## Out of scope
 
@@ -35,8 +35,8 @@ Board Database: top bar with the number of tables and *Vergelijk met* (a branch)
 
 ## Done when
 
-- [ ] Parsing and diff with tests on the fixture and Prisma text
-- [ ] MCP tool with short answer
-- [ ] Screen with loading, empty and error states, matches the board
-- [ ] Docs page `docs/screens/database.md`
+- [x] Parsing and diff with tests on the fixture and Prisma text
+- [x] MCP tool with short answer
+- [x] Screen with loading, empty and error states, matches the board
+- [x] Docs page `docs/screens/database.md`
 - [ ] Review (subagent)

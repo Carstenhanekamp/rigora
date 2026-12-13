@@ -52,6 +52,7 @@ function layout(tables: DataTable[], onlyThere: DataTable[], changes: Record<str
 }
 
 // An elbow from the field's row to the side of the target's header, through the gap next to the source.
+// shortcut: a line to a table two columns away runs behind the card between them; route around cards if users miss lines.
 function edge(from: Box, index: number, to: Box): string {
   const y1 = from.y + HEAD + index * ROW + ROW / 2;
   const y2 = to.y + HEAD / 2;

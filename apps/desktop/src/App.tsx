@@ -7,6 +7,7 @@ import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { DatabasePage } from "./Database.tsx";
 import { DomainsPage } from "./Domains.tsx";
+import { WorkflowsPage } from "./Workflows.tsx";
 import { GitPage, type GitLoad } from "./Git.tsx";
 import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
 import { McpPage } from "./Mcp.tsx";
@@ -85,6 +86,16 @@ const navItems: NavItem[] = [
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M4 3.5h9.5a2 2 0 0 1 2 2V17H6a2 2 0 0 1-2-2z" />
         <path d="M4 15a2 2 0 0 1 2-2h9.5" />
+      </svg>
+    ),
+  },
+  {
+    id: "workflows",
+    label: "Werkwijzen",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M7 5.5h9M7 10h9M7 14.5h9" />
+        <path d="m3 5.5.8.8L5.2 5M3 10l.8.8L5.2 9.5M3 14.5l.8.8L5.2 14" />
       </svg>
     ),
   },
@@ -296,6 +307,8 @@ export function App() {
           <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} onRetry={fetchMemory} onChange={(m) => setMemory({ state: "ready", memory: m })} />
         ) : project && page === "database" ? (
           <DatabasePage key={project.path} project={project} index={index} git={git} />
+        ) : project && page === "workflows" ? (
+          <WorkflowsPage key={project.path} project={project} />
         ) : project && page === "domains" ? (
           <DomainsPage key={project.path} project={project} onChange={fetchIssues} />
         ) : project && page === "mcp" ? (

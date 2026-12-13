@@ -1,6 +1,6 @@
 ---
 status: approved
-step: build
+step: check
 branch: feat/workflows
 ---
 
@@ -43,9 +43,9 @@ Board Werkwijzen: running features on the left; the selected feature's title and
 
 ## Done when
 
-- [ ] Features, steps, checks and AGENTS.md sync with tests
-- [ ] Local check runner with tests
-- [ ] MCP tool with short answer
-- [ ] Screen with loading, empty and error states, matches the board
-- [ ] Docs page `docs/screens/workflows.md`
+- [x] Features, steps, checks and AGENTS.md sync with tests
+- [x] Local check runner with tests
+- [x] MCP tool with short answer
+- [x] Screen with loading, empty and error states, matches the board
+- [x] Docs page `docs/screens/workflows.md`
 - [ ] Review (subagent)

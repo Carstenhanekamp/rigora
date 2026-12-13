@@ -65,18 +65,18 @@ export function WorkflowsPage({ project }: { project: Project }) {
       <h2 className="m-0 text-(length:--text-ui) font-semibold">Werkwijze als skills</h2>
       {d.skills.length ? (
         d.skills.map((s) => (
-          <div key={s.name} className="flex justify-between gap-2 border-b border-line py-1.5">
-            <span className={`flex-none text-(length:--text-sm) ${mono}`}>.claude/skills/{s.name}</span>
-            <span className="truncate text-(length:--text-sm) text-fg-2" title={s.description}>
+          <div key={s.name} className="border-b border-line py-1.5">
+            <div className={`text-(length:--text-sm) ${mono}`}>.claude/skills/{s.name}</div>
+            <div className="line-clamp-2 text-(length:--text-sm) text-fg-2" title={s.description}>
               {s.description}
-            </span>
+            </div>
           </div>
         ))
       ) : (
         <p className="m-0 mt-1.5 text-fg-2">Nog geen skills in .claude/skills.</p>
       )}
-      <div className="flex items-center justify-between gap-2 pt-2.5">
-        <span>AGENTS.md voor Codex</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5">
+        <span className="whitespace-nowrap">AGENTS.md voor Codex</span>
         {d.agents === "synced" ? (
           <Badge tone="live">{agentsLabel.synced}</Badge>
         ) : (
@@ -135,7 +135,7 @@ export function WorkflowsPage({ project }: { project: Project }) {
                     >
                       <span className={`block ${on ? "font-semibold" : "font-medium"}`}>{f.title}</span>
                       <span className={`block truncate text-(length:--text-xs) text-fg-2 ${mono}`}>
-                        {f.branch ?? "nog geen branch"} · stap {d.features.length && ["design", "build", "check", "test", "ship"].indexOf(f.step) + 1}
+                        {f.branch ?? "nog geen branch"} · stap {f.steps.findIndex((x) => x.state === "current") + 1}
                       </span>
                     </button>
                   );

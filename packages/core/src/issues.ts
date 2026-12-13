@@ -1,11 +1,11 @@
-import type { ComponentInfo, DomainCheck, GitOverview, Issue } from "@rigora/protocol";
+import type { ComponentInfo, DomainCheck, GitOverview, Issue, Finding } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeJson } from "./write.ts";
 
 // Every finding as one kind of object (project document 2.5). Errors first, then newest first.
-export function buildIssues(components: ComponentInfo[] | undefined, git: GitOverview | null | undefined, domains: DomainCheck[] = []): Issue[] {
-  const issues: Issue[] = domains.flatMap(domainIssues);
+export function buildIssues(components: ComponentInfo[] | undefined, git: GitOverview | null | undefined, domains: DomainCheck[] = [], findings: Finding[] = []): Issue[] {
+  const issues: Issue[] = [...findings.map(findingIssue), ...domains.flatMap(domainIssues)];
   for (const b of git?.branches ?? [])
     if (b.ci === "failed")
       issues.push({
@@ -50,6 +50,16 @@ export function domainIssues(d: DomainCheck): Issue[] {
   if (d.mail.dkim === false) add("dkim", "warning", `DKIM niet gevonden op ${d.name}`);
   return out;
 }
+
+// Four severities become two (memory 0014). The key matches the one the Beveiliging screen ignores with.
+export const findingIssue = (f: Finding): Issue => ({
+  key: `scanner:${f.key}`,
+  source: "scanner",
+  severity: f.severity === "critical" || f.severity === "high" ? "error" : "warning",
+  title: [f.title, f.package, f.commit && `commit ${f.commit}`].filter(Boolean).join(" · "),
+  place: { file: f.file, line: f.line },
+  area: "security",
+});
 
 type Ignored = { key: string; at: number }[];
 const file = (root: string) => join(root, ".rigora", "ignored.json");

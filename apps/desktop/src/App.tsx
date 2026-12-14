@@ -342,7 +342,7 @@ export function App() {
     <div className="flex h-full gap-4 overflow-hidden p-3">
       <Sidebar
         project={project && { name: project.name, detail: stack(project) }}
-        recent={recent.filter((r) => r.path !== project?.path)}
+        recent={[...(project ? [{ path: project.path, name: project.name, current: true }] : []), ...recent.filter((r) => r.path !== project?.path)]}
         onOpenProject={pickFolder}
         onSwitchProject={openProject}
         nav={nav}

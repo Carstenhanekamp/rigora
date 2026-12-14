@@ -1,5 +1,5 @@
 import { cachedRun, fetchRemote, ghRun, GIT_PERIODS, liveWeb, readCommitFiles, readGitOverview, secretOf, testKey } from "@rigora/adapters";
-import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
+import { addNote, buildIssues, fileOf, inboxKey, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
 import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigora/mcp";
@@ -220,6 +220,14 @@ const methods: Record<string, Handler> = {
   },
   // Focus keyword of one page (board VindPaginas); "" removes it.
   "findability.keyword": async (params) => setKeyword(projectRoot(), params?.site, params?.path, params?.keyword),
+  // { path } → { site, keyword } of the first site, also for a page not crawled yet (board Blog: a draft's focus keyword).
+  "findability.keywordOf": async (params) => {
+    const dir = projectRoot();
+    const { site } = await readFindability(dir);
+    const keywords = ((await readConfig(dir).catch(() => ({}))) as { findability?: { keywords?: Record<string, Record<string, unknown>> } }).findability?.keywords;
+    const kw = site && typeof params?.path === "string" ? keywords?.[site]?.[params.path] : undefined;
+    return { site, keyword: typeof kw === "string" ? kw : "" };
+  },
   // Test questions of one site (decision 0031): the whole list, at most 10 of at most 200 characters.
   "findability.questions": async (params) => setQuestions(projectRoot(), params?.site, params?.questions),
   // Only from the click on Nu testen: the questions go to each provider whose key the app passes (from the keychain); keys are never kept or logged.

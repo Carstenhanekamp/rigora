@@ -74,3 +74,15 @@ it("tests an API key before the UI stores it", async () => {
   const out = JSON.parse((await handleLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "keys.test", params: { service: "nope", key: "k" } })))!);
   expect(out.error.message).toBe("Onbekende dienst");
 });
+
+it("reads a page's focus keyword, also before the page is crawled", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rigora-rpc-kw-"));
+  mkdirSync(join(root, ".rigora"));
+  writeFileSync(join(root, ".rigora", "config.json"), JSON.stringify({ findability: { sites: ["https://example.com"] } }));
+  const rpc = async (method: string, params: object) => JSON.parse((await handleLine(JSON.stringify({ jsonrpc: "2.0", id: 10, method, params }), () => {}))!);
+  await rpc("project.open", { path: root });
+  expect((await rpc("findability.keywordOf", { path: "/blog/a" })).result).toEqual({ site: "https://example.com", keyword: "" });
+  await rpc("findability.keyword", { path: "/blog/a", keyword: " facturen  sturen " });
+  expect((await rpc("findability.keywordOf", { path: "/blog/a" })).result).toEqual({ site: "https://example.com", keyword: "facturen sturen" });
+  expect((await rpc("findability.keywordOf", { path: "/blog/b" })).result.keyword).toBe("");
+});

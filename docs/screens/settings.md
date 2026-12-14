@@ -1,6 +1,9 @@
 # Instellingen
 
-Opened with the gear on the account card at the bottom of the sidebar; it works without an open project. The view *Koppelingen* holds your own API keys for the services Rigora can use. Rigora has no keys of its own and runs no service in between: requests go from your computer straight to the service, on your own account.
+Opened with the gear on the account card at the bottom of the sidebar; it works without an open project. A list on the left switches between two sections; the top bar says *Instellingen › Koppelingen* or *Instellingen › Over*.
+
+- **Koppelingen** holds your own API keys for the services Rigora can use. Rigora has no keys of its own and runs no service in between: requests go from your computer straight to the service, on your own account.
+- **Over** shows the app version, the licence (AGPL-3.0), the source code on GitHub and *Issue openen*, which opens a new issue there in your browser.
 
 ## Where the keys live
 

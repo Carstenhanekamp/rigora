@@ -1,7 +1,7 @@
 import { blogChecks, blogScore } from "@rigora/mcp/blog-checks";
 import { payloadKeyName } from "@rigora/mcp/blog-key";
 import { needsTitle } from "@rigora/mcp/blog-templates";
-import type { Blog, BlogCheck, BlogFields, BlogPost, BlogPostDetail, BlogTemplate, IndexStatus, Project } from "@rigora/protocol";
+import type { Blog, BlogCheck, BlogFields, BlogPost, BlogPostDetail, BlogTemplate, IndexStatus, Project, Structure, StructureRoute } from "@rigora/protocol";
 import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -31,6 +31,12 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString("nl-NL", { hour: 
 const words = (s: string) => (s.replace(/<!--.*?-->/g, "").match(/\S+/g) ?? []).length;
 const same = (a: BlogFields, b: BlogFields) => JSON.stringify(a) === JSON.stringify(b);
 
+// The post's page on the site, for its focus keyword: the page route with one [param] at the end that reads the collection (/blog/[slug]).
+export function postPath(routes: StructureRoute[], collection: string, slug?: string): string | undefined {
+  const r = routes.find((r) => r.kind === "page" && r.collections.includes(collection) && /^[^[]*\/\[[^\].]+\]$/.test(r.path));
+  return r && slug ? r.path.replace(/\[[^\]]+\]$/, encodeURIComponent(slug)) : undefined;
+}
+
 // Board Blog (5.4): the posts of the project's own Payload, edited through its running dev server.
 export function BlogPage({ project, index }: { project: Project; index?: IndexStatus }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -42,6 +48,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
   const [, rerender] = useState(0);
   const [creating, setCreating] = useState(false);
   const [keychain, setKeychain] = useState<string>(); // a keychain error: the sign-in form shows it
+  const [routes, setRoutes] = useState<StructureRoute[]>([]);
   const ticket = useRef(0);
   const ready = index?.state === "ready";
 
@@ -62,6 +69,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
     }
   };
   useEffect(() => {
+    if (ready) call<Structure | null>("structure.get").then((s) => setRoutes(s?.routes ?? []), () => setRoutes([]));
     if (ready) fetchBlog();
     else if (index?.state === "error") setLoad({ state: "error", message: index.message });
   }, [ready, index?.state]);
@@ -120,6 +128,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
 
   const withDrafts = blog?.state === "ready" && blog.drafts;
   const checks = fields ? blogChecks(fields) : [];
+  const page = blog?.state === "ready" ? postPath(routes, blog.collection, current?.slug) : undefined;
   const status = current && (current.status === "draft" ? "Concept" : current.status === "published" ? "Gepubliceerd" : undefined);
 
   return (
@@ -286,8 +295,13 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
                 )}
               </Section>
               <Section title="Zoekmachines en AI">
+                <div className="flex gap-5">
+                  <Score name="SEO" value={blogScore(checks, "seo")} />
+                  <Score name="GEO" value={blogScore(checks, "geo")} />
+                </div>
+                {page && <FocusKeyword key={page} path={page} />}
                 {fields.description !== undefined && (
-                  <label className="block">
+                  <label className="mt-2.5 block">
                     <span className={`${label} flex justify-between`}>
                       Meta-description
                       <span className={`font-normal tabular-nums ${fields.description.length > 155 ? "text-error-fg" : ""}`}>{fields.description.length} / 155</span>
@@ -295,15 +309,23 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
                     <textarea value={fields.description} onChange={(e) => edit({ description: e.target.value })} rows={4} className="block w-full resize-none rounded-(--radius-sm) border border-line bg-bg px-2.5 py-1.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4" />
                   </label>
                 )}
-                <div className="mt-3 flex gap-5">
-                  <Score name="SEO" value={blogScore(checks, "seo")} />
-                  <Score name="GEO" value={blogScore(checks, "geo")} />
-                </div>
-                <ul aria-label="Paginacheck" className="m-0 mt-3 list-none p-0">
-                  {checks.map((c) => (
-                    <CheckRow key={c.text} check={c} />
-                  ))}
-                </ul>
+                {(
+                  [
+                    ["seo", "Zoekmachines"],
+                    ["geo", "AI-antwoorden"],
+                  ] as const
+                ).map(([group, title]) => (
+                  <div key={group} className="mt-3">
+                    <div className="text-(length:--text-sm) font-medium text-fg-2">{title}</div>
+                    <ul aria-label={title} className="m-0 mt-1 list-none p-0">
+                      {checks
+                        .filter((c) => c.group === group)
+                        .map((c) => (
+                          <CheckRow key={c.text} check={c} />
+                        ))}
+                    </ul>
+                  </div>
+                ))}
               </Section>
             </aside>
           )}
@@ -369,11 +391,62 @@ function CheckRow({ check: c }: { check: BlogCheck }) {
       <svg role="img" aria-label={c.state === "ok" ? "Goed" : c.state === "warn" ? "Waarschuwing" : "Probleem"} width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0">
         {c.state === "ok" ? <path d="m3.5 8.5 3 3 6-7" /> : <path d="M8 4v5M8 11.8v.1" />}
       </svg>
-      <span className="min-w-0">
-        {c.text}
-        <span className="text-fg-3"> · {c.group.toUpperCase()}</span>
-      </span>
+      <span className="min-w-0">{c.text}</span>
     </li>
+  );
+}
+
+// The focus keyword of the post's page, shared with Vindbaarheid (findability.keywords in .rigora/config.json).
+// Without a site (no production address or domain yet) there is nowhere to keep it, so the field is not shown.
+function FocusKeyword({ path }: { path: string }) {
+  const [saved, setSaved] = useState<{ site: string; keyword: string }>();
+  const [kw, setKw] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  useEffect(() => {
+    call<{ site?: string; keyword: string }>("findability.keywordOf", { path }).then(
+      (k) => void (k.site && (setSaved({ site: k.site, keyword: k.keyword }), setKw(k.keyword))),
+      (e) => setProblem((e as Error).message),
+    );
+  }, [path]);
+  const save = async () => {
+    if (!saved || kw.trim() === saved.keyword) return;
+    setSaving(true);
+    setProblem(undefined);
+    try {
+      await call("findability.keyword", { site: saved.site, path, keyword: kw });
+      const keyword = kw.trim().replace(/\s+/g, " "); // as setKeyword stores it
+      setSaved({ ...saved, keyword });
+      setKw(keyword);
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <>
+      {saved && (
+        <label className="mt-3 block">
+          <span className={label}>Focus-zoekterm</span>
+          <input
+            value={kw}
+            maxLength={100}
+            disabled={saving}
+            onChange={(e) => setKw(e.target.value)}
+            onBlur={save}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            placeholder="Waar moet deze post op gevonden worden?"
+            className={`${input} disabled:bg-surface`}
+          />
+        </label>
+      )}
+      {problem && (
+        <div role="alert" className="mt-1.5 text-(length:--text-sm) text-error-fg">
+          {problem}
+        </div>
+      )}
+    </>
   );
 }
 

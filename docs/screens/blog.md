@@ -13,7 +13,8 @@ The posts of the project's own Payload, edited in Rigora: title, intro, text, UR
 - **Editor**: title, intro (the `excerpt` field) and the text as Markdown: `## heading`, `- list`, `1. list`, `> quote`, `**bold**`, `_italic_`, `` `code` `` and `[link](/path)`. Images, blocks, tables, code blocks, nested lists, underlined and struck-through text stay as they are in Payload and show as a `<!-- upload 1 -->` line; move or delete the line, but edit the content in Payload's admin. Each such line must stay alone on its line and appear once; otherwise Rigora does not save and says why. Unchanged blocks are saved exactly as they were (with their empty paragraphs); an edited block keeps its alignment, indent and link ids. An untouched text is never sent.
 - **Headings**: a new heading gets a level the collection's editor allows (`enabledHeadingSizes` in the collection file); when the file does not say, `#` becomes `##`, since the post title is the page's H1. Strikethrough is not offered, because many editors leave it out.
 - **Post**: status and date, and the URL slug.
-- **Zoekmachines en AI**: the meta description (with the excerpt as fallback in the checks), a SEO and a GEO score, and the checks: title length, meta description, no extra H1, internal links; a short answer at the top, headings as questions, lists, concrete numbers, external sources.
+- **Zoekmachines en AI**: a SEO and a GEO score, the focus keyword, the meta description (with the excerpt as fallback in the checks), and the checks in two groups. *Zoekmachines*: title length, meta description, no extra H1, internal links. *AI-antwoorden*: a short answer at the top, headings as questions, lists, concrete numbers, external sources.
+- **Focus-zoekterm**: the same keyword as on Vindbaarheid › Pagina's, kept in `.rigora/config.json` under the first site and the post's page path. That path comes from the page route that reads the collection, such as `/blog/[slug]` with the saved slug. It saves when you leave the field (empty removes it). Without a site (no production address or domain yet) or without such a route, the field is not shown.
 - **Opslaan als concept** saves a draft version and leaves the published one alone. **Publiceren** makes it the published version. A collection without drafts has one *Opslaan*, which saves directly. When the post changed in Payload since you started editing, Rigora does not save; copy your change and choose *Herstellen*.
 
 ## New posts
@@ -50,7 +51,8 @@ The first Payload collection with a rich text field and a slug like `posts`, `bl
 ## Not yet
 
 - Deleting posts, category, tags, author, featured image and alt texts: in Payload's admin.
-- A focus keyword and links to a post from other posts.
+- Checks on the focus keyword in the post itself (they run on Vindbaarheid after a crawl), and links to a post from other posts.
+- *Opgeslagen · nog niet live* for a published post with a newer draft: Payload's `_status` does not tell that apart from a post that was never published.
 - *Voorbeeld* and *Concept door Claude*.
 
 ## MCP

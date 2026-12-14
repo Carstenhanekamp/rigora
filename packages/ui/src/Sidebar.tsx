@@ -17,7 +17,7 @@ export interface NavSection {
 
 export interface SidebarProps {
   project?: { name: string; detail: string };
-  recent: { path: string; name: string }[];
+  recent: { path: string; name: string; current?: boolean }[]; // the open project first, with current: true
   onOpenProject: () => void;
   onSwitchProject: (path: string) => void;
   nav: NavSection[];
@@ -44,6 +44,7 @@ const menuItem = "flex min-h-8 items-center gap-2.5 rounded-lg px-2 py-1 font-me
 // macOS traffic lights and drags the window.
 export function Sidebar(props: SidebarProps) {
   const { project, user } = props;
+  const current = props.recent.find((p) => p.current)?.path;
   return (
     <aside
       aria-label="Hoofdnavigatie"
@@ -67,10 +68,11 @@ export function Sidebar(props: SidebarProps) {
         <Popover placement="bottom start" offset={6} className="w-(--trigger-width) rounded-[14px] bg-bg p-1.5 shadow-[0_12px_32px_rgba(0,0,0,.12),0_0_0_1px_rgba(0,0,0,.06)]">
           <Menu
             className="flex flex-col gap-0.5 text-(length:--text-ui) outline-none"
-            onAction={(key) => (key === "open" ? props.onOpenProject() : props.onSwitchProject(String(key)))}
+            onAction={(key) => (key === "open" ? props.onOpenProject() : key !== current && props.onSwitchProject(String(key)))}
           >
             {props.recent.length > 0 && (
-              <MenuSection>
+              // Single selection only for the check mark and aria-checked on the open project; picking one switches.
+              <MenuSection selectionMode="single" selectedKeys={current ? [current] : []}>
                 <Header className="px-2 pt-2 pb-0.5 text-(length:--text-sm) font-medium text-fg-3">Projecten</Header>
                 {props.recent.map((p) => (
                   <MenuItem key={p.path} id={p.path} textValue={p.name} className={menuItem}>
@@ -78,6 +80,11 @@ export function Sidebar(props: SidebarProps) {
                       <span className="block truncate">{p.name}</span>
                       <small className="block truncate font-mono text-(length:--text-xs) font-normal text-fg-2">{p.path}</small>
                     </span>
+                    {p.current && (
+                      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-fg">
+                        <path d="m5 10.5 3.2 3L15 6.5" />
+                      </svg>
+                    )}
                   </MenuItem>
                 ))}
               </MenuSection>

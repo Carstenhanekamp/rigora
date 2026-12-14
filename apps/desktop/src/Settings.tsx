@@ -1,16 +1,33 @@
 import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
+import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { type FormEvent, useEffect, useState } from "react";
 import { openUrl } from "./editor.ts";
 import { KEY_SERVICES, readKey, type KeyId, type KeyService } from "./keys.ts";
 import { call } from "./sidecar.ts";
 
-// Board Instellingen, view Koppelingen (plan 0027): the user's own API keys, per computer in the OS keychain.
+// Board Instellingen: Koppelingen (plan 0027), the user's own API keys per computer in the OS keychain, and Over.
+// Account, team, notifications and e-mail are not in this repository.
 
 type Load = { state: "loading" } | { state: "ready"; set: Record<string, boolean> } | { state: "error"; message: string };
 
 const card = "rounded-(--radius-md) border border-line bg-bg";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)); // invoke rejects with a string
+const REPO = "https://github.com/Carstenhanekamp/rigora";
+const SECTIONS = [
+  { id: "keys", label: "Koppelingen", icon: <path d="M7.5 3v4M12.5 3v4M5.5 7h9v3a4.5 4.5 0 0 1-9 0zM10 14.5v3" /> },
+  {
+    id: "about",
+    label: "Over",
+    icon: (
+      <>
+        <circle cx="10" cy="10" r="7.5" />
+        <path d="M10 9v4.5M10 6.5v.1" />
+      </>
+    ),
+  },
+] as const;
+type SectionId = (typeof SECTIONS)[number]["id"];
 const GROUPS = [
   { id: "findability", title: "Vindbaarheid" },
   { id: "ai", title: "AI-testvragen", detail: "Elke testvraag kost een klein bedrag op je eigen account" },
@@ -94,6 +111,71 @@ function KeyDialog({ service, onClose, onSaved }: { service?: KeyService; onClos
 }
 
 export function SettingsPage() {
+  const [section, setSection] = useState<SectionId>("keys");
+  const current = SECTIONS.find((s) => s.id === section)!;
+  return (
+    <>
+      <TopBar crumbs={["Instellingen", current.label]} />
+      <div className="flex min-h-0 flex-1 gap-6">
+        <nav aria-label="Instellingen" className="flex w-[200px] shrink-0 flex-col gap-0.5">
+          {SECTIONS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              aria-current={s.id === section ? "page" : undefined}
+              onClick={() => setSection(s.id)}
+              className={`flex h-[34px] items-center gap-2.5 rounded-(--radius-md) px-2.5 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${s.id === section ? "bg-surface-hover text-fg" : "text-fg-2 hover:bg-surface hover:text-fg"}`}
+            >
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                {s.icon}
+              </svg>
+              {s.label}
+            </button>
+          ))}
+        </nav>
+        <div className="flex max-w-[720px] min-w-0 flex-1 flex-col">{section === "keys" ? <Keys /> : <About />}</div>
+      </div>
+    </>
+  );
+}
+
+function About() {
+  const [version, setVersion] = useState<string>();
+  const [problem, setProblem] = useState<string>();
+  useEffect(() => void getVersion().then(setVersion, () => setVersion("onbekend")), []);
+  const open = (url: string) => void openUrl(url).catch((e) => setProblem(message(e)));
+  const row = "flex min-h-12 items-center gap-3 border-t border-line py-1.5";
+  return (
+    <section className={`${card} px-4 pb-1`}>
+      <h2 className="m-0 pt-3 pb-1 text-(length:--text-ui) font-semibold">Rigora</h2>
+      <div className={row}>
+        <span className="flex-1 font-medium">Versie</span>
+        <span className="text-fg-2 tabular-nums">{version ?? "…"}</span>
+      </div>
+      <div className={row}>
+        <span className="flex-1 font-medium">Licentie</span>
+        <span className="text-fg-2">AGPL-3.0</span>
+      </div>
+      <div className={row}>
+        <span className="flex-1 font-medium">Broncode</span>
+        <Button variant="ghost" onPress={() => open(REPO)}>
+          <span className="font-(family-name:--font-mono)">github.com/Carstenhanekamp/rigora</span>
+        </Button>
+      </div>
+      <div className={row}>
+        <span className="flex-1 font-medium">Problemen melden</span>
+        <Button onPress={() => open(`${REPO}/issues/new`)}>Issue openen</Button>
+      </div>
+      {problem && (
+        <div role="alert" className="pb-2 text-(length:--text-sm) text-error-fg">
+          {problem}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Keys() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [editing, setEditing] = useState<KeyService>();
   const [busy, setBusy] = useState<KeyId>();
@@ -126,7 +208,6 @@ export function SettingsPage() {
 
   return (
     <>
-      <TopBar crumbs={["Instellingen", "Koppelingen"]} />
       {load.state === "loading" ? (
         <Panel title="Koppelingen">
           <PanelSkeleton rows={6} />

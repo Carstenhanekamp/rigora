@@ -4,7 +4,7 @@ How well search engines and AI answers can find the live site, per page and for 
 
 ## Where the data comes from
 
-- **The sites**: the list you set with the site picker in the top bar (*Sites beheren…*), at most 5 addresses, saved in `.rigora/config.json` under `findability.sites` and shared through Git. Each entry is an `https://` or `http://` address, kept as its origin (`https://voorbeeld.nl/blog` becomes `https://voorbeeld.nl`); `www.voorbeeld.nl` and `voorbeeld.nl` count as one site. Rigora refuses anything else, in the app and in the sidecar; a hand-edited list is cleaned when read.
+- **The sites**: the list you set with the site menu in the top bar (*Sites beheren…*), at most 5 addresses, saved in `.rigora/config.json` under `findability.sites` and shared through Git. Each entry is an `https://` or `http://` address, kept as its origin (`https://voorbeeld.nl/blog` becomes `https://voorbeeld.nl`); `www.voorbeeld.nl` and `voorbeeld.nl` count as one site. Rigora refuses anything else, in the app and in the sidecar; a hand-edited list is cleaned when read.
 - **Without a list**: the production URL on Hosting, else the domains on Domeinen in order: the first whose home page serves HTML, else the first that answers. The *Sites* dialog starts with that choice; nothing changes until you save. Without any address, the screen asks for one.
 - **The crawl**: `robots.txt`, `sitemap.xml` (the ones robots.txt names, else `/sitemap.xml`, one level of sitemap index), `llms.txt`, the home page over `http://`, and the pages: the home page, the static routes from the project index and the sitemap's pages, at most 50, four at a time. Sitemaps and redirects are only followed on the site's own host (with or without `www.`), and never to a loopback or private address. A site whose own name points to a loopback, private or link-local address is not crawled at all.
 - **Speed**: PageSpeed Insights without a key, for the home page only, on mobile, and only when you click *Crawlen* or *Opnieuw crawlen* (or ask the MCP tool with `fresh`). Field data from real visitors when Google has it, else one lab run. Without a key Google shares a small daily quota between everyone, so speed is often *Onbekend*; the rest of the crawl does not depend on it.
@@ -19,7 +19,7 @@ How well search engines and AI answers can find the live site, per page and for 
 No source code, file contents or project data leave the computer. The report stays in Rigora's cache folder.
 - **Where a page lives**: its route in the index. A dynamic route that reads a Payload collection is *CMS* (the collection is named), anything else is *Code* (the route file). *Open in editor* opens that file.
 
-Every site has its own crawl and its own report. The top bar has the tabs, the site picker and *Opnieuw crawlen*; the automatic crawl only runs for the site shown. Rigora crawls again when the last crawl is older than a day (without PageSpeed), or on *Opnieuw crawlen*. The last report stays in Rigora's cache folder, on this computer only. Speed shows *Niet gemeten* until you click.
+Every site has its own crawl and its own report. The top bar has the tabs (on narrow windows they sit above the content), the site menu and *Opnieuw crawlen*; the automatic crawl only runs for the site shown. Rigora crawls again when the last crawl is older than a day (without PageSpeed), or on *Opnieuw crawlen*. The last report stays in Rigora's cache folder, on this computer only. Speed shows *Niet gemeten* until you click.
 
 ## Tabs
 

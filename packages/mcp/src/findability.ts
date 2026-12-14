@@ -83,7 +83,8 @@ export async function setKeyword(root: string, site: unknown, path: unknown, key
   const target = typeof site === "string" && site ? pickSite(sites, site) : sites[0];
   if (!target) throw new Error("Geen site");
   if (typeof path !== "string" || !path.startsWith("/") || path.length > 500) throw new Error("Geen pad van een pagina");
-  const kw = typeof keyword === "string" ? keyword.trim().replace(/\s+/g, " ") : "";
+  if (typeof keyword !== "string") throw new Error("Geen zoekterm");
+  const kw = keyword.trim().replace(/\s+/g, " ");
   if (kw.length > MAX_KEYWORD) throw new Error(`Een zoekterm is hoogstens ${MAX_KEYWORD} tekens`);
   await updateConfig(root, "findability", (old) => {
     const f = isRecord(old) ? old : {};

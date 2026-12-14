@@ -1,5 +1,5 @@
 import type { FindabilityOverview, FindabilityReport, FindCategory, FindIssue, FindPage, FindRule, Project } from "@rigora/protocol";
-import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { Badge, Button, Dialog, MenuButton, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Mark } from "./Domains.tsx";
 import { openFile } from "./editor.ts";
@@ -89,7 +89,7 @@ function IssueRows({ issues, onOpen, prompt, showCategory }: { issues: FindIssue
                     <Button onPress={() => onOpen(i.file!)}>Open in editor</Button>
                   </>
                 )}
-                <Button onPress={() => copy(key, i)}>{copied === key ? "Gekopieerd" : "Naar Claude"}</Button>
+                <Button aria-label={`Naar Claude: ${i.title}`} onPress={() => copy(key, i)}>{copied === key ? "Gekopieerd" : "Naar Claude"}</Button>
               </div>
             </div>
             {on && (
@@ -309,7 +309,7 @@ function PageDetail({ p, host, project, onOpen, onKeyword }: { p: FindPage; host
           <div className="truncate text-(length:--text-sm) text-fg-2">
             {host} <span className="text-fg-3">› {p.path.split("/").filter(Boolean).join(" › ") || "home"}</span>
           </div>
-          <div className="mt-0.5 text-[17px] leading-snug text-[#1A0DAB]">{p.title ? (t > 60 ? `${p.title.slice(0, 57)}…` : p.title) : "Geen titel"}</div>
+          <div className="mt-0.5 text-[17px] leading-snug text-fg">{p.title ? (t > 60 ? `${p.title.slice(0, 57)}…` : p.title) : "Geen titel"}</div>
           <div className={`mt-0.5 leading-snug ${p.description ? "text-fg-2" : "text-error-fg"}`}>{p.description ?? "Geen meta-description. Google toont een stuk tekst uit de pagina."}</div>
         </div>
         {p.state === "ok" && (
@@ -356,7 +356,7 @@ function PageDetail({ p, host, project, onOpen, onKeyword }: { p: FindPage; host
                           <Mark state={x.state}>{x.text}</Mark>
                         </span>
                         {x.state !== "ok" && (
-                          <Button className="h-6 px-2.5 text-(length:--text-sm)" onPress={() => copy(x)}>
+                          <Button aria-label={`Naar Claude: ${x.text}`} className="h-6 px-2.5 text-(length:--text-sm)" onPress={() => copy(x)}>
                             {copied === x.id ? "Gekopieerd" : "Naar Claude"}
                           </Button>
                         )}
@@ -528,6 +528,13 @@ function Ai({ r }: { r: FindabilityReport }) {
   );
 }
 
+const tabs: { id: Tab; label: string }[] = [
+  { id: "overview", label: "Overzicht" },
+  { id: "pages", label: "Pagina's" },
+  { id: "tech", label: "Techniek" },
+  { id: "ai", label: "AI-zichtbaarheid" },
+];
+
 const MAX_SITES = 5; // the sidecar checks this too (plan 0025)
 const hostOf = (site: string) => new URL(site).host;
 const bare = (site: string) => new URL(site).hostname.replace(/^www\./, "");
@@ -695,42 +702,42 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
     <>
       <TopBar crumbs={[project.name, "Vindbaarheid"]} detail={r ? (failed ?? `${pagesText(r.pages.length)} · gecrawld ${ago(r.checkedAt)}`) : undefined}>
         {r && (
-          <Segmented
-            label="Weergave"
-            value={tab}
-            onChange={setTab}
-            options={[
-              { id: "overview", label: "Overzicht" },
-              { id: "pages", label: "Pagina's" },
-              { id: "tech", label: "Techniek" },
-              { id: "ai", label: "AI-zichtbaarheid" },
-            ]}
-          />
+          <div className="hidden xl:block">
+            <Segmented label="Weergave" value={tab} onChange={setTab} options={tabs} />
+          </div>
         )}
         {d && (
-          // The site picker of the board; its last option opens the list of sites.
-          <label className="relative flex items-center">
-            <span className="sr-only">Site</span>
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="pointer-events-none absolute left-3 text-fg-2">
+          // The site picker of the board: a menu, so arrow keys never switch sites on their own (WebView2).
+          <MenuButton
+            label="Site"
+            onAction={(key) => (key === "manage" ? setEditing(true) : key !== d.site && fetch(key))}
+            items={[
+              ...d.sites.map((s) => ({
+                id: s,
+                text: hostOf(s),
+                content: (
+                  <>
+                    <span className={`min-w-0 flex-1 truncate ${mono}`}>{hostOf(s)}</span>
+                    {s === d.site && (
+                      <svg aria-label="getoond" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" className="shrink-0 text-fg-2">
+                        <path d="m3.5 8.5 3 3 6-7" />
+                      </svg>
+                    )}
+                  </>
+                ),
+              })),
+              { id: "manage", text: d.sites.length ? "Sites beheren…" : "Sites kiezen…", separated: d.sites.length > 0 },
+            ]}
+          >
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="shrink-0 text-fg-2">
               <circle cx="8" cy="8" r="6" />
               <path d="M2 8h12M8 2c1.8 1.8 2.6 3.8 2.6 6S9.8 12.2 8 14C6.2 12.2 5.4 10.2 5.4 8S6.2 3.8 8 2z" />
             </svg>
-            <select
-              value={d.site ?? ""}
-              onChange={(e) => (e.target.value === "" ? setEditing(true) : fetch(e.target.value))}
-              className={`h-(--size-button) max-w-[260px] appearance-none truncate rounded-full border-0 bg-bg pr-7 pl-8 text-(length:--text-ui) font-medium text-fg shadow-[0_0_0_1px_var(--line)] outline-none focus-visible:ring-2 focus-visible:ring-accent-4`}
-            >
-              {d.sites.map((s) => (
-                <option key={s} value={s}>
-                  {hostOf(s)}
-                </option>
-              ))}
-              <option value="">{d.sites.length ? "Sites beheren…" : "Sites kiezen…"}</option>
-            </select>
-            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="pointer-events-none absolute right-2.5 text-fg-3">
+            <span className="truncate">{host || "Geen site"}</span>
+            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="shrink-0 text-fg-3">
               <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
             </svg>
-          </label>
+          </MenuButton>
         )}
         {d?.site && (
           <Button isDisabled={busy} onPress={() => crawl(d, true)}>
@@ -779,6 +786,10 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
         </Panel>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+          {/* Narrow windows: the tabs leave the top bar, which has no room for them. */}
+          <div className="shrink-0 xl:hidden">
+            <Segmented label="Weergave" value={tab} onChange={setTab} options={tabs} />
+          </div>
           {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} /> : <Ai r={r} />}
         </div>
       )}

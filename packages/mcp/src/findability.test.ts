@@ -231,6 +231,7 @@ it("saves a focus keyword per site and page; its rules count in the score, not o
   expect(cleared.report!.pages.find((p) => p.path === "/")!.keyword).toBeUndefined();
   expect(cleared.report!.pages.find((p) => p.path === "/blog/hamer")!.keyword).toBe("hamer");
   await expect(setKeyword(root, undefined, "geen-pad", "x")).rejects.toThrow("Geen pad");
+  await expect(setKeyword(root, undefined, "/blog/hamer", null)).rejects.toThrow("Geen zoekterm"); // never a silent delete
   await expect(setKeyword(root, undefined, "/", "x".repeat(101))).rejects.toThrow("hoogstens 100");
   await expect(setKeyword(root, "ander.example", "/", "x")).rejects.toThrow("geen van de sites");
 });

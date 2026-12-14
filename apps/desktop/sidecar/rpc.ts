@@ -1,4 +1,4 @@
-import { cachedRun, fetchRemote, GhMissing, ghRun, GIT_PERIODS, liveWeb, readCiLog, readCommitFiles, readGitOverview, secretOf, testKey } from "@rigora/adapters";
+import { cachedRun, createBranch, fetchRemote, GhMissing, ghRun, GIT_PERIODS, liveWeb, readCiLog, readCommitFiles, readGit, readGitOverview, secretOf, testKey } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
@@ -168,6 +168,14 @@ const methods: Record<string, Handler> = {
   },
   // Decisions are the Markdown files in .rigora/memory; the memory slice reads them in full.
   "git.files": async (params) => (root ? readCommitFiles(root, String(params?.hash ?? "")) : []),
+  "git.branch": async (params) => {
+    const dir = projectRoot();
+    const local = await readGit(dir);
+    if (!local) throw new Error("Geen Git-repository");
+    await createBranch(dir, String(params?.name ?? "").trim(), local.defaultBranch);
+    gh.clear();
+    return true;
+  },
   "git.fetch": async () => {
     if (!root) return null;
     await fetchRemote(root);

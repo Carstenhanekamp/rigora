@@ -152,6 +152,15 @@ export async function readCommitFiles(root: string, hash: string): Promise<GitFi
     });
 }
 
+// Nieuwe branch (decision 0033): made from `from` and checked out; local only, never pushed.
+export async function createBranch(root: string, name: string, from: string): Promise<void> {
+  const valid = await ok(root, ["check-ref-format", "--branch", name]);
+  if (!valid || valid !== name || from.startsWith("-")) throw new Error(`Geen geldige branchnaam: ${name}`);
+  await git(root, ["switch", "-c", name, from]).catch((error: Error & { stderr?: string }) => {
+    throw new Error(String(error.stderr || error.message).trim().split("\n")[0].replace(/^fatal: /, ""));
+  });
+}
+
 export async function fetchRemote(root: string): Promise<void> {
   await git(root, ["fetch", "--prune"], 60_000);
 }

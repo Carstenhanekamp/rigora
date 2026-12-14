@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ciOf, readCommitFiles, readGitHub, readGitOverview, remoteName, whoOf } from "./index.ts";
+import { ciOf, createBranch, readCommitFiles, readGitHub, readGitOverview, remoteName, whoOf } from "./index.ts";
 
 const prList = readFileSync(join(import.meta.dirname, "..", "..", "..", "fixtures", "github", "pr-list.json"), "utf8");
 
@@ -207,5 +207,25 @@ describe("helpers", () => {
     expect(whoOf("a@b.c", "Fix\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)", "a@b.c")).toBe("claude");
     expect(whoOf("A@B.c", "Fix", "a@b.c")).toBe("you");
     expect(whoOf("x@y.z", "Fix", "a@b.c")).toBe("other");
+  });
+});
+
+describe("createBranch", () => {
+  it("makes the branch from the given start, checks it out and keeps local changes", async () => {
+    const { dir, git } = repo();
+    git("checkout", "-q", "feature/blog");
+    writeFileSync(join(dir, "wip.txt"), "work in progress");
+    await createBranch(dir, "fix/factuur", "main");
+    expect(git("branch", "--show-current").trim()).toBe("fix/factuur");
+    expect(git("rev-parse", "HEAD")).toBe(git("rev-parse", "main"));
+    expect(readFileSync(join(dir, "wip.txt"), "utf8")).toBe("work in progress");
+  });
+
+  it("refuses bad names and existing branches", async () => {
+    const { dir } = repo();
+    await expect(createBranch(dir, "bad name", "main")).rejects.toThrow("Geen geldige branchnaam");
+    await expect(createBranch(dir, "-f", "main")).rejects.toThrow("Geen geldige branchnaam");
+    await expect(createBranch(dir, "x", "--orphan")).rejects.toThrow("Geen geldige branchnaam");
+    await expect(createBranch(dir, "feature/blog", "main")).rejects.toThrow(/already exists/);
   });
 });

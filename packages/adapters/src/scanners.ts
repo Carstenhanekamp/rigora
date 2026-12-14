@@ -1,9 +1,10 @@
 import type { Finding, Severity } from "@rigora/protocol";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { delimiter, isAbsolute, join, relative, sep } from "node:path";
 import { findBin } from "./github.ts";
 
 // Beveiliging (plan 0011): free scanners that run on this computer. The user's own install wins; *Installeren* puts one in toolsDir (plan 0032).
@@ -32,7 +33,8 @@ export function toolsDir(): string {
 }
 const venvBin = () => join(toolsDir(), "semgrep", process.platform === "win32" ? "Scripts" : "bin");
 
-export const scannerPath = (s: Scanner) => findBin(BIN[s], [join(toolsDir(), "bin"), ...(s === "semgrep" ? [venvBin()] : [])]);
+// The venv counts only once pip finished (.ok), so a broken install shows *Installeren* again.
+export const scannerPath = (s: Scanner) => findBin(BIN[s], [join(toolsDir(), "bin"), ...(s === "semgrep" && existsSync(join(toolsDir(), "semgrep", ".ok")) ? [venvBin()] : [])]);
 
 // Fixed versions with the SHA-256 from each release's checksum file (decision 0034). A file that differs is refused.
 const SEMGREP = "1.189.0";
@@ -75,20 +77,50 @@ const run = (bin: string, args: string[], cwd: string, timeout = 10 * 60_000) =>
     ),
   );
 
+// A Python of 3.10 or newer. Homebrew first: a Finder-started app sees only /usr/bin, where macOS has 3.9 (or a stub that asks to install developer tools).
+// On Windows the Store alias in WindowsApps is a stub, so it is skipped; `py -3` is the python.org launcher.
+async function findPython(cwd: string): Promise<string[] | undefined> {
+  const path = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+  const found = (name: string, dirs: string[]) => dirs.map((d) => join(d, name)).filter((p) => existsSync(p) && !/WindowsApps/i.test(p));
+  const candidates =
+    process.platform === "win32"
+      ? [...found("py.exe", [...path, process.env.SystemRoot ?? "C:\\Windows", join(process.env.LOCALAPPDATA ?? "", "Programs", "Python", "Launcher")]).map((p) => [p, "-3"]), ...found("python.exe", path).map((p) => [p])]
+      : found("python3", ["/opt/homebrew/bin", "/usr/local/bin", ...path, join(homedir(), ".local", "bin")])
+          .filter((p) => !(process.platform === "darwin" && p === "/usr/bin/python3"))
+          .map((p) => [p]);
+  for (const [bin, ...pre] of candidates) {
+    const ok = await run(bin, [...pre, "-c", "import sys; print(sys.version_info >= (3, 10))"], cwd, 20_000).catch(() => "");
+    if (ok.trim() === "True") return [bin, ...pre];
+  }
+}
+
+const installing = new Map<Scanner, Promise<string>>();
+// One install per scanner at a time: a second click waits for the first instead of clearing its venv.
+export function installScanner(s: Scanner, opts: { fetch?: typeof fetch; asset?: Asset } = {}): Promise<string> {
+  const running = installing.get(s) ?? install(s, opts).finally(() => installing.delete(s));
+  installing.set(s, running);
+  return running;
+}
+
 // Downloads, checks and installs one scanner into toolsDir. Runs only on the user's click.
-export async function installScanner(s: Scanner, opts: { fetch?: typeof fetch; asset?: Asset } = {}): Promise<string> {
+async function install(s: Scanner, opts: { fetch?: typeof fetch; asset?: Asset }): Promise<string> {
   const dir = toolsDir();
   if (s === "semgrep") {
-    const python = process.platform === "win32" ? findBin("python") ?? findBin("py") : findBin("python3");
     await mkdir(dir, { recursive: true });
-    const version = python && (await run(python, ["-c", "import sys; print(sys.version_info >= (3, 10))"], dir).catch(() => ""));
-    if (!python || version?.trim() !== "True") throw new Error("Semgrep CE heeft Python 3.10 of nieuwer nodig. Installeer Python en probeer opnieuw.");
-    await run(python, ["-m", "venv", "--clear", join(dir, "semgrep")], dir);
-    await run(join(venvBin(), process.platform === "win32" ? "python.exe" : "python"), ["-m", "pip", "install", "--disable-pip-version-check", "--quiet", `semgrep==${SEMGREP}`], dir);
+    const python = await findPython(dir);
+    if (!python) throw new Error("Semgrep CE heeft Python 3.10 of nieuwer nodig. Installeer Python en probeer opnieuw.");
+    const ok = join(dir, "semgrep", ".ok");
+    await rm(ok, { force: true });
+    await run(python[0], [...python.slice(1), "-m", "venv", "--clear", join(dir, "semgrep")], dir).catch(() => {
+      throw new Error("Python kon geen eigen omgeving (venv) maken. Op Ubuntu en Debian: installeer python3-venv en probeer opnieuw.");
+    });
+    // Wheels only: no build code from PyPI runs on this computer.
+    await run(join(venvBin(), process.platform === "win32" ? "python.exe" : "python"), ["-m", "pip", "install", "--disable-pip-version-check", "--quiet", "--only-binary=:all:", `semgrep==${SEMGREP}`], dir);
+    await writeFile(ok, SEMGREP);
   } else {
     const asset = opts.asset ?? assetFor(s);
     if (!asset) throw new Error(`${BIN[s]} is er niet voor ${process.platform} op ${process.arch}`);
-    const res = await (opts.fetch ?? fetch)(asset.url);
+    const res = await (opts.fetch ?? fetch)(asset.url, { signal: AbortSignal.timeout(5 * 60_000) });
     if (!res.ok) throw new Error(`Downloaden van ${BIN[s]} mislukt (${res.status})`);
     const bytes = Buffer.from(await res.arrayBuffer());
     if (createHash("sha256").update(bytes).digest("hex") !== asset.sha256) throw new Error(`Download van ${BIN[s]} klopt niet met de checksum; niets geïnstalleerd`);
@@ -97,10 +129,12 @@ export async function installScanner(s: Scanner, opts: { fetch?: typeof fetch; a
     try {
       const file = join(tmp, asset.archive ? asset.url.split("/").pop()! : name);
       await writeFile(file, bytes);
-      if (asset.archive) await run("tar", ["-xf", file, "-C", tmp, name], tmp); // tar reads zip too, also on Windows 10+
+      if (asset.archive) await run(process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar", ["-xf", file, "-C", tmp, name], tmp); // Windows' own tar (bsdtar) reads zip; a GNU tar from Git or MSYS does not
       await chmod(join(tmp, name), 0o755);
       await mkdir(join(dir, "bin"), { recursive: true });
-      await rename(join(tmp, name), join(dir, "bin", name)).catch(async () => writeFile(join(dir, "bin", name), await readFile(join(tmp, name)), { mode: 0o755 })); // rename fails across disks
+      const target = join(dir, "bin", name);
+      // rename fails across disks; then copy next to the target first, so a broken copy never has the real name
+      await rename(join(tmp, name), target).catch(async () => (await writeFile(`${target}.tmp`, await readFile(join(tmp, name)), { mode: 0o755 }), await rename(`${target}.tmp`, target)));
     } finally {
       await rm(tmp, { recursive: true, force: true });
     }

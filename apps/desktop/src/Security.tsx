@@ -133,7 +133,7 @@ export function SecurityPage({ project, onChange }: { project: Project; onChange
       <TopBar crumbs={[project.name, "Beveiliging"]} detail={detail}>
         {d && (
           <>
-            <Button isDisabled={scanning || !anyInstalled} onPress={scan}>
+            <Button isDisabled={scanning || !!installing || !anyInstalled} onPress={scan}>
               {scanning ? "Scannen…" : "Scan nu"}
             </Button>
             {open.length > 0 && (

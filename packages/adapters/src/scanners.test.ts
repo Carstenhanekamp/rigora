@@ -98,7 +98,8 @@ describe("installScanner", () => {
 
   it("installs a plain binary and an archive into the tools folder", async () => {
     const bin = Buffer.from("osv");
-    expect(await installScanner("osv", { fetch: serve(bin), asset: { url: "https://example.test/osv-scanner", sha256: sha(bin), archive: false } })).toBe(join(dir, "bin", exe("osv-scanner")));
+    await installScanner("osv", { fetch: serve(bin), asset: { url: "https://example.test/osv-scanner", sha256: sha(bin), archive: false } });
+    expect(await readFile(join(dir, "bin", exe("osv-scanner")), "utf8")).toBe("osv");
 
     const src = await mkdtemp(join(tmpdir(), "rigora-src-"));
     await writeFile(join(src, exe("gitleaks")), "gl");

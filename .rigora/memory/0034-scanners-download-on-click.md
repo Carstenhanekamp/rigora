@@ -11,4 +11,4 @@ Date: 2026-12-14
 - Download on click (chosen): the app stays small, the user decides, and a changed file on GitHub is refused because its checksum does not match.
 
 ## Limit
-Semgrep's dependencies are pinned by version only, not by hash; pip fetches them from PyPI over HTTPS.
+Only Semgrep itself is pinned (by version, not hash); its dependencies follow Semgrep's own version ranges. pip fetches them from PyPI over HTTPS, wheels only (`--only-binary=:all:`), so no build code runs.

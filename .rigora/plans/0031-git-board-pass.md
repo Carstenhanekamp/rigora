@@ -1,6 +1,6 @@
 ---
 status: approved
-step: check
+step: done
 branch: feat/git-board-pass
 ---
 

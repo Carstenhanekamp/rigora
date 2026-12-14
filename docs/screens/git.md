@@ -26,4 +26,4 @@ Not shown yet: deploys and previews per host (Vercel, Coolify), *Nieuwe branch*,
 
 ## For AI tools
 
-`rigora_git` gives the same view in a few lines: the remote, the default branch, counts of branches, open pull requests and failing CI, then one line per branch with its last commit, who made it, CI and pull request. With `branch`, it gives that branch's pull request and its last 20 commits.
+`rigora_git` gives the same view in a few lines: the remote, the default branch, counts of branches, open pull requests and failing CI, then one line per branch with its last commit, who made it, CI and pull request. With `branch`, it gives that branch's pull request and its last 20 commits. With `branch` and `ci_log: true`, it gives the error lines of that branch's latest failed CI run and a link to it.

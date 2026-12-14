@@ -1,0 +1,110 @@
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:20.7077264Z  ^[[32m✓^[[39m packages/mcp/src/staging.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 20^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:21.1484212Z  ^[[32m✓^[[39m apps/desktop/sidecar/rpc.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[33m 678^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:21.1485159Z    ^[[33m^[[2m✓^[[22m^[[39m opens a project and reports the index^[[32m 300^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:21.2533490Z  ^[[32m✓^[[39m packages/adapters/src/visitors.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[33m 328^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:21.4116888Z  ^[[32m✓^[[39m packages/adapters/src/scanners.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[32m 25^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:21.6369042Z  ^[[32m✓^[[39m packages/adapters/src/lexical.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[32m 16^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:21.9098730Z  ^[[32m✓^[[39m packages/index/src/datamodel.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[32m 56^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:22.2259567Z  ^[[32m✓^[[39m packages/adapters/src/bing.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[32m 47^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:22.3423178Z (node:9184) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:22.3431634Z (Use `node --trace-warnings ...` to show where the warning was created)
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:22.5460083Z  ^[[32m✓^[[39m packages/mcp/src/security.test.ts ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[32m 201^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:22.8020089Z  ^[[32m✓^[[39m packages/core/src/issues.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[32m 45^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:22.8311043Z (node:6108) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:22.8311938Z (Use `node --trace-warnings ...` to show where the warning was created)
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:22.9974646Z  ^[[32m✓^[[39m packages/adapters/src/domains.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[32m 31^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:23.0173039Z  ^[[32m✓^[[39m packages/mcp/src/domains.test.ts ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[32m 181^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:23.3558943Z  ^[[32m✓^[[39m packages/mcp/src/visitors.test.ts ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[32m 130^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:23.5985063Z (node:7744) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:23.5986290Z (Use `node --trace-warnings ...` to show where the warning was created)
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:23.6382570Z  ^[[32m✓^[[39m packages/adapters/src/keys.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 28^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:23.9885974Z  ^[[32m✓^[[39m packages/core/src/index.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m | ^[[22m^[[33m1 skipped^[[39m^[[2m)^[[22m^[[32m 91^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:24.1751954Z  ^[[32m✓^[[39m apps/desktop/src/nav.test.ts ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[32m 4^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:24.4568248Z  ^[[32m✓^[[39m apps/desktop/src/keys.test.ts ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[32m 4^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:24.8256278Z  ^[[32m✓^[[39m packages/mcp/src/datamodel.test.ts ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[33m 1225^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:24.8257125Z    ^[[33m^[[2m✓^[[22m^[[39m reads Prisma from disk, compares with a branch through git, and answers in short lines^[[33m 1223^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4255236Z  ^[[31m❯^[[39m packages/adapters/src/index.test.ts ^[[2m(^[[22m^[[2m12 tests^[[22m^[[2m | ^[[22m^[[31m1 failed^[[39m^[[2m)^[[22m^[[33m 25452^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4256190Z    ^[[31m❯^[[39m git ^[[2m(10)^[[22m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4257009Z      ^[[33m^[[2m✓^[[22m^[[39m reads branches, lanes and who made each commit^[[33m 2986^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4258225Z      ^[[33m^[[2m✓^[[22m^[[39m adds branches only on origin, shows origin's copy when it is newer, and reads a longer period^[[33m 4284^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4259465Z      ^[[33m^[[2m✓^[[22m^[[39m keeps the commits of a merged branch on its own lane^[[33m 1607^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4260909Z      ^[[33m^[[2m✓^[[22m^[[39m gives a branch cut halfway from another only its own commits^[[33m 1603^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4261999Z      ^[[33m^[[2m✓^[[22m^[[39m keeps unpushed commits on the default branch^[[33m 2930^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4262941Z      ^[[33m^[[2m✓^[[22m^[[39m keeps main's history when a leftover branch points into it^[[33m 1294^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4264087Z ^[[31m     ^[[31m×^[[31m shows the remote's commits when main is behind, or behind and ahead^[[39m^[[33m 5774^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4265788Z      ^[[32m✓^[[39m returns nothing outside a Git repo^[[32m 44^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4266551Z      ^[[33m^[[2m✓^[[22m^[[39m joins pull requests and CI from GitHub^[[33m 2558^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4267573Z      ^[[33m^[[2m✓^[[22m^[[39m says why GitHub is off when gh fails^[[33m 2366^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4268603Z    ^[[32m✓^[[39m helpers ^[[2m(2)^[[22m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4269284Z      ^[[32m✓^[[39m reads CI from the latest run of each check^[[32m 1^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4270382Z      ^[[32m✓^[[39m names remotes and commit authors^[[32m 0^[[2mms^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4332851Z 
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4333572Z ^[[31m⎯⎯⎯⎯⎯⎯⎯^[[39m^[[1m^[[41m Failed Tests 2 ^[[49m^[[22m^[[31m⎯⎯⎯⎯⎯⎯⎯^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4333999Z 
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4339249Z ^[[41m^[[1m FAIL ^[[22m^[[49m packages/adapters/src/index.test.ts^[[2m > ^[[22mgit^[[2m > ^[[22mshows the remote's commits when main is behind, or behind and ahead
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4345792Z ^[[31m^[[1mTestTimeoutError^[[22m: Test timed out in 5000ms.
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4346870Z If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4348057Z ^[[36m ^[[2m❯^[[22m packages/adapters/src/index.test.ts:^[[2m141:3^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4415313Z     ^[[90m139|^[[39m   })^[[33m;^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4415853Z     ^[[90m140|^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4416534Z     ^[[90m141|^[[39m   it("shows the remote's commits when main is behind, or behind and ah…
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4417211Z     ^[[90m   |^[[39m   ^[[31m^^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4417927Z     ^[[90m142|^[[39m     ^[[35mconst^[[39m { dir^[[33m,^[[39m git } ^[[33m=^[[39m ^[[34mrepo^[[39m()^[[33m;^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4419146Z     ^[[90m143|^[[39m     ^[[35mconst^[[39m remote ^[[33m=^[[39m ^[[34mmkdtempSync^[[39m(^[[34mjoin^[[39m(^[[34mtmpdir^[[39m()^[[33m,^[[39m ^[[32m"rigora-remote-"^[[39m))^[[33m;^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4419903Z 
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4420280Z ^[[31m^[[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4420622Z 
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4421280Z ^[[41m^[[1m FAIL ^[[22m^[[49m packages/mcp/src/index.test.ts^[[2m > ^[[22manswers rigora_project_info in four lines
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4422185Z ^[[31m^[[1mTestTimeoutError^[[22m: Test timed out in 5000ms.
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4423257Z If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4424254Z ^[[36m ^[[2m❯^[[22m packages/mcp/src/index.test.ts:^[[2m23:1^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4469653Z     ^[[90m 21|^[[39m }
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4469869Z 
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4470077Z     ^[[90m 22|^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4532426Z ^[[2m Test Files ^[[22m ^[[1m^[[31m2 failed^[[39m^[[22m^[[2m | ^[[22m^[[1m^[[32m31 passed^[[39m^[[22m^[[90m (33)^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4534327Z     ^[[90m 23|^[[39m ^[[34mit^[[39m(^[[32m"answers rigora_project_info in four lines"^[[39m^[[33m,^[[39m ^[[35masync^[[39m () ^[[33m=>^[[39m {
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4538061Z ^[[2m      Tests ^[[22m ^[[1m^[[31m2 failed^[[39m^[[22m^[[2m | ^[[22m^[[1m^[[32m185 passed^[[39m^[[22m^[[2m | ^[[22m^[[33m2 skipped^[[39m^[[90m (189)^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4538881Z     ^[[90m   |^[[39m ^[[31m^^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4539301Z ^[[2m   Start at ^[[22m 12:42:09
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4541221Z     ^[[90m 24|^[[39m   ^[[35mconst^[[39m result ^[[33m=^[[39m ^[[35mawait^[[39m ^[[34mcall^[[39m({ path^[[33m:^[[39m ^[[32m"example-shop"^[[39m })^[[33m;^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4542249Z ^[[2m   Duration ^[[22m 28.23s^[[2m (tests 84%, import 13%, transform 3%)^[[22m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4545379Z     ^[[90m 25|^[[39m   ^[[34mexpect^[[39m(result^[[33m.^[[39misError)^[[33m.^[[39m^[[34mtoBeFalsy^[[39m()^[[33m;^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4545814Z 
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4546039Z 
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4546687Z ^[[2m    Isolate ^[[22m ^[[33m33 workers spawned^[[39m^[[2m · ~184ms startup each (spawn + environment, per file)^[[22m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4548016Z ^[[31m^[[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯^[[22m^[[39m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4549010Z ^[[2m            ^[[22m ^[[2mat least ~1.84s faster with ^[[22m^[[33misolate: false^[[39m^[[2m — reuses workers across files instead of one per file^[[22m
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4555006Z 
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4555019Z 
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4555272Z 
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4587571Z ##[error]TestTimeoutError: Test timed out in 5000ms.
+build (windows-latest)	UNKNOWN STEP	If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+build (windows-latest)	UNKNOWN STEP	 ❯ packages/adapters/src/index.test.ts:141:3
+build (windows-latest)	UNKNOWN STEP	
+build (windows-latest)	UNKNOWN STEP	
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4595461Z 
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4598067Z ##[error]TestTimeoutError: Test timed out in 5000ms.
+build (windows-latest)	UNKNOWN STEP	If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+build (windows-latest)	UNKNOWN STEP	 ❯ packages/mcp/src/index.test.ts:23:1
+build (windows-latest)	UNKNOWN STEP	
+build (windows-latest)	UNKNOWN STEP	
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.4955407Z [ELIFECYCLE] Test failed. See above for more details.
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.5952805Z ##[error]Process completed with exit code 1.
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.6141682Z Post job cleanup.
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.7632070Z Pruning is unnecessary.
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.7885468Z Post job cleanup.
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.9245999Z [command]"C:\Program Files\Git\bin\git.exe" version
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.9514326Z git version 2.56.1.windows.2
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.9567858Z Temporarily overriding HOME='D:\a\_temp\492bc145-361d-4532-b272-e2bb9c3d33b1' before making global git config changes
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.9568744Z Adding repository directory to the temporary git global config as a safe directory
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.9576447Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\rigora\rigora
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:37.9862589Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:38.0142197Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:38.4506890Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:38.4761986Z http.https://github.com/.extraheader
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:38.4796695Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:38.5091074Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:38.9922115Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:39.0208682Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:39.4646536Z Cleaning up orphan processes
+build (windows-latest)	UNKNOWN STEP	2026-12-14T12:42:39.5109042Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4, pnpm/action-setup@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

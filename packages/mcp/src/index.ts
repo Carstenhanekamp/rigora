@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
-import { API_KEYS, keyName, liveWeb, readGitOverview, readKeychain } from "@rigora/adapters";
+import { API_KEYS, keyName, liveWeb, readCiLog, readGitOverview, readKeychain } from "@rigora/adapters";
 import { buildIssues, logDecision, readIgnored, readMemory, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -18,7 +18,7 @@ import { formatTask, formatTasks, readTasks, reportTask, taskPrompt } from "./ta
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
 import { bingLine, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability } from "./findability.ts";
 import { cacheDir, ProjectIndex, readPreviews } from "@rigora/index";
-import type { Ci, ComponentInfo, GitOverview, IndexSummary, Issue, IssueArea, PreviewStatus, Structure, Who } from "@rigora/protocol";
+import type { Ci, CiLog, ComponentInfo, GitOverview, IndexSummary, Issue, IssueArea, PreviewStatus, Structure, Who } from "@rigora/protocol";
 import { z } from "zod";
 
 const frameworkLabel = { nextjs: "Next.js", unknown: "Unknown framework" } as const;
@@ -156,6 +156,12 @@ const whoText: Record<Who, string> = { you: "you", claude: "Claude Code", other:
 export function age(ms: number, now = Date.now()): string {
   const m = Math.max(0, Math.round((now - ms) / 60_000));
   return m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
+}
+
+export function formatCiLog(branch: string, log: CiLog | undefined): string {
+  if (!log) return `The latest CI run on ${branch} did not fail.`;
+  const head = `${log.workflow}${log.job ? ` / ${log.job}` : ""} failed on ${branch}: ${log.url}`;
+  return log.lines.length ? [head, "", ...log.lines].join("\n") : `${head}\nNo failed step in the log (cancelled or timed out); open the run.`;
 }
 
 // Without a branch: counts and one line per branch. With a branch: its pull request and recent commits.
@@ -305,15 +311,20 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_git",
     {
       description:
-        "Branches, open pull requests and CI of the project's Git repository: without a branch, one line per branch with its last commit, CI and pull request; with a branch, its pull request and last 20 commits.",
+        "Branches, open pull requests and CI of the project's Git repository: without a branch, one line per branch with its last commit, CI and pull request; with a branch, its pull request and last 20 commits; with a branch and ci_log, the error lines of its latest failed CI run.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         branch: z.string().optional().describe("Branch name for its commits"),
+        ci_log: z.boolean().optional().describe("With branch: the log excerpt of the latest failed CI run instead of the commits"),
       },
     },
-    async ({ path, branch }) => {
+    async ({ path, branch, ci_log }) => {
       try {
         const project = await readProject(resolve(cwd, path ?? "."));
+        if (ci_log) {
+          if (!branch) return failure(new Error("ci_log needs a branch"));
+          return text(formatCiLog(branch, await readCiLog(project.path, branch)));
+        }
         const overview = await readGit(project.path);
         if (!overview) return failure(new Error(`${project.path} is not a Git repository with commits`));
         return text(formatGit(overview, branch));

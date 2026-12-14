@@ -13,7 +13,7 @@ export { crawlSite, liveWeb, MAX_PAGES, speedOf, type Web } from "./crawl.ts";
 export { AI_MODELS, AI_PROVIDERS, askAi, judgeAnswer, parseAnswer, type AiFetch } from "./aitest.ts";
 export { BING_DAYS, BING_ERRORS, BING_KEY, bingStats } from "./bing.ts";
 export { cleanValue, findScripts, keyName, liveRybbit, readKeychain, readRybbit, RYBBIT_ERRORS, VISITOR_PERIODS, type RybbitGet } from "./visitors.ts";
-export { ciOf, findBin, GhMissing, ghRun, readGitHub, type Run } from "./github.ts";
+export { ciExcerpt, ciOf, findBin, GhMissing, ghRun, readCiLog, readGitHub, type Run } from "./github.ts";
 
 // gh answers are slow (several calls); keep each for ttl ms. Local Git is read fresh every time.
 export function cachedRun(run: Run, ttl = 60_000): Run & { clear: () => void } {

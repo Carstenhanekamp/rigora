@@ -1,4 +1,4 @@
-import type { Ci, PullRequest } from "@rigora/protocol";
+import type { Ci, CiLog, PullRequest } from "@rigora/protocol";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -82,4 +82,42 @@ export async function readGitHub(root: string, defaultBranch: string, runBranche
     () => undefined, // needs admin rights on some plans; leave it out
   );
   return { prs, ci, protected: isProtected };
+}
+
+const ANSI = /(?:\x1b|\^\[)\[[0-9;]*m/g; // gh prints the escape as a literal ^[
+const STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
+const ERROR_MARK = "##[error]";
+
+// The part of a `gh run view --log-failed` log that says why: from the first failing test or error near the end
+// up to the last error mark, at most 40 lines (the start and the last error kept); without one, the last 25 lines.
+// Lines are cut at 300 characters, so one minified line cannot flood an MCP answer.
+export function ciExcerpt(raw: string): { job?: string; lines: string[] } {
+  const rows: { text: string; error: boolean; job?: string }[] = [];
+  let job: string | undefined;
+  for (const line of raw.split(/\r?\n/)) {
+    const m = /^([^\t]*)\t[^\t]*\t(.*)$/.exec(line); // job \t step \t text
+    if (m) job = m[1];
+    const text = (m ? m[2] : line).replace(STAMP, "").replace(ANSI, "").trimEnd().slice(0, 300);
+    if (/^##\[(end)?group\]/.test(text) || (!text && !rows.at(-1)?.text)) continue;
+    rows.push(text.startsWith(ERROR_MARK) ? { text: text.slice(ERROR_MARK.length), error: true, job } : { text, error: false, job });
+  }
+  while (rows.length && !rows.at(-1)!.text) rows.pop();
+  if (!rows.length) return { job: undefined, lines: [] };
+  const last = rows.findLastIndex((r) => r.error);
+  const end = last < 0 ? rows.length - 1 : last;
+  const first = rows.findIndex((r, i) => i >= end - 60 && i < end && (r.error || /^\s*FAIL\b|error TS\d+/.test(r.text)));
+  const start = first >= 0 ? first : Math.max(0, end - 24);
+  const cut = rows.slice(start, end + 1).map((r) => r.text);
+  return { job: rows[end].job, lines: cut.length > 40 ? [...cut.slice(0, 35), "…", ...cut.slice(-4)] : cut };
+}
+
+// The log of the latest run on a branch when it failed (as runCi counts it, cancelled included), cut to the lines around the error.
+// shortcut: ghRun's 20 s timeout also covers downloading the log; give it its own timeout if large runs fail here.
+export async function readCiLog(root: string, branch: string, run: Run = ghRun): Promise<CiLog | undefined> {
+  const [failed] = JSON.parse(
+    await run(["run", "list", "--branch", branch, "--limit", "1", "--json", "databaseId,url,workflowName,status,conclusion"], root),
+  ) as { databaseId: number; url: string; workflowName: string; status?: string; conclusion?: string }[];
+  if (runCi(failed) !== "failed") return undefined;
+  const { job, lines } = ciExcerpt(await run(["run", "view", String(failed.databaseId), "--log-failed"], root));
+  return { url: failed.url, workflow: failed.workflowName, job, lines };
 }

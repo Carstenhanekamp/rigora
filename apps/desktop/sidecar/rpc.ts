@@ -1,4 +1,4 @@
-import { cachedRun, fetchRemote, ghRun, GIT_PERIODS, liveWeb, readCommitFiles, readGitOverview, secretOf, testKey } from "@rigora/adapters";
+import { cachedRun, fetchRemote, GhMissing, ghRun, GIT_PERIODS, liveWeb, readCiLog, readCommitFiles, readGitOverview, secretOf, testKey } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
@@ -134,6 +134,15 @@ const methods: Record<string, Handler> = {
     if (params?.fresh) gh.clear();
     const days = GIT_PERIODS.includes(Number(params?.days)) ? Number(params?.days) : 14;
     return (await readGitOverview(root, gh, days)) ?? null;
+  },
+  // Bouwlog (plan 0030): read on the user's click, never cached, so a new failure shows at once.
+  "ci.log": async (params) => {
+    const branch = String(params?.branch ?? "");
+    if (!branch) throw new Error("No branch");
+    const log = await readCiLog(projectRoot(), branch).catch((error: Error & { stderr?: string }) => {
+      throw new Error(error instanceof GhMissing ? "GitHub CLI (gh) niet gevonden" : /auth|login/i.test(error.stderr ?? "") ? "Niet ingelogd bij gh" : "Het log kon niet worden gelezen");
+    });
+    return log ?? null;
   },
   "issues.get": async () => {
     if (!root || !index) return null;

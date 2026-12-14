@@ -1,8 +1,12 @@
-import type { Issue, IssueArea, Project } from "@rigora/protocol";
+import type { CiLog, Issue, IssueArea, Project } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useState } from "react";
+import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
+import { call } from "./sidecar.ts";
 import { TaskDot, TasksSection, taskOf, useTasks } from "./Tasks.tsx";
+
+type LogLoad = { key: string } & ({ state: "loading" } | { state: "ready"; log: CiLog | null } | { state: "error"; message: string });
 
 export type IssuesLoad = { state: "loading" } | { state: "ready"; issues: Issue[] } | { state: "error"; message: string };
 
@@ -11,10 +15,12 @@ export const areaLabel: Record<IssueArea, string> = { structure: "Structuur", co
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 export const placeOf = (i: Issue) => [i.place.file && (i.place.line ? `${i.place.file}:${i.place.line}` : i.place.file), i.place.branch].filter(Boolean).join(" · ");
 const metaOf = (i: Issue) => [placeOf(i), i.at && ago(i.at)].filter(Boolean).join(" · ");
+const isCi = (i: Issue) => i.key.startsWith("git:ci-failed:") && !!i.place.branch;
 export const issuesPrompt = (project: string, list: Issue[]) =>
   [
     `Los ${list.length === 1 ? "dit issue" : `deze ${list.length} issues`} op in ${project}:`,
     ...list.map((i) => `- ${i.title} (${i.severity === "error" ? "fout" : "waarschuwing"}, ${areaLabel[i.area]})${placeOf(i) ? ` in ${placeOf(i)}` : ""}.`),
+    ...list.filter(isCi).map((i) => `Lees eerst het bouwlog met rigora_git (branch "${i.place.branch}", ci_log: true).`),
     "Volg de werkwijze (eigen branch, checks) en controleer daarna met rigora_list_issues dat ze weg zijn.",
   ].join("\n");
 
@@ -53,6 +59,7 @@ export function IssuesPage({
   const [failed, setFailed] = useState<{ key: string; message: string }>();
   const [copied, setCopied] = useState(false);
   const [sendFailed, setSendFailed] = useState<string>();
+  const [log, setLog] = useState<LogLoad>();
   const tasks = useTasks(project);
   const all = load.state === "ready" ? load.issues : [];
   const open = all.filter((i) => !i.ignored);
@@ -68,6 +75,17 @@ export function IssuesPage({
       () => (setSendFailed(undefined), setCopied(true), setTimeout(() => setCopied(false), 1500)),
       (error: Error) => setSendFailed(error.message),
     );
+
+  // Bouwlog: one open at a time, read on the click (plan 0030).
+  const showLog = (i: Issue) => {
+    if (log?.key === i.key) return setLog(undefined);
+    setLog({ key: i.key, state: "loading" });
+    const settle = (next: LogLoad) => setLog((cur) => (cur?.key === i.key ? next : cur));
+    call<CiLog | null>("ci.log", { branch: i.place.branch }).then(
+      (l) => settle({ key: i.key, state: "ready", log: l }),
+      (error: Error) => settle({ key: i.key, state: "error", message: error.message }),
+    );
+  };
 
   const toggle = async (i: Issue) => {
     setBusy((b) => new Set(b).add(i.key));
@@ -140,7 +158,7 @@ export function IssuesPage({
                 </div>
                 <ul className="m-0 list-none overflow-hidden rounded-(--radius-md) border border-line bg-bg p-0">
                   {rows.map((i) => (
-                    <li key={i.key} className="flex items-center gap-3.5 border-b border-line py-3 pr-3.5 pl-4.5 last:border-0">
+                    <li key={i.key} className="flex flex-wrap items-center gap-3.5 border-b border-line py-3 pr-3.5 pl-4.5 last:border-0">
                       <SeverityIcon severity={i.severity} />
                       <div className="min-w-0 flex-1">
                         <div className="font-medium">{i.title}</div>
@@ -165,6 +183,11 @@ export function IssuesPage({
                       >
                         {areaLabel[i.area]}
                       </button>
+                      {isCi(i) && (
+                        <Button variant="ghost" aria-expanded={log?.key === i.key} aria-label={`Log: ${i.title}`} onPress={() => showLog(i)}>
+                          Log
+                        </Button>
+                      )}
                       {!i.ignored &&
                         (taskOf(tasks.load, i.key) ? (
                           <span className="flex min-w-26 shrink-0 items-center gap-2 text-(length:--text-sm) text-fg-2">
@@ -179,6 +202,7 @@ export function IssuesPage({
                       <Button variant="ghost" aria-label={`${i.ignored ? "Terugzetten" : "Negeren"}: ${i.title}`} isDisabled={busy.has(i.key)} onPress={() => toggle(i)}>
                         {i.ignored ? "Terugzetten" : "Negeren"}
                       </Button>
+                      {log?.key === i.key && <CiLogView log={log} />}
                     </li>
                   ))}
                 </ul>
@@ -187,5 +211,36 @@ export function IssuesPage({
         </div>
       )}
     </>
+  );
+}
+
+function CiLogView({ log }: { log: LogLoad }) {
+  const small = "text-(length:--text-sm) text-fg-2";
+  return (
+    <div className="min-w-0 basis-full pl-7.5">
+      {log.state === "loading" ? (
+        <div className={small}>Log ophalen…</div>
+      ) : log.state === "error" ? (
+        <div role="alert" className="text-(length:--text-sm) text-error-fg">
+          {log.message}
+        </div>
+      ) : !log.log ? (
+        <div className={small}>De laatste run op deze branch is niet mislukt.</div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-3">
+            <span className={`min-w-0 flex-1 truncate ${small}`}>{[log.log.workflow, log.log.job].filter(Boolean).join(" · ")}</span>
+            <Button variant="ghost" onPress={() => openUrl(log.log!.url)}>
+              Volledige log
+            </Button>
+          </div>
+          {log.log.lines.length ? (
+            <pre className={`m-0 max-h-80 overflow-auto rounded-(--radius-sm) bg-surface p-3 text-(length:--text-xs) leading-relaxed ${mono}`}>{log.log.lines.join("\n")}</pre>
+          ) : (
+            <div className={small}>Geen mislukte stap in het log, de run is gestopt of liep te lang.</div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

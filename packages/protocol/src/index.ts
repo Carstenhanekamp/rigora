@@ -121,6 +121,14 @@ export type PreviewProps = Record<string, string | number | boolean | never[]>;
 export type PreviewStatus = { ok: true } | { ok: false; code: "screen" | "async" | "private" | "build" | "render" | "timeout" | "pending"; detail?: string };
 
 export type Ci = "passed" | "failed" | "running";
+
+// The latest failed CI run of a branch, cut to the lines around the error.
+export interface CiLog {
+  url: string;
+  workflow: string;
+  job?: string;
+  lines: string[]; // empty when the run failed without a failed step (cancelled, timed out)
+}
 export type Who = "you" | "claude" | "other";
 
 export interface GitCommit {

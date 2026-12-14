@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AI_MODELS, askAi, judgeAnswer, type AiFetch } from "./aitest.ts";
 
-const KEY = "sk-geheim-1234567890";
+const KEY = "nepsleutel".repeat(3); // obviously fake, and no literal for the secret scan
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const stub = (res: () => Response | Promise<Response>) => {
   const asked: { url: string; init: RequestInit }[] = [];

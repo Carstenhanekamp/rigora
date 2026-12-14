@@ -28,7 +28,7 @@ export type Lookup = (host: string) => Promise<string[]>;
 const dnsLookup: Lookup = (host) => lookup(host, { all: true }).then((l) => l.map((a) => a.address));
 
 // The body as text, up to max characters; the rest is never read.
-async function readCapped(r: Response, max = MAX_BODY): Promise<string> {
+export async function readCapped(r: Response, max = MAX_BODY): Promise<string> {
   if (!r.body) return "";
   const reader = r.body.getReader();
   const decoder = new TextDecoder();

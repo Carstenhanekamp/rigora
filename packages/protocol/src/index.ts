@@ -536,6 +536,25 @@ export interface FindabilityOverview {
   sites: string[]; // the saved list (plan 0025), else the automatic choice alone
   custom: boolean; // the user saved a list in .rigora/config.json
   report?: FindabilityReport; // last crawl of site
+  questions?: string[]; // test questions of site (decision 0031)
+  aitest?: AiTestRun; // the last test of site's questions
+}
+
+// AI test questions (decision 0031): the site's questions asked to AI models with the user's own keys, on a click.
+export type AiProvider = "openai" | "gemini" | "perplexity" | "anthropic";
+export interface AiAnswer {
+  provider: AiProvider;
+  mentioned?: boolean; // the answer names the site's host or brand
+  cited?: boolean; // a source on the site's host
+  others?: string[]; // other cited domains, most cited first, at most 5
+  text?: string; // the answer, cut
+  error?: string; // this cell failed; the others went on
+}
+export interface AiTestRun {
+  site: string;
+  checkedAt: number;
+  providers: AiProvider[]; // the providers that had a key
+  results: { question: string; answers: AiAnswer[] }[];
 }
 
 // Visitors (5.3): numbers from the user's own Rybbit; the API key stays in the OS keychain (decision 0022).

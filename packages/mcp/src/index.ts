@@ -562,7 +562,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_findability",
     {
       description:
-        "How findable the live site is for search engines and AI answers: health and GEO score, then one line per problem (title length, meta description, H1, canonical, sitemap, robots.txt, structured data, AI crawlers, speed) with the pages it hits and the file to change. With page, that page's rules. With several sites (set in Rigora, at most 5), one line per site first; site picks one, default the first. Reads the live site; results are at most a day old unless fresh is set (a crawl takes up to a minute).",
+        "How findable the live site is for search engines and AI answers: health and GEO score, then one line per problem (title length, meta description, H1, canonical, sitemap, robots.txt, structured data, AI crawlers, speed) with the pages it hits and the file to change. With page, that page's rules. With several sites (set in Rigora, at most 5), one line per site first; site picks one, default the first. Reads the live site; results are at most a day old unless fresh is set (a crawl takes up to a minute). When the site's AI test questions were tested in Rigora, one line with how often AI answers mentioned it; this tool never runs those tests.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         site: z.string().optional().describe('One of the configured sites, as URL or host, for example "docs.example.com"'),
@@ -656,6 +656,6 @@ export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnv
 export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, STEPS, stepLabel, syncAgents } from "./workflow.ts";
 export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, readVisitors } from "./visitors.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
-export { cleanSites, currentReport, formatFindability, isFindStale, MAX_SITES, readFindability, readFindabilityReports, refreshFindability, setKeyword, setSites, sitesOf, sourcesOf } from "./findability.ts";
+export { cleanQuestions, cleanSites, currentReport, formatFindability, isFindStale, MAX_QUESTIONS, MAX_SITES, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sitesOf, sourcesOf, testAi } from "./findability.ts";
 export { formatPackages, installRecipe, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

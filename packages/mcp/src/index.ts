@@ -656,6 +656,6 @@ export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnv
 export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, STEPS, stepLabel, syncAgents } from "./workflow.ts";
 export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, readVisitors } from "./visitors.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
-export { cleanSites, currentReport, formatFindability, isFindStale, MAX_SITES, readFindability, readFindabilityReports, refreshFindability, setSites, sitesOf, sourcesOf } from "./findability.ts";
+export { cleanSites, currentReport, formatFindability, isFindStale, MAX_SITES, readFindability, readFindabilityReports, refreshFindability, setKeyword, setSites, sitesOf, sourcesOf } from "./findability.ts";
 export { formatPackages, installRecipe, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

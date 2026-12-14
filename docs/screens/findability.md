@@ -4,7 +4,7 @@ How well search engines and AI answers can find the live site, per page and for 
 
 ## Where the data comes from
 
-- **The sites**: the list you set with *Sites* in the top bar, at most 5 addresses, saved in `.rigora/config.json` under `findability.sites` and shared through Git. Each entry is an `https://` or `http://` address, kept as its origin (`https://voorbeeld.nl/blog` becomes `https://voorbeeld.nl`); `www.voorbeeld.nl` and `voorbeeld.nl` count as one site. Rigora refuses anything else, in the app and in the sidecar; a hand-edited list is cleaned when read.
+- **The sites**: the list you set with the site menu in the top bar (*Sites beheren…*), at most 5 addresses, saved in `.rigora/config.json` under `findability.sites` and shared through Git. Each entry is an `https://` or `http://` address, kept as its origin (`https://voorbeeld.nl/blog` becomes `https://voorbeeld.nl`); `www.voorbeeld.nl` and `voorbeeld.nl` count as one site. Rigora refuses anything else, in the app and in the sidecar; a hand-edited list is cleaned when read.
 - **Without a list**: the production URL on Hosting, else the domains on Domeinen in order: the first whose home page serves HTML, else the first that answers. The *Sites* dialog starts with that choice; nothing changes until you save. Without any address, the screen asks for one.
 - **The crawl**: `robots.txt`, `sitemap.xml` (the ones robots.txt names, else `/sitemap.xml`, one level of sitemap index), `llms.txt`, the home page over `http://`, and the pages: the home page, the static routes from the project index and the sitemap's pages, at most 50, four at a time. Sitemaps and redirects are only followed on the site's own host (with or without `www.`), and never to a loopback or private address. A site whose own name points to a loopback, private or link-local address is not crawled at all.
 - **Speed**: PageSpeed Insights without a key, for the home page only, on mobile, and only when you click *Crawlen* or *Opnieuw crawlen* (or ask the MCP tool with `fresh`). Field data from real visitors when Google has it, else one lab run. Without a key Google shares a small daily quota between everyone, so speed is often *Onbekend*; the rest of the crawl does not depend on it.
@@ -19,12 +19,14 @@ How well search engines and AI answers can find the live site, per page and for 
 No source code, file contents or project data leave the computer. The report stays in Rigora's cache folder.
 - **Where a page lives**: its route in the index. A dynamic route that reads a Payload collection is *CMS* (the collection is named), anything else is *Code* (the route file). *Open in editor* opens that file.
 
-Every site has its own crawl and its own report. With more than one site, the top bar has a switch (up to 3 sites side by side, a list above that); the automatic crawl only runs for the site shown. Rigora crawls again when the last crawl is older than a day (without PageSpeed), or on *Opnieuw crawlen*. The last report stays in Rigora's cache folder, on this computer only. Speed shows *Niet gemeten* until you click.
+Every site has its own crawl and its own report. The top bar has the tabs (on narrow windows they sit above the content), the site menu and *Opnieuw crawlen*; the automatic crawl only runs for the site shown. Rigora crawls again when the last crawl is older than a day (without PageSpeed), or on *Opnieuw crawlen*. The last report stays in Rigora's cache folder, on this computer only. Speed shows *Niet gemeten* until you click.
 
 ## Tabs
 
 - **Overzicht**: health (the mean SEO score of the indexable pages), pages, problems, AI search crawlers, Core Web Vitals; *Eerst oplossen* with the problems by impact; *Bronnen* with what was read and what is not connected.
-- **Pagina's**: every crawled page with its status (Indexeerbaar, Uitgesloten with noindex, Doorgestuurd, Fout) and SEO and GEO score. The detail shows the Google snippet, the title and description length, every rule per group, the structured data and where the page lives.
+- **Pagina's**: every crawled page with its status (Indexeerbaar, Uitgesloten with noindex, Doorgestuurd, Fout) and SEO and GEO score. The detail shows the Google snippet, the title and description length, the SEO and GEO score, the focus keyword, every rule per group, the structured data and where the page lives.
+- **Focus-zoekterm**: what the page should be found on. Saved when you leave the field or press Enter, in `.rigora/config.json` under `findability.keywords` (per site and page path, at most 100 characters; empty removes it). With a keyword, two rules join Zoekmachines: every word of it in the title, and in the meta description (case and accents ignored, a warning each). They count in the page's SEO score and the health, not on the Issues page.
+- **Naar Claude**: on every problem and every failing rule; copies a short prompt with the problem, the pages, the file and the keyword, to paste in Claude Code.
 - **Techniek**: crawled URLs, errors and warnings with the pages they hit, Core Web Vitals; problems per category, and the site checks that passed.
 - **AI-zichtbaarheid**: which AI crawlers robots.txt allows (training crawlers are shown, never counted as a problem), llms.txt, structured data, the GEO score and the signals AI answers use.
 
@@ -53,7 +55,7 @@ Every problem is one issue on the Issues page (source *findability*), with all p
 
 ## MCP
 
-`rigora_findability({ site?, page?, fresh? })`: one line with health and GEO, one line per problem with its pages and file, then AI crawlers, llms.txt and speed. With `page`, that page's rules. With several sites, one line per site comes first; `site` (a URL or host from the list) picks one, default the first. The list itself is set only in Rigora. On in the Bouwen and Uitrollen profiles.
+`rigora_findability({ site?, page?, fresh? })`: one line with health and GEO, one line per problem with its pages and file, then AI crawlers, llms.txt and speed. With `page`, that page's rules and its focus keyword. With several sites, one line per site comes first; `site` (a URL or host from the list) picks one, default the first. The list itself is set only in Rigora. On in the Bouwen and Uitrollen profiles.
 
 ## Not yet
 

@@ -187,7 +187,7 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
               </div>
             )}
             {adding && addForm}
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-px overflow-hidden rounded-(--radius-md) border border-line bg-line">
+            <div className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-px overflow-hidden rounded-(--radius-md) border border-line bg-line">
               {tiles.map((t) => (
                 <div key={t.label} className="bg-bg px-4 py-3">
                   <div className="text-(length:--text-sm) font-medium text-fg-2">{t.label}</div>

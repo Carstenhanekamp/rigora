@@ -6,7 +6,7 @@ import { buildIssues, updateConfig, withIgnored } from "@rigora/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { cleanSites, currentReport, FIND_TTL, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability, setSites, sourcesOf } from "./findability.ts";
+import { cleanSites, currentReport, FIND_TTL, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability, setKeyword, setSites, sourcesOf } from "./findability.ts";
 import { createMcpServer } from "./index.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-find-cache-"));
@@ -211,4 +211,27 @@ describe("several sites (plan 0025)", () => {
     expect(isFindStale(await readFindability(root, "docs.voorbeeld.nl"), Date.now())).toBe(false);
     expect(isFindStale(await readFindability(root), Date.now())).toBe(true); // the first site was not crawled
   });
+});
+
+it("saves a focus keyword per site and page; its rules count in the score, not on the Issues page", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rigora-find-kw-"));
+  await updateConfig(root, "environments", () => [{ kind: "production", target: "vercel", url: "https://voorbeeld.nl" }]);
+  await refreshFindability(root, routes, web);
+  const before = (await readFindability(root)).report!.pages.find((p) => p.path === "/")!;
+  const o = await setKeyword(root, "voorbeeld.nl", "/", "  Gereedschap   hout ");
+  const home = o.report!.pages.find((p) => p.path === "/")!;
+  expect(home.keyword).toBe("Gereedschap hout");
+  expect(home.rules.filter((r) => r.id.startsWith("kw-")).map((r) => `${r.id}:${r.state}`)).toEqual(["kw-title:ok", "kw-description:warning"]);
+  expect(home.seo).toBe(before.seo! - 7);
+  expect(formatFindability(o, "/")).toContain("Focus keyword: Gereedschap hout");
+  expect((await readFindabilityReports(root))[0].issues.some((i) => i.rule.startsWith("kw-"))).toBe(false);
+  // Another page keeps its own; an empty one removes it.
+  await setKeyword(root, undefined, "/blog/hamer", "hamer");
+  const cleared = await setKeyword(root, "https://voorbeeld.nl", "/", "");
+  expect(cleared.report!.pages.find((p) => p.path === "/")!.keyword).toBeUndefined();
+  expect(cleared.report!.pages.find((p) => p.path === "/blog/hamer")!.keyword).toBe("hamer");
+  await expect(setKeyword(root, undefined, "geen-pad", "x")).rejects.toThrow("Geen pad");
+  await expect(setKeyword(root, undefined, "/blog/hamer", null)).rejects.toThrow("Geen zoekterm"); // never a silent delete
+  await expect(setKeyword(root, undefined, "/", "x".repeat(101))).rejects.toThrow("hoogstens 100");
+  await expect(setKeyword(root, "ander.example", "/", "x")).rejects.toThrow("geen van de sites");
 });

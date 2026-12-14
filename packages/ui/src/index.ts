@@ -6,3 +6,4 @@ export { Sidebar, type NavItem, type NavSection, type SidebarProps } from "./Sid
 export { TopBar } from "./TopBar.tsx";
 export { Switch } from "./Switch.tsx";
 export { Dialog } from "./Dialog.tsx";
+export { MenuButton } from "./MenuButton.tsx";

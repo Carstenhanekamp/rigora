@@ -1,5 +1,5 @@
 import { crawlSite, domainOf, liveWeb, type Web } from "@rigora/adapters";
-import { buildReport, type SourceOf } from "@rigora/checks";
+import { buildReport, withKeywords, type SourceOf } from "@rigora/checks";
 import { readConfig, updateConfig, writeJson } from "@rigora/core";
 import { cacheDir, matchesRoute } from "@rigora/index";
 import type { FindabilityOverview, FindabilityReport, FindIssue, StructureRoute } from "@rigora/protocol";
@@ -67,6 +67,36 @@ export async function setSites(root: string, input: unknown): Promise<string[]> 
   return sites;
 }
 
+// Focus keywords (board VindPaginas): findability.keywords in config.json, per site and page path.
+const MAX_KEYWORD = 100;
+const isRecord = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+async function readKeywords(root: string, site: string): Promise<Record<string, string>> {
+  const all = ((await readConfig(root).catch((): Record<string, unknown> => ({}))).findability as { keywords?: unknown } | undefined)?.keywords;
+  const mine = isRecord(all) ? all[site] : undefined;
+  if (!isRecord(mine)) return {};
+  return Object.fromEntries(Object.entries(mine).filter((e): e is [string, string] => typeof e[1] === "string" && e[1].length <= MAX_KEYWORD && e[0].startsWith("/")));
+}
+
+// keyword "" removes it. site: one of the list, as in readFindability.
+export async function setKeyword(root: string, site: unknown, path: unknown, keyword: unknown): Promise<FindabilityOverview> {
+  const { sites } = await readFindability(root);
+  const target = typeof site === "string" && site ? pickSite(sites, site) : sites[0];
+  if (!target) throw new Error("Geen site");
+  if (typeof path !== "string" || !path.startsWith("/") || path.length > 500) throw new Error("Geen pad van een pagina");
+  if (typeof keyword !== "string") throw new Error("Geen zoekterm");
+  const kw = keyword.trim().replace(/\s+/g, " ");
+  if (kw.length > MAX_KEYWORD) throw new Error(`Een zoekterm is hoogstens ${MAX_KEYWORD} tekens`);
+  await updateConfig(root, "findability", (old) => {
+    const f = isRecord(old) ? old : {};
+    const all = isRecord(f.keywords) ? f.keywords : {};
+    const { [path]: _, ...rest } = isRecord(all[target]) ? all[target] : {};
+    const mine = kw ? { ...rest, [path]: kw } : rest;
+    const { [target]: __, ...others } = all;
+    return { ...f, keywords: Object.keys(mine).length ? { ...others, [target]: mine } : others };
+  });
+  return readFindability(root, target);
+}
+
 // The production address from Hosting; without it, the domains from Domeinen in order (at most 5).
 export async function sitesOf(root: string): Promise<{ production?: string; domains: string[] }> {
   const prod = (await readEnvironments(root).catch(() => [])).find((e) => e.kind === "production" && e.url && isUrl(e.url))?.url;
@@ -90,7 +120,7 @@ export async function readFindability(root: string, site?: string): Promise<Find
   const sites = saved ?? [await autoSite(root)].filter((s): s is string => !!s);
   const shown = site ? pickSite(sites, site) : sites[0];
   const report = shown ? await readCache(root, shown) : undefined;
-  return { site: shown, sites, custom: !!saved, ...(report ? { report } : {}) };
+  return { site: shown, sites, custom: !!saved, ...(report ? { report: withKeywords(report, await readKeywords(root, report.site)) } : {}) };
 }
 
 export function pickSite(sites: string[], site: string): string {
@@ -190,7 +220,7 @@ export function formatFindability(o: FindabilityOverview, page?: string, now = D
     if (!p) return `No page ${page} in the last crawl. Pages: ${r.pages.slice(0, 30).map((x) => x.path).join(", ")}`;
     const head = `${p.path} · ${p.state === "ok" ? `SEO ${p.seo} · GEO ${p.geo}` : p.state === "redirect" ? `redirects to ${p.to}` : p.state === "noindex" ? "noindex" : `status ${p.status}`}${p.source ? ` · ${p.source.kind === "cms" ? `CMS ${p.source.collection}, ` : ""}${p.source.file}` : ""}`;
     const mark = { ok: "ok  ", warning: "warn", error: "FAIL" } as const;
-    return [head, ...(p.title ? [`Title: ${p.title}`] : []), ...(p.description ? [`Description: ${p.description}`] : []), ...(p.schema.length ? [`Structured data: ${p.schema.join(", ")}`] : []), ...p.rules.map((x) => `${mark[x.state]}  ${x.text}`)].join("\n");
+    return [head, ...(p.keyword ? [`Focus keyword: ${p.keyword}`] : []), ...(p.title ? [`Title: ${p.title}`] : []), ...(p.description ? [`Description: ${p.description}`] : []), ...(p.schema.length ? [`Structured data: ${p.schema.join(", ")}`] : []), ...p.rules.map((x) => `${mark[x.state]}  ${x.text}`)].join("\n");
   }
   const scored = r.pages.filter((p) => p.state === "ok").length;
   const errors = r.issues.filter((i) => i.severity === "error").length;

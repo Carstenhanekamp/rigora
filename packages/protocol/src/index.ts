@@ -488,6 +488,7 @@ export interface FindPage {
   seo?: number;
   geo?: number;
   source?: { kind: "code" | "cms"; file: string; collection?: string };
+  keyword?: string; // focus keyword the user set in Rigora (.rigora/config.json)
 }
 
 export interface FindIssue {

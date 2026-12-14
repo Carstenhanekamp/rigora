@@ -3,7 +3,7 @@ import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnore
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
 import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigora/mcp";
-import { readFindability, readFindabilityReports, refreshFindability, setSites } from "@rigora/mcp";
+import { readFindability, readFindabilityReports, refreshFindability, setKeyword, setSites } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
@@ -218,6 +218,8 @@ const methods: Record<string, Handler> = {
     const sites = await setSites(dir, params?.sites);
     return readFindability(dir, sites[0]);
   },
+  // Focus keyword of one page (board VindPaginas); "" removes it.
+  "findability.keyword": async (params) => setKeyword(projectRoot(), params?.site, params?.path, params?.keyword),
   // { speed: true } only from a click: then the home page's address also goes to PageSpeed Insights.
   "findability.check": async (params) => {
     const dir = projectRoot();

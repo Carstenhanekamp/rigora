@@ -1,0 +1,262 @@
+import type { AiAnswer, AiProvider, AiTestRun, FindabilityOverview } from "@rigora/protocol";
+import { Badge, Button, PanelState } from "@rigora/ui";
+import { useEffect, useState, type FormEvent } from "react";
+import { Card } from "./Findability.tsx";
+import { ago } from "./Git.tsx";
+import { readKey } from "./keys.ts";
+import { call } from "./sidecar.ts";
+
+// Board VindAI, Testvragen (decision 0031): the site's questions asked to AI models with the user's own keys, only on a click.
+
+export const AI_PROVIDERS: AiProvider[] = ["openai", "gemini", "perplexity", "anthropic"];
+const providerName: Record<AiProvider, string> = { openai: "ChatGPT", gemini: "Gemini", perplexity: "Perplexity", anthropic: "Claude" };
+const MAX_QUESTIONS = 10; // the sidecar checks these too
+const MAX_QUESTION = 200;
+const mono = "font-(family-name:--font-mono)";
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e)); // invoke rejects with a string
+
+// The keys Instellingen stores in the OS keychain. A keychain that cannot be read counts as no key.
+export async function readAiKeys(): Promise<Partial<Record<AiProvider, string>>> {
+  const keys = await Promise.all(AI_PROVIDERS.map((p) => readKey(p).catch(() => undefined)));
+  return Object.fromEntries(AI_PROVIDERS.flatMap((p, i) => (keys[i] ? [[p, keys[i]]] : [])));
+}
+
+const answered = (run?: AiTestRun) => (run?.results ?? []).flatMap((r) => r.answers).filter((a): a is AiAnswer => !!a && !a.error);
+
+// Tile "Genoemd in antwoorden": share of the last test's answers that name the site.
+export function aiTile(run: AiTestRun | undefined, testing?: { done: number; total: number }) {
+  const all = answered(run);
+  const sub = testing ? `testen… ${testing.done} van ${testing.total}` : run && all.length ? `${run.providers.length} ${run.providers.length === 1 ? "model" : "modellen"} · ${ago(run.checkedAt)}` : "nog niet getest";
+  return { label: "Genoemd in antwoorden", value: all.length ? `${all.filter((a) => a.mentioned).length} van ${all.length}` : "–", sub };
+}
+
+function Cell({ a }: { a?: AiAnswer }) {
+  if (!a) return <span className="text-fg-3">–</span>;
+  if (a.error)
+    return (
+      <span className="block max-w-[140px] truncate text-(length:--text-sm) text-error-fg" title={a.error}>
+        {a.error}
+      </span>
+    );
+  return a.cited ? <Badge tone="live">Geciteerd</Badge> : a.mentioned ? <Badge tone="live">Genoemd</Badge> : <Badge>Niet</Badge>;
+}
+
+function QuestionInput({ id, initial = "", label, busy, onSave, onCancel }: { id: string; initial?: string; label: string; busy: boolean; onSave: (q: string) => void; onCancel?: () => void }) {
+  const [value, setValue] = useState(initial);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (value.trim()) onSave(value.trim());
+  };
+  return (
+    <form onSubmit={submit} className="flex items-center gap-2">
+      <label htmlFor={id} className="sr-only">
+        {label}
+      </label>
+      <input
+        id={id}
+        autoFocus
+        value={value}
+        maxLength={MAX_QUESTION}
+        disabled={busy}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && onCancel?.()}
+        placeholder="Wat is de beste … in …?"
+        className="h-(--size-button) min-w-0 flex-1 rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4 disabled:bg-surface"
+      />
+      <Button type="submit" isDisabled={busy || !value.trim()}>
+        {label}
+      </Button>
+      {onCancel && (
+        <Button variant="ghost" isDisabled={busy} onPress={onCancel}>
+          Annuleren
+        </Button>
+      )}
+    </form>
+  );
+}
+
+export function AiQuestions({ d, keys, failed, onSaved, onNavigate }: { d: FindabilityOverview; keys?: AiProvider[]; failed?: string; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
+  const questions = d.questions ?? [];
+  const run = d.aitest;
+  const [sel, setSel] = useState<string>();
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const [open, setOpen] = useState<AiProvider>();
+  useEffect(() => (setEditing(false), setOpen(undefined)), [sel]);
+
+  const save = async (next: string[], select?: string) => {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      onSaved(await call<FindabilityOverview>("findability.questions", { site: d.site, questions: next }));
+      setAdding(false);
+      setEditing(false);
+      setSel(select);
+    } catch (e) {
+      setProblem(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (keys && !keys.length)
+    return (
+      <Card title="Testvragen">
+        <PanelState title="Geen AI-modellen ingesteld" text="De AI-modellen en hun API-sleutels stel je in bij Instellingen. Daarna stel je hier testvragen aan ChatGPT, Gemini, Perplexity en Claude.">
+          <Button variant="primary" onPress={() => onNavigate("settings")}>
+            Naar Instellingen
+          </Button>
+        </PanelState>
+      </Card>
+    );
+
+  const cur = questions.includes(sel ?? "") ? sel! : questions[0];
+  const answers = run?.results.find((r) => r.question === cur)?.answers ?? [];
+  const full = questions.length >= MAX_QUESTIONS;
+  const add = adding && <QuestionInput id="question-add" label="Toevoegen" busy={busy} onSave={(q) => save([...questions, q], q)} onCancel={() => setAdding(false)} />;
+  const alert = (problem || failed) && (
+    <div role="alert" className="text-(length:--text-sm) text-error-fg">
+      {problem ?? failed}
+    </div>
+  );
+
+  if (!questions.length)
+    return (
+      <Card title="Testvragen">
+        {adding ? (
+          <div className="flex flex-col gap-2 p-4">
+            {add}
+            {alert}
+          </div>
+        ) : (
+          <PanelState title="Nog geen testvragen" text="Een testvraag is wat een klant aan een AI-assistent zou vragen. Rigora kijkt of het antwoord je site noemt of als bron geeft.">
+            <Button variant="primary" onPress={() => setAdding(true)}>
+              Testvraag toevoegen
+            </Button>
+          </PanelState>
+        )}
+      </Card>
+    );
+
+  return (
+    <div className="flex flex-wrap items-start gap-3">
+      <div className="min-w-0 flex-[999_1_480px]">
+        <Card
+          title="Testvragen"
+          detail={
+            <Button variant="ghost" isDisabled={full || busy} onPress={() => setAdding(true)}>
+              {full ? `Hoogstens ${MAX_QUESTIONS}` : "Testvraag toevoegen"}
+            </Button>
+          }
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] border-collapse text-left">
+              <thead>
+                <tr className="text-(length:--text-sm) text-fg-2">
+                  <th scope="col" className="px-4 py-2 font-medium">
+                    Vraag
+                  </th>
+                  {AI_PROVIDERS.map((p) => (
+                    <th key={p} scope="col" className="w-[13%] px-2 py-2 font-medium">
+                      {providerName[p]}
+                      {keys && !keys.includes(p) && <span className="block font-normal text-fg-3">Niet ingesteld</span>}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {questions.map((q) => {
+                  const on = q === cur;
+                  const row = run?.results.find((r) => r.question === q)?.answers ?? [];
+                  return (
+                    <tr key={q} className={`border-t border-line ${on ? "bg-surface-hover" : "hover:bg-surface"}`}>
+                      <th scope="row" className="px-4 py-2 font-normal">
+                        <button type="button" aria-pressed={on} onClick={() => setSel(q)} className="w-full cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4">
+                          {q}
+                        </button>
+                      </th>
+                      {AI_PROVIDERS.map((p) => (
+                        <td key={p} className="px-2 py-2">
+                          {(!keys || keys.includes(p) || row.some((a) => a?.provider === p)) && <Cell a={row.find((a) => a?.provider === p)} />}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {(add || alert) && (
+            <div className="flex flex-col gap-2 border-t border-line px-4 py-3">
+              {add}
+              {alert}
+            </div>
+          )}
+        </Card>
+      </div>
+      <div className="min-w-0 flex-[1_1_300px]">
+        <Card
+          title="Vraag"
+          detail={
+            !editing && (
+              <span className="flex gap-1">
+                <Button variant="ghost" isDisabled={busy} onPress={() => setEditing(true)}>
+                  Bewerken
+                </Button>
+                <Button variant="ghost" isDisabled={busy} onPress={() => save(questions.filter((q) => q !== cur))}>
+                  Verwijderen
+                </Button>
+              </span>
+            )
+          }
+        >
+          <div className="border-b border-line px-4 py-3">
+            {editing ? (
+              <QuestionInput key={cur} id="question-edit" initial={cur} label="Opslaan" busy={busy} onSave={(q) => save(questions.map((x) => (x === cur ? q : x)), q)} onCancel={() => setEditing(false)} />
+            ) : (
+              <p className="m-0 font-medium">{cur}</p>
+            )}
+          </div>
+          {answers.length ? (
+            <ul className="m-0 list-none p-0">
+              {answers.map((a) => (
+                <li key={a.provider} className="border-t border-line px-4 py-2.5 first:border-t-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{providerName[a.provider]}</span>
+                    <span className="ml-auto">
+                      <Cell a={a} />
+                    </span>
+                  </div>
+                  {!a.error && (
+                    <>
+                      <div className="mt-0.5 text-(length:--text-sm) text-fg-2">
+                        {a.mentioned ? "Noemt je site" : "Noemt je site niet"} · {a.cited ? "geeft je site als bron" : "niet als bron"}
+                      </div>
+                      {!!a.others?.length && (
+                        <div className="mt-0.5 truncate text-(length:--text-sm) text-fg-2">
+                          Ook: <span className={mono}>{a.others.join(", ")}</span>
+                        </div>
+                      )}
+                      {a.text && (
+                        <>
+                          <Button variant="ghost" className="-ml-3 mt-1" aria-expanded={open === a.provider} onPress={() => setOpen(open === a.provider ? undefined : a.provider)}>
+                            {open === a.provider ? "Antwoord verbergen" : "Antwoord bekijken"}
+                          </Button>
+                          {open === a.provider && <p className="m-0 mt-1 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-(--radius-sm) bg-surface px-3 py-2 text-(length:--text-sm)">{a.text}</p>}
+                        </>
+                      )}
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="m-0 px-4 py-3 text-(length:--text-sm) text-fg-2">Nog niet getest. Klik op Nu testen.</p>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}

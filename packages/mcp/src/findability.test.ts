@@ -6,7 +6,7 @@ import { buildIssues, updateConfig, withIgnored } from "@rigora/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { bingLine, cleanSites, currentReport, FIND_TTL, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability, setKeyword, setSites, sourcesOf } from "./findability.ts";
+import { bingLine, cleanQuestions, cleanSites, currentReport, FIND_TTL, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sourcesOf, testAi, type AskAi } from "./findability.ts";
 import { createMcpServer } from "./index.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-find-cache-"));
@@ -236,6 +236,63 @@ it("saves a focus keyword per site and page; its rules count in the score, not o
   await expect(setKeyword(root, undefined, "/blog/hamer", null)).rejects.toThrow("Geen zoekterm"); // never a silent delete
   await expect(setKeyword(root, undefined, "/", "x".repeat(101))).rejects.toThrow("hoogstens 100");
   await expect(setKeyword(root, "ander.example", "/", "x")).rejects.toThrow("geen van de sites");
+});
+
+describe("AI test questions (decision 0031)", () => {
+  it("cleans the list: text, at most 200 characters, at most 10, no empties or duplicates", () => {
+    expect(cleanQuestions(["  Waar koop ik\n een hamer? ", "", "waar koop ik een hamer?", "Tweede"])).toEqual(["Waar koop ik een hamer?", "Tweede"]);
+    expect(() => cleanQuestions("vraag")).toThrow("Geen lijst");
+    expect(() => cleanQuestions([1])).toThrow("tekst");
+    expect(() => cleanQuestions(["x".repeat(201)])).toThrow("hoogstens 200");
+    expect(() => cleanQuestions(Array.from({ length: 11 }, (_, i) => `Vraag ${i}`))).toThrow("Hoogstens 10");
+  });
+
+  it("asks every question to every provider with a key, two at a time, and keeps the last test per site", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rigora-find-ai-"));
+    await setSites(root, ["https://voorbeeld.nl", "https://docs.voorbeeld.nl"]);
+    await expect(testAi(root, undefined, { openai: "sk-openai-12345678" })).rejects.toThrow("Geen testvragen");
+    const o = await setQuestions(root, "voorbeeld.nl", ["Waar koop ik een hamer?", "Beste zaag?"]);
+    expect(o.questions).toEqual(["Waar koop ik een hamer?", "Beste zaag?"]);
+    expect((await readFindability(root, "docs.voorbeeld.nl")).questions).toBeUndefined(); // per site
+    await expect(testAi(root, undefined, { openai: "" })).rejects.toThrow("Geen sleutels");
+
+    const keys = { openai: "sk-openai-12345678", anthropic: "sk-ant-12345678", gemini: 42 };
+    let busy = 0;
+    let most = 0;
+    const progress: number[] = [];
+    const ask: AskAi = async (provider, key, question) => {
+      most = Math.max(most, ++busy);
+      await new Promise((r) => setTimeout(r, 5));
+      busy--;
+      expect(key).toBe(keys[provider as "openai" | "anthropic"]);
+      if (provider === "anthropic" && question === "Beste zaag?") throw new Error(`boom ${key}`);
+      return provider === "openai" ? { text: "Bij Voorbeeld", hosts: ["www.voorbeeld.nl", "gids.example"] } : { text: "Elders", hosts: ["gids.example"] };
+    };
+    const tested = await testAi(root, "voorbeeld.nl", keys, (p) => progress.push(p.done), ask);
+    expect(most).toBe(2);
+    expect(progress).toEqual([1, 2, 3, 4]);
+    const run = tested.aitest!;
+    expect(run.providers).toEqual(["openai", "anthropic"]); // gemini's key was no string
+    expect(run.results[0].answers).toEqual([
+      { provider: "openai", mentioned: true, cited: true, others: ["gids.example"], text: "Bij Voorbeeld" },
+      { provider: "anthropic", mentioned: false, cited: false, others: ["gids.example"], text: "Elders" },
+    ]);
+    expect(run.results[1].answers[1]).toEqual({ provider: "anthropic", error: "boom …" }); // the key never lands in the cache
+    expect(formatFindability({ ...tested, report: undefined }, undefined, run.checkedAt)).not.toContain("AI answers"); // no crawl yet: only that
+    // Read back from the cache; a removed question drops out of the counts.
+    const after = await setQuestions(root, undefined, ["Beste zaag?"]);
+    expect(after.aitest!.results.map((r) => r.question)).toEqual(["Beste zaag?"]);
+    expect((await readFindability(root)).aitest!.checkedAt).toBe(run.checkedAt);
+  });
+
+  it("shows one MCP line with the last test", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rigora-find-ai-mcp-"));
+    await updateConfig(root, "environments", () => [{ kind: "production", target: "vercel", url: "https://voorbeeld.nl" }]);
+    await refreshFindability(root, routes, web);
+    await setQuestions(root, undefined, ["Vraag één", "Vraag twee"]);
+    const o = await testAi(root, undefined, { openai: "sk-openai-12345678", perplexity: "pplx-12345678" }, undefined, async (p, _k, q) => ({ text: p === "openai" && q === "Vraag één" ? "voorbeeld.nl" : "niets", hosts: p === "perplexity" ? ["voorbeeld.nl"] : [] }));
+    expect(formatFindability(o, undefined, o.aitest!.checkedAt)).toContain("AI answers to 2 test questions: mentioned in 1 of 4, cited in 2 (ChatGPT 1/2, Perplexity 0/2) · 0 min ago");
+  });
 });
 
 it("adds one Bing line with clicks, impressions and the top 3 queries when a key is set", async () => {

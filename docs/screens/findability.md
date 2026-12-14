@@ -18,6 +18,7 @@ How well search engines and AI answers can find the live site, per page and for 
 | Automatic crawl (first visit, or the last crawl is older than a day) | the site's own host only | plain GET requests for the files and pages above, as a crawler with the user agent `Rigora` |
 | *Crawlen* / *Opnieuw crawlen* click, or MCP with `fresh` | the site's own host, and `www.googleapis.com` (PageSpeed Insights) | the same GET requests; Google gets the home page's public address and, when set, your own PageSpeed key, nothing else |
 | Overzicht tab or `rigora_findability`, only when a Bing key is set, at most once an hour per site | `ssl.bing.com` (Bing Webmaster API) | the site's URL and your API key (in the query string, as Bing asks); GET only |
+| *Nu testen* click on AI-zichtbaarheid, never automatic, never from MCP | `api.openai.com`, `generativelanguage.googleapis.com`, `api.perplexity.ai`, `api.anthropic.com`: only the providers whose key is set in Instellingen | the text of each test question, with that provider's key; nothing else about the project or the site |
 
 No source code, file contents or project data leave the computer. The report stays in Rigora's cache folder.
 - **Where a page lives**: its route in the index. A dynamic route that reads a Payload collection is *CMS* (the collection is named), anything else is *Code* (the route file). *Open in editor* opens that file.
@@ -31,7 +32,20 @@ Every site has its own crawl and its own report. The top bar has the tabs (on na
 - **Focus-zoekterm**: what the page should be found on. Saved when you leave the field or press Enter, in `.rigora/config.json` under `findability.keywords` (per site and page path, at most 100 characters; empty removes it). With a keyword, two rules join Zoekmachines: every word of it in the title, and in the meta description (case and accents ignored, a warning each). They count in the page's SEO score and the health, not on the Issues page.
 - **Naar Claude**: on every problem and every failing rule; copies a short prompt with the problem, the pages, the file and the keyword, to paste in Claude Code.
 - **Techniek**: crawled URLs, errors and warnings with the pages they hit, Core Web Vitals; problems per category, and the site checks that passed.
-- **AI-zichtbaarheid**: which AI crawlers robots.txt allows (training crawlers are shown, never counted as a problem), llms.txt, structured data, the GEO score and the signals AI answers use.
+- **AI-zichtbaarheid**: which AI crawlers robots.txt allows (training crawlers are shown, never counted as a problem), llms.txt, structured data, the GEO score and the signals AI answers use, and the test questions below.
+
+## Test questions (AI-zichtbaarheid)
+
+What a customer would ask an AI assistant, asked to ChatGPT, Gemini, Perplexity and Claude with web search on, using your own API keys (decision 0031).
+
+- **The questions**: at most 10 per site, at most 200 characters each, saved in `.rigora/config.json` under `findability.questions` (per site origin) and shared through Git. Add one with *Testvraag toevoegen*; select a row to edit or remove it.
+- **The keys**: set per computer in Instellingen and kept in the OS keychain (`api:openai`, `api:gemini`, `api:perplexity`, `api:anthropic`). The screen reads them on *Nu testen* and hands them to the sidecar for that test only; they are never saved, logged or put in an error. A model without a key shows *Niet ingesteld* in its column and is skipped. Without any key the panel points to Instellingen.
+- **Nu testen**: in the top bar while this tab is open, disabled without questions or keys. Every question goes to every model with a key, two requests at a time, each with a 60-second limit. It costs money on your provider accounts, so it only runs on this click: never on its own, never from MCP.
+- **Models**: small, cheap ones with web search: `gpt-6-luna` (OpenAI Responses API, `web_search` tool), `gemini-3.5-flash-lite` (Gemini `generateContent` with Google Search grounding), `perplexity/sonar` (Perplexity Agent API, `web_search` tool), `claude-haiku-5-5` (Anthropic Messages API, `web_search_20260318`, at most 3 searches, low effort).
+- **Per answer**: *Genoemd* when the answer names the site's host, or its brand (the first label of the registrable domain, `voorbeeld` for `docs.voorbeeld.nl`, only when it has 4 characters or more), as a whole word, case ignored; *Geciteerd* when one of its sources is on the site's registrable domain (`www` and other subdomains included); *Niet* otherwise. Perplexity's sources count only when the answer refers to them as `[n]`. A Claude answer whose search turn paused shows *Antwoord onderbroken* in its cell. The detail shows the other domains it cites (at most 5) and the answer itself (cut at 4,000 characters) under *Antwoord bekijken*. A failed request shows its short reason in that cell; the rest goes on. Gemini's sources are redirect links, so their domain is read from the source's title.
+- **The tile** *Genoemd in antwoorden*: answers that name the site out of all answers of the last test, for the questions still in the list.
+
+The last test of each site stays in Rigora's cache folder, on this computer only, and shows again without testing.
 
 ## Rules
 
@@ -58,11 +72,11 @@ Every problem is one issue on the Issues page (source *findability*), with all p
 
 ## MCP
 
-`rigora_findability({ site?, page?, fresh? })`: one line with health and GEO, one line per problem with its pages and file, then AI crawlers, llms.txt and speed, and one Bing line (clicks, impressions, the top 3 queries) when the keychain has the key. On Windows `rigora mcp` cannot read the keychain, so the Bing line says there is no key. With `page`, that page's rules and its focus keyword. With several sites, one line per site comes first; `site` (a URL or host from the list) picks one, default the first. The list itself is set only in Rigora. On in the Bouwen and Uitrollen profiles.
+`rigora_findability({ site?, page?, fresh? })`: one line with health and GEO, one line per problem with its pages and file, then AI crawlers, llms.txt and speed, and one Bing line (clicks, impressions, the top 3 queries) when the keychain has the key. On Windows `rigora mcp` cannot read the keychain, so the Bing line says there is no key. With `page`, that page's rules and its focus keyword. When the site's questions were tested, one line with the last result (mentioned in X of Y answers, per model); the tool never runs a test. With several sites, one line per site comes first; `site` (a URL or host from the list) picks one, default the first. The list itself is set only in Rigora. On in the Bouwen and Uitrollen profiles.
 
 ## Not yet
 
 - Google Search Console (clicks, queries, indexing): it needs OAuth with a client secret, and Rigora ships none (decision 0021b).
 - AI citations from Bing (Copilot): only in the Bing Webmaster Tools website; Microsoft has announced an API, Rigora will read it once it exists.
-- Test questions to ChatGPT, Gemini, Perplexity and Claude.
+- Test questions on a schedule, or with more than one run averaged (answers vary from run to run).
 - Focus keywords, LCP per page, broken links to pages outside the crawl, several sites per project, a crawl schedule.

@@ -1,11 +1,12 @@
-import type { BingStats, FindabilityOverview, FindabilityReport, FindCategory, FindIssue, FindPage, FindRule, Project } from "@rigora/protocol";
+import type { AiProvider, BingStats, FindabilityOverview, FindabilityReport, FindCategory, FindIssue, FindPage, FindRule, Project } from "@rigora/protocol";
 import { Badge, Button, Dialog, MenuButton, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { AI_PROVIDERS, AiQuestions, aiTile, readAiKeys } from "./AiTest.tsx";
 import { Mark } from "./Domains.tsx";
 import { openFile } from "./editor.ts";
 import { readKey } from "./keys.ts";
 import { ago } from "./Git.tsx";
-import { call } from "./sidecar.ts";
+import { call, on } from "./sidecar.ts";
 
 // Boards Vindbaarheid, VindPaginas, VindTechniek and VindAI (plan 0020): four tabs over one crawl of the live site.
 
@@ -52,7 +53,7 @@ function Tiles({ tiles }: { tiles: { label: string; value: ReactNode; sub: strin
   );
 }
 
-function Card({ title, detail, children }: { title: string; detail?: ReactNode; children: ReactNode }) {
+export function Card({ title, detail, children }: { title: string; detail?: ReactNode; children: ReactNode }) {
   return (
     <section className={`${card} overflow-hidden`}>
       <div className="flex h-10 items-center gap-2 border-b border-line px-4">
@@ -567,7 +568,9 @@ function Tech({ r, onOpen, prompt, hasKey }: { r: FindabilityReport; onOpen: (fi
 
 const kindLabel = { search: "Zoeken", user: "Op verzoek", training: "Training" } as const;
 
-function Ai({ r }: { r: FindabilityReport }) {
+type Testing = { site: string; done: number; total: number };
+
+function Ai({ r, d, keys, testing, failed, onSaved, onNavigate }: { r: FindabilityReport; d: FindabilityOverview; keys?: AiProvider[]; testing?: Testing; failed?: string; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
   const ok = r.pages.filter((p) => p.state === "ok");
   const search = r.bots.filter((b) => b.kind !== "training");
   const has = (p: FindPage, id: string) => p.rules.find((x) => x.id === id || x.id.startsWith(`${id}-`));
@@ -590,8 +593,10 @@ function Ai({ r }: { r: FindabilityReport }) {
           { label: "llms.txt", value: r.llms.found ? "Gevonden" : "Ontbreekt", sub: r.llms.found ? `linkt ${r.llms.linked} van ${ok.length} pagina's` : "optioneel", tone: r.llms.found ? "text-live-fg" : "" },
           { label: "Gestructureerde data", value: `${withSchema} van ${ok.length}`, sub: "pagina's met JSON-LD" },
           { label: "GEO", value: r.geo !== undefined ? `${r.geo} / 100` : "–", sub: "gemiddeld over de pagina's", tone: scoreTone(r.geo) },
+          aiTile(d.aitest, testing?.site === d.site ? testing : undefined),
         ]}
       />
+      <AiQuestions key={d.site} d={d} keys={keys} failed={failed} onSaved={onSaved} onNavigate={onNavigate} />
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-[1_1_320px]">
           <Card title="AI-crawlers" detail={<span className={mono}>robots.txt</span>}>
@@ -623,9 +628,6 @@ function Ai({ r }: { r: FindabilityReport }) {
               ))}
             </ul>
           </Card>
-          <Panel title="Genoemd in AI-antwoorden">
-            <PanelState title="Nog niet gekoppeld" text="Citaties komen uit Bing Webmaster Tools; testvragen aan ChatGPT, Gemini, Perplexity en Claude volgen later." />
-          </Panel>
         </div>
       </div>
     </>
@@ -742,6 +744,9 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
   const shown = useRef<string | undefined>(undefined); // answers for a site that is no longer shown are dropped
   const custom = useRef(false); // a saved list is shown: a result of the automatic choice no longer applies
   const running = useRef(new Set<string>()); // one crawl per site at a time
+  const [aiKeys, setAiKeys] = useState<AiProvider[]>(); // which AI models have a key; the keys themselves stay in the keychain
+  const [testing, setTesting] = useState<Testing>(); // AI test questions running (decision 0031)
+  const [aiFailed, setAiFailed] = useState<string>();
   const [hasKey, setHasKey] = useState(false); // whether the user set their own PageSpeed key (Instellingen); the key itself is read on the click
   useEffect(() => void readKey("pagespeed").then((k) => setHasKey(!!k), () => {}), []);
 
@@ -783,8 +788,11 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
     }
   };
   useEffect(() => void fetch(), []);
+  useEffect(() => void (tab === "ai" && readAiKeys().then((k) => setAiKeys(AI_PROVIDERS.filter((p) => k[p])))), [tab]);
+  useEffect(() => on<Testing>("findability.aitest.progress", (p) => setTesting((t) => (t?.site === p.site ? p : t))), []);
 
   const d = load.state === "ready" ? load.data : undefined;
+  useEffect(() => setAiFailed(undefined), [d?.site]); // an error belongs to the site it was tested for
   const r = d?.report && d.report.site === d.site ? d.report : undefined;
   const host = d?.site ? hostOf(d.site) : "";
   const busy = !!d?.site && crawling.has(d.site);
@@ -798,6 +806,24 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
     ]
       .filter(Boolean)
       .join(" ");
+  // Nu testen: only on this click, since every answer costs the user money. The keys are read from the keychain here and passed along.
+  const test = async () => {
+    const site = d?.site;
+    if (!site || testing) return;
+    setTesting({ site, done: 0, total: 0 });
+    setAiFailed(undefined);
+    try {
+      const keys = await readAiKeys();
+      setAiKeys(AI_PROVIDERS.filter((p) => keys[p]));
+      const data = await call<FindabilityOverview>("findability.aitest", { site, keys });
+      if (shown.current === data.site) setLoad({ state: "ready", data });
+    } catch (e) {
+      if (shown.current === site) setAiFailed(`Testen mislukt: ${(e as Error).message}`);
+    } finally {
+      setTesting(undefined);
+    }
+  };
+  const aiBlocked = !d?.questions?.length ? "Geen testvragen" : aiKeys && !aiKeys.length ? "Geen AI-modellen ingesteld" : undefined;
   // Saves the focus keyword; the answer has the page's new rules and scores.
   const keyword = async (path: string, kw: string) => {
     const data = await call<FindabilityOverview>("findability.keyword", { site: d?.site, path, keyword: kw });
@@ -844,6 +870,14 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
               <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
             </svg>
           </MenuButton>
+        )}
+        {r && tab === "ai" && (
+          <>
+            {!testing && aiBlocked && <span className="hidden max-w-[240px] truncate text-(length:--text-sm) text-fg-2 lg:inline">{aiBlocked}</span>}
+            <Button variant="primary" isDisabled={!!testing || !!aiBlocked} aria-label={aiBlocked ? `Nu testen: ${aiBlocked}` : undefined} onPress={test}>
+              {testing ? (testing.total ? `Testen… ${testing.done}/${testing.total}` : "Testen…") : "Nu testen"}
+            </Button>
+          </>
         )}
         {d?.site && (
           <Button isDisabled={busy} onPress={() => crawl(d, true)}>
@@ -896,7 +930,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
           <div className="shrink-0 xl:hidden">
             <Segmented label="Weergave" value={tab} onChange={setTab} options={tabs} />
           </div>
-          {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} hasKey={hasKey} onNavigate={onNavigate} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} hasKey={hasKey} /> : <Ai r={r} />}
+          {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} hasKey={hasKey} onNavigate={onNavigate} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} hasKey={hasKey} /> : <Ai r={r} d={d} keys={aiKeys} testing={testing} failed={aiFailed} onSaved={(data) => shown.current === data.site && setLoad({ state: "ready", data })} onNavigate={onNavigate} />}
         </div>
       )}
     </>

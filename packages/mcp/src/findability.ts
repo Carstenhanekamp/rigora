@@ -1,8 +1,8 @@
-import { BING_DAYS, BING_ERRORS, BING_KEY, bingStats, crawlSite, domainOf, liveWeb, type Web } from "@rigora/adapters";
+import { AI_PROVIDERS, askAi, BING_DAYS, BING_ERRORS, BING_KEY, bingStats, crawlSite, domainOf, judgeAnswer, liveWeb, type Web } from "@rigora/adapters";
 import { buildReport, withKeywords, type SourceOf } from "@rigora/checks";
 import { readConfig, updateConfig, writeJson } from "@rigora/core";
 import { cacheDir, matchesRoute } from "@rigora/index";
-import type { BingStats, FindabilityOverview, FindabilityReport, FindIssue, StructureRoute } from "@rigora/protocol";
+import type { AiAnswer, AiProvider, AiTestRun, BingStats, FindabilityOverview, FindabilityReport, FindIssue, StructureRoute } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -120,7 +120,113 @@ export async function readFindability(root: string, site?: string): Promise<Find
   const sites = saved ?? [await autoSite(root)].filter((s): s is string => !!s);
   const shown = site ? pickSite(sites, site) : sites[0];
   const report = shown ? await readCache(root, shown) : undefined;
-  return { site: shown, sites, custom: !!saved, ...(report ? { report: withKeywords(report, await readKeywords(root, report.site)) } : {}) };
+  const questions = shown ? await readQuestions(root, shown) : [];
+  const run = shown ? await readAiTest(root, shown) : undefined;
+  return {
+    site: shown,
+    sites,
+    custom: !!saved,
+    ...(report ? { report: withKeywords(report, await readKeywords(root, report.site)) } : {}),
+    ...(questions.length ? { questions } : {}),
+    // Only the questions still in the list count.
+    ...(run ? { aitest: { ...run, results: run.results.filter((r) => questions.includes(r.question)) } } : {}),
+  };
+}
+
+// Test questions (decision 0031): findability.questions in config.json, per site origin; the last test in the cache folder.
+export const MAX_QUESTIONS = 10;
+const MAX_QUESTION = 200;
+const cleanQuestion = (q: string) => q.replace(/[\s\u0000-\u001f\u007f]+/g, " ").trim();
+const aiFile = (root: string, site: string) => join(cacheDir(), `aitest-${hash(root)}-${hash(site)}.json`);
+const readAiTest = (root: string, site: string) =>
+  readFile(aiFile(root, site), "utf8").then((t) => ((r: AiTestRun) => (r.site === site && Array.isArray(r.results) ? r : undefined))(JSON.parse(t)), () => undefined);
+
+// For saving: text of at most 200 characters each, at most 10 after empty ones and duplicates go.
+export function cleanQuestions(input: unknown): string[] {
+  if (!Array.isArray(input) || input.length > READ_AT_MOST) throw new Error("Geen lijst met vragen");
+  const out: string[] = [];
+  for (const x of input) {
+    if (typeof x !== "string") throw new Error("Een vraag is tekst");
+    const q = cleanQuestion(x);
+    if (q.length > MAX_QUESTION) throw new Error(`Een vraag is hoogstens ${MAX_QUESTION} tekens`);
+    if (q && !out.some((o) => o.toLowerCase() === q.toLowerCase())) out.push(q);
+  }
+  if (out.length > MAX_QUESTIONS) throw new Error(`Hoogstens ${MAX_QUESTIONS} testvragen`);
+  return out;
+}
+
+// A hand-edited list is cleaned without failing.
+async function readQuestions(root: string, site: string): Promise<string[]> {
+  const all = ((await readConfig(root).catch((): Record<string, unknown> => ({}))).findability as { questions?: unknown } | undefined)?.questions;
+  const mine = isRecord(all) ? all[site] : undefined;
+  if (!Array.isArray(mine)) return [];
+  const qs = mine.slice(0, READ_AT_MOST).filter((q): q is string => typeof q === "string").map(cleanQuestion);
+  return [...new Set(qs.filter((q) => q && q.length <= MAX_QUESTION))].slice(0, MAX_QUESTIONS);
+}
+
+const targetOf = async (root: string, site: unknown) => {
+  const { sites } = await readFindability(root);
+  const target = typeof site === "string" && site ? pickSite(sites, site) : sites[0];
+  if (!target) throw new Error("Geen site");
+  return target;
+};
+
+// The whole list of one site; an empty list removes it.
+export async function setQuestions(root: string, site: unknown, input: unknown): Promise<FindabilityOverview> {
+  const target = await targetOf(root, site);
+  const questions = cleanQuestions(input);
+  await updateConfig(root, "findability", (old) => {
+    const f = isRecord(old) ? old : {};
+    const { [target]: _, ...others } = isRecord(f.questions) ? f.questions : {};
+    return { ...f, questions: questions.length ? { ...others, [target]: questions } : others };
+  });
+  return readFindability(root, target);
+}
+
+export type AskAi = typeof askAi;
+const running = new Set<string>();
+const isKey = (k: unknown): k is string => typeof k === "string" && /^[\x21-\x7e]{8,500}$/.test(k);
+
+// Every question to every provider with a key, two requests at a time; a failed cell keeps its error and the rest goes on.
+// Only on the user's click in the app (it costs them money): never automatic, never from MCP. Keys are used here and never kept.
+export async function testAi(root: string, site: unknown, keys: unknown, onProgress?: (p: { site: string; done: number; total: number }) => void, ask: AskAi = askAi): Promise<FindabilityOverview> {
+  const target = await targetOf(root, site);
+  const questions = await readQuestions(root, target);
+  if (!questions.length) throw new Error("Geen testvragen");
+  const k: Record<string, unknown> = isRecord(keys) ? keys : {};
+  const providers = AI_PROVIDERS.filter((p) => isKey(k[p]));
+  if (!providers.length) throw new Error("Geen sleutels voor AI-modellen");
+  const lock = `${root}\n${target}`;
+  if (running.has(lock)) throw new Error("De test loopt al");
+  running.add(lock);
+  try {
+    const jobs = questions.flatMap((question, qi) => providers.map((provider, pi) => ({ question, qi, provider, pi })));
+    const answers: AiAnswer[][] = questions.map(() => []);
+    let next = 0;
+    let done = 0;
+    const answer = async (provider: AiProvider, question: string): Promise<AiAnswer> => {
+      const key = k[provider] as string;
+      try {
+        const a = await ask(provider, key, question);
+        return { provider, ...judgeAnswer(target, a.text, a.hosts) };
+      } catch (e) {
+        return { provider, error: String((e as Error)?.message ?? e).split(key).join("…").slice(0, 120) || "Mislukt" };
+      }
+    };
+    const worker = async () => {
+      while (next < jobs.length) {
+        const j = jobs[next++];
+        answers[j.qi][j.pi] = await answer(j.provider, j.question);
+        onProgress?.({ site: target, done: ++done, total: jobs.length });
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    const run: AiTestRun = { site: target, checkedAt: Date.now(), providers, results: questions.map((question, i) => ({ question, answers: answers[i] })) };
+    await writeJson(aiFile(root, target), run);
+  } finally {
+    running.delete(lock);
+  }
+  return readFindability(root, target);
 }
 
 export function pickSite(sites: string[], site: string): string {
@@ -228,6 +334,14 @@ const age = (at: number, now: number) => {
   return m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
 };
 
+const AI_NAMES: Record<AiProvider, string> = { openai: "ChatGPT", gemini: "Gemini", perplexity: "Perplexity", anthropic: "Claude" };
+// The last test of the questions (decision 0031), read-only: tests run only on a click in Rigora.
+function aiLine(run: AiTestRun, now: number): string {
+  const all = run.results.flatMap((r) => r.answers).filter((a) => a && !a.error);
+  const per = run.providers.map((p) => ((x) => `${AI_NAMES[p]} ${x.filter((a) => a.mentioned).length}/${x.length}`)(all.filter((a) => a.provider === p)));
+  return `AI answers to ${run.results.length} test questions: mentioned in ${all.filter((a) => a.mentioned).length} of ${all.length}, cited in ${all.filter((a) => a.cited).length} (${per.join(", ")}) · ${age(run.checkedAt, now)} ago`;
+}
+
 // With several sites (plan 0025): one line per site, the shown one marked.
 function siteLines(o: FindabilityOverview, all: FindabilityReport[], now: number): string[] {
   if (o.sites.length < 2) return [];
@@ -265,6 +379,7 @@ export function formatFindability(o: FindabilityOverview, page?: string, now = D
     ...(r.issues.length > MAX ? [`… ${r.issues.length - MAX} more`] : []),
     `AI search crawlers allowed: ${bots.filter((b) => b.allowed).length} of ${bots.length} · llms.txt ${r.llms.found ? "found" : "missing"} · sitemap ${r.sitemap.found ? `${r.sitemap.urls} URLs` : "missing"}`,
     speed,
+    ...(o.aitest?.results.length ? [aiLine(o.aitest, now)] : []),
     bingText(bing),
     "Search Console: not connected. Ask for one page with page.",
   ].join("\n");

@@ -3,7 +3,7 @@ import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnore
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
 import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigora/mcp";
-import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setSites } from "@rigora/mcp";
+import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
@@ -220,6 +220,10 @@ const methods: Record<string, Handler> = {
   },
   // Focus keyword of one page (board VindPaginas); "" removes it.
   "findability.keyword": async (params) => setKeyword(projectRoot(), params?.site, params?.path, params?.keyword),
+  // Test questions of one site (decision 0031): the whole list, at most 10 of at most 200 characters.
+  "findability.questions": async (params) => setQuestions(projectRoot(), params?.site, params?.questions),
+  // Only from the click on Nu testen: the questions go to each provider whose key the app passes (from the keychain); keys are never kept or logged.
+  "findability.aitest": async (params, notify) => testAi(projectRoot(), params?.site, params?.keys, (p) => notify("findability.aitest.progress", p)),
   // { speed: true } only from a click: then the home page's address also goes to PageSpeed Insights,
   // with { key } from the keychain when the user set one in Instellingen (plan 0027).
   "findability.check": async (params) => {

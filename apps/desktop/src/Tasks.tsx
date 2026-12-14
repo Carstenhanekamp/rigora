@@ -1,6 +1,7 @@
 import type { ClaudeTask, Project } from "@rigora/protocol";
 import { Button, PanelSkeleton } from "@rigora/ui";
 import { useCallback, useEffect, useState } from "react";
+import { newTaskId, taskPrompt } from "@rigora/mcp/task-prompt";
 import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
 import { call } from "./sidecar.ts";
@@ -27,16 +28,23 @@ export function useTasks(project: Project) {
     const timer = setInterval(refresh, POLL);
     return () => clearInterval(timer);
   }, [project.path, refresh]);
-  // Adds the task and puts its prompt on the clipboard, ready to paste in Claude Code or Codex.
+  // Copies the prompt first, still inside the click (WebKit only allows that), then adds the task.
+  const [sending, setSending] = useState(false);
   const send = async (title: string, prompt: string, issues: string[] = []) => {
-    const { task, text } = await call<{ task: ClaudeTask; text: string }>("tasks.add", { title, prompt, issues });
-    await refresh();
-    await navigator.clipboard.writeText(text).catch(() => {
-      throw new Error(`De taak staat klaar, maar kopiëren lukte niet. Vraag Claude om rigora_task ${task.id}.`);
-    });
+    const id = newTaskId();
+    setSending(true);
+    try {
+      await navigator.clipboard.writeText(taskPrompt({ id, prompt })).catch(() => {
+        throw new Error("Kopiëren lukte niet. Probeer het opnieuw.");
+      });
+      await call<ClaudeTask>("tasks.add", { id, title, prompt, issues });
+      await refresh();
+    } finally {
+      setSending(false);
+    }
   };
   const stop = (id: string) => call("tasks.stop", { id }).then(refresh);
-  return { load, send, stop };
+  return { load, send, stop, sending };
 }
 
 // The open task of an issue, for the chip that replaces its Naar Claude button.

@@ -491,12 +491,12 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         task: z.string().optional().describe('Task id, for example "t3k9x"'),
         start: z.boolean().optional().describe("You start the task"),
-        steps: z.array(z.string()).max(8).optional().describe("Your steps, a few words each"),
+        steps: z.array(z.string().max(80)).max(8).optional().describe("Your steps, a few words each"),
         step: z.number().int().min(0).optional().describe("How many steps are finished"),
         done: z.boolean().optional().describe("The task is finished"),
-        pr: z.string().optional().describe("Pull request URL or number"),
-        branch: z.string().optional().describe("Branch you work on"),
-        failed: z.string().optional().describe("The task failed: why, in one line"),
+        pr: z.string().max(200).optional().describe("Pull request URL or number"),
+        branch: z.string().max(200).optional().describe("Branch you work on"),
+        failed: z.string().max(200).optional().describe("The task failed: why, in one line"),
       },
     },
     async ({ path, task, ...report }) => {
@@ -509,8 +509,10 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
           if (!found) throw new Error(`No task ${task}. Without task, rigora_task lists the open tasks.`);
           return text(`${formatTask(found)}\n\n${taskPrompt(found)}`);
         }
-        const { task: t, stopped } = await reportTask(project.path, task, report, server.server.getClientVersion()?.name);
-        return text(stopped ? `${t.id} was stopped by the user. Stop working on it and say so.` : formatTask(t));
+        const { task: t, closed } = await reportTask(project.path, task, report, server.server.getClientVersion()?.name);
+        if (closed === "stopped") return text(`${t.id} was stopped by the user. Stop working on it and say so.`);
+        if (closed === "finished") return text(`${formatTask(t)}\nThis task is finished; nothing changed. The user sends a new task for more work.`);
+        return text(formatTask(t));
       } catch (error) {
         return failure(error);
       }

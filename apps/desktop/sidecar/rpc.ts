@@ -6,7 +6,7 @@ import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigor
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { addTask, readTasks, stopTask, taskPrompt } from "@rigora/mcp";
+import { addTask, readTasks, stopTask } from "@rigora/mcp";
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
@@ -147,8 +147,8 @@ const methods: Record<string, Handler> = {
   // Taken bij Claude (plan 0029): the app adds and stops; the client reports through rigora_task.
   "tasks.get": async () => (root ? readTasks(root) : []),
   "tasks.add": async (params) => {
-    const task = await addTask(projectRoot(), params?.title, params?.prompt, Array.isArray(params?.issues) ? params.issues.map(String) : []);
-    return { task, text: taskPrompt(task) };
+    const issues = Array.isArray(params?.issues) ? params.issues.map(String) : [];
+    return addTask(projectRoot(), params?.title, params?.prompt, issues, typeof params?.id === "string" ? params.id : undefined);
   },
   "tasks.stop": async (params) => stopTask(projectRoot(), String(params?.id ?? "")).then(() => true),
   "issues.ignore": async (params) => {

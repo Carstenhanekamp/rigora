@@ -58,7 +58,8 @@ export function IssuesPage({
   const open = all.filter((i) => !i.ignored);
   const ignored = all.filter((i) => i.ignored);
   const errors = open.filter((i) => i.severity === "error");
-  const toClaude = errors.length ? errors : open;
+  const free = (list: Issue[]) => list.filter((i) => !taskOf(tasks.load, i.key)); // an issue with a task is not sent twice
+  const toClaude = free(errors.length ? errors : open);
   const groups = tab === "open" ? ([["Fouten", errors], ["Waarschuwingen", open.filter((i) => i.severity === "warning")]] as const) : ([["Genegeerd", ignored]] as const);
 
   // Naar Claude: a task in the queue, and its prompt on the clipboard.
@@ -93,8 +94,8 @@ export function IssuesPage({
         {load.state === "ready" && (
           <Button
             variant="primary"
-            isDisabled={!toClaude.length}
-            onPress={() => send(errors.length ? `${errors.length === 1 ? "Fout" : `${errors.length} fouten`} oplossen` : `${open.length === 1 ? "Issue" : `${open.length} issues`} oplossen`, toClaude)}
+            isDisabled={!toClaude.length || tasks.sending}
+            onPress={() => send(`${toClaude.length === 1 ? (errors.length ? "Fout" : "Issue") : `${toClaude.length} ${errors.length ? "fouten" : "issues"}`} oplossen`, toClaude)}
           >
             {copied ? "Gekopieerd" : "Fouten naar Claude"}
           </Button>
@@ -171,7 +172,7 @@ export function IssuesPage({
                             {taskOf(tasks.load, i.key)!.state === "run" ? "Claude bezig" : "In wachtrij"}
                           </span>
                         ) : (
-                          <Button variant="primary" className="min-w-26" aria-label={`Naar Claude: ${i.title}`} onPress={() => send(i.title, [i])}>
+                          <Button variant="primary" className="min-w-26" aria-label={`Naar Claude: ${i.title}`} isDisabled={tasks.sending} onPress={() => send(i.title, [i])}>
                             Naar Claude
                           </Button>
                         ))}

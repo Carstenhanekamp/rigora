@@ -3,7 +3,7 @@ import { Badge, Button, PanelSkeleton, TopBar } from "@rigora/ui";
 import { useState } from "react";
 import { ago, type GitLoad } from "./Git.tsx";
 import { issuesPrompt, placeOf, SeverityIcon, type IssuesLoad } from "./Issues.tsx";
-import { TasksCard, useTasks } from "./Tasks.tsx";
+import { TasksCard, taskOf, useTasks } from "./Tasks.tsx";
 
 const DAYS = 14;
 const CLAUDE = "#A855F7"; // data colour for Claude Code, as on the board
@@ -30,6 +30,8 @@ export function OverviewPage({
   const open = issues.state === "ready" ? issues.issues.filter((i) => !i.ignored) : [];
   const [copied, setCopied] = useState(false);
   const tasks = useTasks(project);
+  const [sendFailed, setSendFailed] = useState<string>();
+  const toClaude = open.filter((i) => !taskOf(tasks.load, i.key));
   const head = overview?.branches.find((b) => b.current);
   const detail = [
     head && `${head.name} @ ${head.head.slice(0, 7)}`,
@@ -49,17 +51,25 @@ export function OverviewPage({
       <TopBar crumbs={[project.name, "Overzicht"]} detail={detail || undefined}>
         <Button
           variant="primary"
-          isDisabled={!open.length}
+          isDisabled={!toClaude.length || tasks.sending}
           onPress={() =>
             tasks
-              .send(`${open.length === 1 ? "Issue" : `${open.length} issues`} oplossen`, issuesPrompt(project.name, open), open.map((i) => i.key))
-              .then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), console.error)
+              .send(`${toClaude.length === 1 ? "Issue" : `${toClaude.length} issues`} oplossen`, issuesPrompt(project.name, toClaude), toClaude.map((i) => i.key))
+              .then(
+                () => (setSendFailed(undefined), setCopied(true), setTimeout(() => setCopied(false), 1500)),
+                (error: Error) => setSendFailed(error.message),
+              )
           }
         >
           {copied ? "Gekopieerd" : "Naar Claude"}
         </Button>
       </TopBar>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+        {sendFailed && (
+          <div role="alert" className="text-(length:--text-sm) text-error-fg">
+            {sendFailed}
+          </div>
+        )}
         <section aria-label="Kerncijfers" className={`${card} grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))]`}>
           {stats.map(([label, value], i) => (
             <div key={label} className={`px-4 py-3.5 ${i ? "border-l border-line" : ""}`}>

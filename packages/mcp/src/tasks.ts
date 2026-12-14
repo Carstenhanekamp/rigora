@@ -4,6 +4,9 @@ import type { ClaudeTask } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { newTaskId, TASK_ID, taskPrompt } from "./taskPrompt.ts";
+
+export { taskPrompt };
 
 // Taken bij Claude (plan 0029, decision 0032): one file per project in the cache folder, written by the app (add, stop) and by `rigora mcp` (report).
 // shortcut: plain read-modify-write across two processes; a lost update needs two writes within milliseconds. Add a lock file if that ever shows up.
@@ -12,22 +15,42 @@ const WEEK = 7 * 24 * 3600_000;
 const OPEN = new Set<ClaudeTask["state"]>(["queue", "run"]);
 
 export async function readTasks(root: string): Promise<ClaudeTask[]> {
-  const all = await readFile(tasksFile(root), "utf8").then((t) => JSON.parse(t) as ClaudeTask[], () => []);
+  // Only a missing file means no tasks: a locked or broken file must not be overwritten by the next write.
+  const all = await readFile(tasksFile(root), "utf8").then(
+    (t) => JSON.parse(t) as ClaudeTask[],
+    (e: NodeJS.ErrnoException) => {
+      if (e.code === "ENOENT") return [];
+      throw e;
+    },
+  );
   return all.filter((t) => OPEN.has(t.state) || Date.now() - t.updated < WEEK); // finished tasks fade out after a week
 }
 
 const save = (root: string, tasks: ClaudeTask[]) => writeJson(tasksFile(root), tasks);
+// Writes in one process go one after another, so a double click never drops a task.
+let chain: Promise<unknown> = Promise.resolve();
+const serial = <T>(work: () => Promise<T>): Promise<T> => {
+  const next = chain.then(work, work);
+  chain = next.catch(() => {});
+  return next;
+};
+const FINISHED = new Set<ClaudeTask["state"]>(["pr", "done", "failed"]);
 
-export async function addTask(root: string, title: string, prompt: string, issues: string[] = []): Promise<ClaudeTask> {
-  if (typeof title !== "string" || !title.trim() || typeof prompt !== "string" || !prompt.trim()) throw new Error("Een taak heeft een titel en een opdracht");
-  const tasks = await readTasks(root);
-  const now = Date.now();
-  const task: ClaudeTask = { id: "t" + now.toString(36).slice(-5), title: title.trim(), prompt: prompt.trim(), issues, state: "queue", created: now, updated: now };
-  await save(root, [...tasks, task]);
-  return task;
-}
+// id: made by the app (it copies the prompt before this call); a new one when left out.
+export const addTask = (root: string, title: string, prompt: string, issues: string[] = [], id = newTaskId()): Promise<ClaudeTask> =>
+  serial(async () => {
+    if (typeof title !== "string" || !title.trim() || typeof prompt !== "string" || !prompt.trim()) throw new Error("Een taak heeft een titel en een opdracht");
+    if (!TASK_ID.test(id)) throw new Error(`Geen geldige taak-id: ${id}`);
+    const tasks = await readTasks(root);
+    if (tasks.some((t) => t.id === id)) throw new Error(`Taak ${id} bestaat al`);
+    const now = Date.now();
+    const task: ClaudeTask = { id, title: title.trim().slice(0, 200), prompt: prompt.trim(), issues, state: "queue", created: now, updated: now };
+    await save(root, [...tasks, task]);
+    return task;
+  });
 
-export async function stopTask(root: string, id: string): Promise<void> {
+export const stopTask = (root: string, id: string): Promise<void> => serial(() => stopOne(root, id));
+async function stopOne(root: string, id: string): Promise<void> {
   const tasks = await readTasks(root);
   const task = tasks.find((t) => t.id === id);
   if (!task) throw new Error(`Geen taak ${id}`);
@@ -37,12 +60,15 @@ export async function stopTask(root: string, id: string): Promise<void> {
 
 export type TaskReport = { start?: boolean; steps?: string[]; step?: number; done?: boolean; pr?: string; branch?: string; failed?: string };
 
-// What a client tells about a task. A stopped task stays stopped: the answer tells the client to stop.
-export async function reportTask(root: string, id: string, report: TaskReport, client?: string): Promise<{ task: ClaudeTask; stopped: boolean }> {
+// What a client tells about a task. A stopped or finished task does not change: the answer says so.
+export const reportTask = (root: string, id: string, report: TaskReport, client?: string): Promise<{ task: ClaudeTask; closed?: "stopped" | "finished" }> =>
+  serial(() => reportOne(root, id, report, client));
+async function reportOne(root: string, id: string, report: TaskReport, client?: string): Promise<{ task: ClaudeTask; closed?: "stopped" | "finished" }> {
   const tasks = await readTasks(root);
   const task = tasks.find((t) => t.id === id);
   if (!task) throw new Error(`Geen taak ${id}. Zonder task geeft rigora_task de open taken.`);
-  if (task.state === "stopped") return { task, stopped: true };
+  if (task.state === "stopped") return { task, closed: "stopped" };
+  if (FINISHED.has(task.state)) return { task, closed: "finished" };
   if (report.start || report.steps) Object.assign(task, { state: "run", done: 0, ...(report.steps ? { steps: report.steps.map(String) } : {}) });
   if (typeof report.step === "number") Object.assign(task, { state: "run", done: Math.max(0, Math.min(report.step, task.steps?.length ?? report.step)) });
   if (report.branch) task.branch = report.branch;
@@ -50,7 +76,7 @@ export async function reportTask(root: string, id: string, report: TaskReport, c
   if (report.failed) Object.assign(task, { state: "failed", note: report.failed });
   Object.assign(task, { updated: Date.now(), ...(client ? { client } : {}) });
   await save(root, tasks);
-  return { task, stopped: false };
+  return { task };
 }
 
 const STATE: Record<ClaudeTask["state"], string> = { queue: "waiting", run: "running", pr: "ready for review", done: "done", failed: "failed", stopped: "stopped by the user" };
@@ -72,7 +98,3 @@ export function formatTasks(tasks: ClaudeTask[]): string {
     ...(closed.length ? ["Finished:", ...closed.map(formatTask)] : []),
   ].join("\n");
 }
-
-// The text the user copies: the task id and how to report, then the work itself.
-export const taskPrompt = (t: Pick<ClaudeTask, "id" | "prompt">) =>
-  `Rigora-taak ${t.id}.\n${t.prompt}\n\nMeld je voortgang met de MCP-tool rigora_task (task "${t.id}"): eerst start met je stappen, na elke stap step, aan het eind done met de PR of failed met de reden. Zegt rigora_task dat de taak gestopt is, stop dan.`;

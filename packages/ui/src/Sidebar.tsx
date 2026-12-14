@@ -102,7 +102,8 @@ export function Sidebar(props: SidebarProps) {
         </Popover>
       </MenuTrigger>
 
-      <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto">
+      {/* Scrolls on short windows, without a bar: WebKit draws it over the active item. */}
+      <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {props.nav.map((section, n) => (
           <NavGroup key={section.label ?? n} label={section.label}>
             {section.items.map((item) => {

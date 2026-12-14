@@ -29,6 +29,10 @@ Every finding has the same shape, so this page, the sidebar counts and the MCP s
 | CI failed on a branch (Git en omgevingen) | error |
 | A component is a probable copy of one that is used more (Componenten) | warning |
 
+## Bouwlog
+
+A *CI mislukt* issue has *Log*: it reads the latest failed run of that branch through the GitHub CLI (`gh`) and shows the lines around the error under the issue, for example the failing test or type error. *Volledige log* opens the run on GitHub. A run that stopped without a failed step (cancelled or too slow) says so. The log is read on the click and not stored. *Naar Claude* on such an issue tells Claude to read the same log with `rigora_git`.
+
 ## Bij Claude
 
 *Naar Claude* on an issue (or *Fouten naar Claude* for all errors) adds a task and copies its prompt; paste it in Claude Code or Codex. The issue then shows *In wachtrij* until Claude starts, then *Claude bezig*. *Bij Claude* at the top lists every task with its state; *Stoppen* while it waits or runs, the PR when it is done. See [Taken bij Claude](../tasks.md).

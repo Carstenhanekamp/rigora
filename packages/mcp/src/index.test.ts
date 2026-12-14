@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
 import type { ComponentInfo, GitOverview } from "@rigora/protocol";
-import { createMcpServer, formatComponents, formatGit } from "./index.ts";
+import { createMcpServer, formatCiLog, formatComponents, formatGit } from "./index.ts";
 
 const fixtures = join(import.meta.dirname, "..", "..", "..", "fixtures");
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-mcp-"));
@@ -161,4 +161,15 @@ it("answers rigora_packages with one line per recipe and the changes of one", as
   const one = await call({ path: "example-shop", id: "llms-txt" }, "rigora_packages");
   expect(one.content[0].text).toContain("- create public/llms.txt");
   expect((await call({ path: "example-shop", id: "nope" }, "rigora_packages")).isError).toBe(true);
+});
+
+it("formats the log of a failed CI run, and says so when there is none", async () => {
+  expect(formatCiLog("main", { url: "https://github.com/o/r/actions/runs/7", workflow: "ci", job: "build", lines: ["FAIL a.test.ts", "Error: no"] })).toBe(
+    "ci / build failed on main: https://github.com/o/r/actions/runs/7\n\nFAIL a.test.ts\nError: no",
+  );
+  expect(formatCiLog("main", { url: "u", workflow: "ci", lines: [] })).toBe("ci failed on main: u\nNo failed step in the log (cancelled or timed out); open the run.");
+  expect(formatCiLog("main", undefined)).toBe("No failed CI run on main.");
+  const result = await call({ path: "example-shop", ci_log: true }, "rigora_git");
+  expect(result.isError).toBe(true);
+  expect(result.content[0].text).toContain("ci_log needs a branch");
 });

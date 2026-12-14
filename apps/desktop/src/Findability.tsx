@@ -3,6 +3,7 @@ import { Badge, Button, Dialog, MenuButton, Panel, PanelSkeleton, PanelState, Se
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Mark } from "./Domains.tsx";
 import { openFile } from "./editor.ts";
+import { readKey } from "./keys.ts";
 import { ago } from "./Git.tsx";
 import { call } from "./sidecar.ts";
 
@@ -108,9 +109,10 @@ function IssueRows({ issues, onOpen, prompt, showCategory }: { issues: FindIssue
   );
 }
 
-function speedText(r: FindabilityReport) {
-  if (!r.speed) return { value: "Niet gemeten", sub: "PageSpeed Insights", tone: "text-fg-2" };
-  if ("error" in r.speed) return { value: "Onbekend", sub: r.speed.error, tone: "text-fg-2" };
+const NO_KEY = "Stel een sleutel in bij Instellingen";
+function speedText(r: FindabilityReport, hasKey: boolean) {
+  if (!r.speed) return { value: "Niet gemeten", sub: hasKey ? "PageSpeed Insights" : NO_KEY, tone: "text-fg-2" };
+  if ("error" in r.speed) return { value: "Onbekend", sub: hasKey ? r.speed.error : NO_KEY, tone: "text-fg-2" };
   const s = r.speed;
   const bad = (s.lcp ?? 0) > 4000 || (s.inp ?? 0) > 500 || (s.cls ?? 0) > 0.25;
   const meh = (s.lcp ?? 0) > 2500 || (s.inp ?? 0) > 200 || (s.cls ?? 0) > 0.1;
@@ -118,16 +120,26 @@ function speedText(r: FindabilityReport) {
   return { value: bad ? "Slecht" : meh ? "Matig" : "Goed", sub: `${sub}${s.source === "lab" ? " · test" : ""}`, tone: bad ? "text-error-fg" : meh ? "text-warning-fg" : "text-live-fg" };
 }
 
-function Overview({ r, onOpen, prompt }: { r: FindabilityReport; onOpen: (file: string) => void; prompt: (i: FindIssue) => string }) {
+function Overview({ r, onOpen, prompt, hasKey, onSettings }: { r: FindabilityReport; onOpen: (file: string) => void; prompt: (i: FindIssue) => string; hasKey: boolean; onSettings: () => void }) {
   const indexable = r.pages.filter((p) => p.state === "ok").length;
   const errors = r.issues.filter((i) => i.severity === "error").length;
   const search = r.bots.filter((b) => b.kind !== "training");
-  const speed = speedText(r);
+  const speed = speedText(r, hasKey);
   const sources: [string, ReactNode, boolean][] = [
     ["robots.txt", r.robots.found ? "Gevonden" : "Niet gevonden", r.robots.found],
     ["sitemap.xml", r.sitemap.found ? `${r.sitemap.urls} URL's` : "Niet gevonden", r.sitemap.found],
     ["llms.txt", r.llms.found ? "Gevonden" : "Niet gevonden", r.llms.found],
-    ["PageSpeed Insights", !r.speed ? "Niet gemeten" : "error" in r.speed ? "Geen antwoord" : "Gemeten, zonder sleutel", !!r.speed && !("error" in r.speed)],
+    [
+      "PageSpeed Insights",
+      hasKey ? (
+        "Eigen sleutel"
+      ) : (
+        <Button className="h-6 px-2.5" onPress={onSettings}>
+          Instellen
+        </Button>
+      ),
+      hasKey,
+    ],
     ["Google Search Console", "Niet gekoppeld", false],
     ["Bing Webmaster Tools", "Niet gekoppeld", false],
   ];
@@ -404,13 +416,13 @@ function PageDetail({ p, host, project, onOpen, onKeyword }: { p: FindPage; host
   );
 }
 
-function Tech({ r, onOpen, prompt }: { r: FindabilityReport; onOpen: (file: string) => void; prompt: (i: FindIssue) => string }) {
+function Tech({ r, onOpen, prompt, hasKey }: { r: FindabilityReport; onOpen: (file: string) => void; prompt: (i: FindIssue) => string; hasKey: boolean }) {
   const [cat, setCat] = useState<FindCategory | "all">("all");
   const cats = Object.keys(categoryLabel) as FindCategory[];
   const list = cat === "all" ? r.issues : r.issues.filter((i) => i.category === cat);
   const errors = r.issues.filter((i) => i.severity === "error");
   const hit = (l: FindIssue[]) => new Set(l.flatMap((i) => i.paths)).size;
-  const speed = speedText(r);
+  const speed = speedText(r, hasKey);
   const passed = r.passed.filter((p) => cat === "all" || p.category === cat);
   return (
     <>
@@ -638,6 +650,8 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
   const shown = useRef<string | undefined>(undefined); // answers for a site that is no longer shown are dropped
   const custom = useRef(false); // a saved list is shown: a result of the automatic choice no longer applies
   const running = useRef(new Set<string>()); // one crawl per site at a time
+  const [psKey, setPsKey] = useState<string>(); // the user's own PageSpeed key (Instellingen); an unreadable keychain counts as none
+  useEffect(() => void readKey("pagespeed").then(setPsKey, () => {}), []);
 
   // speed: only from a click; the automatic crawl sends nothing to PageSpeed Insights (plan 0020).
   const crawl = async (d: FindabilityOverview, speed: boolean) => {
@@ -647,7 +661,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
     setCrawling(new Set(running.current));
     setFailed(undefined);
     try {
-      const data = await call<FindabilityOverview>("findability.check", { speed, ...(d.custom ? { site } : {}) });
+      const data = await call<FindabilityOverview>("findability.check", { speed, ...(d.custom ? { site } : {}), ...(speed && psKey ? { key: psKey } : {}) });
       if (shown.current === site && (d.custom || !custom.current)) {
         shown.current = data.site;
         setLoad({ state: "ready", data });
@@ -790,7 +804,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
           <div className="shrink-0 xl:hidden">
             <Segmented label="Weergave" value={tab} onChange={setTab} options={tabs} />
           </div>
-          {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} /> : <Ai r={r} />}
+          {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} hasKey={!!psKey} onSettings={() => onNavigate("settings")} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} hasKey={!!psKey} /> : <Ai r={r} />}
         </div>
       )}
     </>

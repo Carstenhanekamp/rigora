@@ -61,13 +61,19 @@ describe("askAi", () => {
     expect(a).toEqual({ text: "Probeer gids.example.", hosts: ["voorbeeld.nl", "gids.example"] });
   });
 
-  it("asks Perplexity's Agent API with Sonar and web search; search results when nothing is annotated", async () => {
-    const s = stub(() => json({ output: [{ type: "search_results", results: [{ url: "https://winkel.example/a" }] }, { type: "message", content: [{ type: "output_text", text: "Antwoord" }] }] }));
+  it("asks Perplexity's Agent API with Sonar and web search; without annotations only the results the text refers to as [n] count", async () => {
+    const results = [{ id: 1, url: "https://winkel.example/a" }, { id: 2, url: "https://ongebruikt.example/" }, { id: 3, url: "https://voorbeeld.nl/" }];
+    const s = stub(() => json({ output: [{ type: "search_results", results }, { type: "message", content: [{ type: "output_text", text: "Bij Voorbeeld [3] of elders [1][3]." }] }] }));
     const a = await askAi("perplexity", KEY, "Vraag", s.http);
     expect(s.asked[0].url).toBe("https://api.perplexity.ai/v1/agent");
     expect(s.headers().authorization).toBe(`Bearer ${KEY}`);
     expect(s.body()).toMatchObject({ model: "perplexity/sonar", input: "Vraag", tools: [{ type: "web_search" }] });
-    expect(a).toEqual({ text: "Antwoord", hosts: ["winkel.example"] });
+    expect(a).toEqual({ text: "Bij Voorbeeld [3] of elders [1][3].", hosts: ["winkel.example", "voorbeeld.nl"] });
+    // Without ids, [n] is the 1-based position; without markers nothing is cited.
+    const noIds = { output: [{ type: "search_results", results: [{ url: "https://a.example/" }, { url: "https://b.example/" }] }, { type: "message", content: [{ type: "output_text", text: "Zie [2]" }] }] };
+    expect((await askAi("perplexity", KEY, "Vraag", stub(() => json(noIds)).http)).hosts).toEqual(["b.example"]);
+    noIds.output[1].content![0].text = "Geen bronnen";
+    expect((await askAi("perplexity", KEY, "Vraag", stub(() => json(noIds)).http)).hosts).toEqual([]);
   });
 
   it("asks Claude with the web search server tool; citations come from the text blocks", async () => {
@@ -100,6 +106,8 @@ describe("askAi", () => {
       [() => new Response("niet json"), "Onleesbaar antwoord"],
       [() => new Response("x".repeat(2_000_100)), "Antwoord te groot"],
     ];
+    const paused = await askAi("anthropic", KEY, "Vraag", stub(() => json({ content: [], stop_reason: "pause_turn" })).http).catch((e: Error) => e);
+    expect((paused as Error).message).toBe("Antwoord onderbroken; probeer opnieuw");
     for (const [res, msg] of cases) {
       const error = await askAi("openai", KEY, "Vraag", stub(res).http).catch((e: Error) => e);
       expect((error as Error).message).toBe(msg);
@@ -118,10 +126,19 @@ describe("judgeAnswer", () => {
     expect(judgeAnswer(site, "Bij ander.example", []).mentioned).toBe(false);
   });
 
-  it("counts a source on the host with or without www as cited, and lists the other domains by count", () => {
-    const j = judgeAnswer(site, "x", ["voorbeeld.nl", "b.example", "www.a.example", "a.example", "sub.voorbeeld.nl"]);
+  it("takes the brand from the registrable domain, and only when it has 4 characters or more", () => {
+    expect(judgeAnswer("https://docs.voorbeeld.nl", "Lees de docs van Voorbeeld", []).mentioned).toBe(true);
+    expect(judgeAnswer("https://docs.voorbeeld.nl", "Lees de docs", []).mentioned).toBe(false); // not the subdomain's label
+    expect(judgeAnswer("https://nu.nl", "Het staat nu online", []).mentioned).toBe(false); // too short for a brand
+    expect(judgeAnswer("https://nu.nl", "Lees het op NU.nl", []).mentioned).toBe(true); // the host still counts
+    expect(judgeAnswer("https://winkel.co.uk", "Winkel heeft het", []).mentioned).toBe(true);
+  });
+
+  it("counts a source on the registrable domain (www and subdomains) as cited, and lists the other domains by count", () => {
+    const j = judgeAnswer(site, "x", ["b.example", "www.a.example", "a.example", "blog.voorbeeld.nl"]);
     expect(j.cited).toBe(true);
-    expect(j.others).toEqual(["a.example", "b.example", "sub.voorbeeld.nl"]);
+    expect(j.others).toEqual(["a.example", "b.example"]);
+    expect(judgeAnswer("https://docs.voorbeeld.nl", "x", ["voorbeeld.nl"]).cited).toBe(true);
     expect(judgeAnswer("https://voorbeeld.nl", "x", ["www.voorbeeld.nl"]).cited).toBe(true);
     expect(judgeAnswer(site, "x", ["voorbeeld.nl.example"]).cited).toBe(false);
     expect(judgeAnswer(site, "x", Array.from({ length: 8 }, (_, i) => `s${i}.example`)).others).toHaveLength(5);

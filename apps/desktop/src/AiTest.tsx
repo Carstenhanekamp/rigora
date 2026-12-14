@@ -75,7 +75,7 @@ function QuestionInput({ id, initial = "", label, busy, onSave, onCancel }: { id
   );
 }
 
-export function AiQuestions({ d, keys, onSaved, onNavigate }: { d: FindabilityOverview; keys?: AiProvider[]; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
+export function AiQuestions({ d, keys, failed, onSaved, onNavigate }: { d: FindabilityOverview; keys?: AiProvider[]; failed?: string; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
   const questions = d.questions ?? [];
   const run = d.aitest;
   const [sel, setSel] = useState<string>();
@@ -116,9 +116,9 @@ export function AiQuestions({ d, keys, onSaved, onNavigate }: { d: FindabilityOv
   const answers = run?.results.find((r) => r.question === cur)?.answers ?? [];
   const full = questions.length >= MAX_QUESTIONS;
   const add = adding && <QuestionInput id="question-add" label="Toevoegen" busy={busy} onSave={(q) => save([...questions, q], q)} onCancel={() => setAdding(false)} />;
-  const alert = problem && (
+  const alert = (problem || failed) && (
     <div role="alert" className="text-(length:--text-sm) text-error-fg">
-      {problem}
+      {problem ?? failed}
     </div>
   );
 

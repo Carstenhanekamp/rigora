@@ -466,7 +466,7 @@ const kindLabel = { search: "Zoeken", user: "Op verzoek", training: "Training" }
 
 type Testing = { site: string; done: number; total: number };
 
-function Ai({ r, d, keys, testing, onSaved, onNavigate }: { r: FindabilityReport; d: FindabilityOverview; keys?: AiProvider[]; testing?: Testing; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
+function Ai({ r, d, keys, testing, failed, onSaved, onNavigate }: { r: FindabilityReport; d: FindabilityOverview; keys?: AiProvider[]; testing?: Testing; failed?: string; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
   const ok = r.pages.filter((p) => p.state === "ok");
   const search = r.bots.filter((b) => b.kind !== "training");
   const has = (p: FindPage, id: string) => p.rules.find((x) => x.id === id || x.id.startsWith(`${id}-`));
@@ -492,7 +492,7 @@ function Ai({ r, d, keys, testing, onSaved, onNavigate }: { r: FindabilityReport
           aiTile(d.aitest, testing?.site === d.site ? testing : undefined),
         ]}
       />
-      <AiQuestions key={d.site} d={d} keys={keys} onSaved={onSaved} onNavigate={onNavigate} />
+      <AiQuestions key={d.site} d={d} keys={keys} failed={failed} onSaved={onSaved} onNavigate={onNavigate} />
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-[1_1_320px]">
           <Card title="AI-crawlers" detail={<span className={mono}>robots.txt</span>}>
@@ -686,6 +686,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
   useEffect(() => on<Testing>("findability.aitest.progress", (p) => setTesting((t) => (t?.site === p.site ? p : t))), []);
 
   const d = load.state === "ready" ? load.data : undefined;
+  useEffect(() => setAiFailed(undefined), [d?.site]); // an error belongs to the site it was tested for
   const r = d?.report && d.report.site === d.site ? d.report : undefined;
   const host = d?.site ? hostOf(d.site) : "";
   const busy = !!d?.site && crawling.has(d.site);
@@ -766,7 +767,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
         )}
         {r && tab === "ai" && (
           <>
-            {(aiFailed ?? (testing ? undefined : aiBlocked)) && <span className={`hidden max-w-[240px] truncate text-(length:--text-sm) lg:inline ${aiFailed ? "text-error-fg" : "text-fg-2"}`}>{aiFailed ?? aiBlocked}</span>}
+            {!testing && aiBlocked && <span className="hidden max-w-[240px] truncate text-(length:--text-sm) text-fg-2 lg:inline">{aiBlocked}</span>}
             <Button variant="primary" isDisabled={!!testing || !!aiBlocked} aria-label={aiBlocked ? `Nu testen: ${aiBlocked}` : undefined} onPress={test}>
               {testing ? (testing.total ? `Testen… ${testing.done}/${testing.total}` : "Testen…") : "Nu testen"}
             </Button>
@@ -823,7 +824,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
           <div className="shrink-0 xl:hidden">
             <Segmented label="Weergave" value={tab} onChange={setTab} options={tabs} />
           </div>
-          {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} /> : <Ai r={r} d={d} keys={aiKeys} testing={testing} onSaved={(data) => shown.current === data.site && setLoad({ state: "ready", data })} onNavigate={onNavigate} />}
+          {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} /> : <Ai r={r} d={d} keys={aiKeys} testing={testing} failed={aiFailed} onSaved={(data) => shown.current === data.site && setLoad({ state: "ready", data })} onNavigate={onNavigate} />}
         </div>
       )}
     </>

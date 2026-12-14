@@ -1,6 +1,6 @@
 import type { AiAnswer, AiProvider } from "@rigora/protocol";
 import { readCapped } from "./crawl.ts";
-import { domainOf } from "./domains.ts";
+import { apexOf, domainOf } from "./domains.ts";
 
 // AI test questions (decision 0031): one question to one provider, with web search on and the user's own key.
 
@@ -77,9 +77,14 @@ export function parseAnswer(provider: AiProvider, body: Json): { text: string; h
   }
   // OpenAI and Perplexity share the Responses shape: message items with url_citation annotations.
   const parts = list(body.output).filter((o) => o.type === "message").flatMap((o) => list(o.content)).filter((p) => p.type === "output_text");
+  const text = parts.map((p) => str(p.text)).join("");
   const cited = parts.flatMap((p) => list(p.annotations)).filter((a) => a.type === "url_citation").map((a) => hostOf(a.url));
-  const found = list(body.output).filter((o) => o.type === "search_results").flatMap((o) => list(o.results)).map((r) => hostOf(r.url));
-  return { text: parts.map((p) => str(p.text)).join(""), hosts: cited.length ? cited : found };
+  if (cited.length) return { text, hosts: cited };
+  // Without annotations (Perplexity), only the search results the text refers to as [n] count: by id, else 1-based position.
+  const results = list(body.output).filter((o) => o.type === "search_results").flatMap((o) => list(o.results));
+  const refs = new Set([...text.matchAll(/\[(\d{1,3})\]/g)].map((m) => Number(m[1])));
+  const byId = results.some((r) => typeof r.id === "number");
+  return { text, hosts: results.filter((r, i) => refs.has(byId ? r.id : i + 1)).map((r) => hostOf(r.url)) };
 }
 
 // Short Dutch errors for a cell; never the key, the URL or the provider's own message (which may quote the key).
@@ -106,6 +111,8 @@ export async function askAi(provider: AiProvider, key: string, question: string,
   } catch {
     throw new Error("Onleesbaar antwoord");
   }
+  // A long search turn can pause; continuing would cost a second request, so the cell says so instead.
+  if (provider === "anthropic" && body?.stop_reason === "pause_turn") throw new Error("Antwoord onderbroken; probeer opnieuw");
   return parseAnswer(provider, body && typeof body === "object" ? body : {});
 }
 
@@ -113,15 +120,18 @@ const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const word = (w: string) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(w)}(?![\\p{L}\\p{N}])`, "iu");
 
-// Mentioned: the text names the host or its brand (the first label without www) as a whole word. Cited: a source on the host, with or without www.
+// Mentioned: the text names the host, or the brand (the registrable domain's first label, 4 characters or more), as a whole word.
+// Cited: a source on the site's registrable domain (www and other subdomains included).
 export function judgeAnswer(site: string, text: string, hosts: string[]): Pick<AiAnswer, "mentioned" | "cited" | "others" | "text"> {
   const host = bare(new URL(site).hostname);
-  const brand = host.split(".")[0];
+  const apex = apexOf(host);
+  const brand = apex.split(".")[0];
+  const ours = (h: string) => apexOf(h) === apex;
   const counts = new Map<string, number>();
-  for (const h of hosts.map(bare).filter((h) => h && h !== host)) counts.set(h, (counts.get(h) ?? 0) + 1);
+  for (const h of hosts.map(bare).filter((h) => h && !ours(h))) counts.set(h, (counts.get(h) ?? 0) + 1);
   return {
-    mentioned: word(host).test(text) || word(brand).test(text),
-    cited: hosts.some((h) => bare(h) === host),
+    mentioned: word(host).test(text) || (brand.length >= 4 && word(brand).test(text)),
+    cited: hosts.some((h) => h && ours(bare(h))),
     others: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([h]) => h),
     text: text.length > MAX_ANSWER ? `${text.slice(0, MAX_ANSWER)}…` : text,
   };

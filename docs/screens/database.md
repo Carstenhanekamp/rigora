@@ -4,9 +4,10 @@ The app's data model as a diagram: tables with their fields, types and relations
 
 ## The screen
 
+- **Top bar**: the number of collections (Payload) or tables, and *alleen lezen*.
 - **Diagram**: one card per Payload collection or global and per Prisma model, with its fields (`name  type`, relations as `→ customers`). Lines run from a relation field to the table it points to; the selected table and its relations are dark. Cards show up to twelve fields.
-- **Detail**: the file, every field with its rules (relation, options, list, unique, required) and *Open in editor*.
-- **Vergelijk met**: pick a branch, for example `staging` before a merge. Fields that exist only here, only there, or have another type turn orange; a table that exists only on that branch shows as a dashed card. The detail counts the differences.
+- **Detail**: the file, every field with its rules (relation, options, list, unique, required), *Open in editor* and *Vraag Claude om wijziging*, which copies a prompt with the table and its fields.
+- **Vergelijk met**: pick a branch, for example `staging` before a merge. Fields that exist only here, only there, or have another type turn orange; a table that exists only on that branch shows as a dashed card. The detail names up to three differing fields, then the number of the rest.
 
 ## Where the model comes from
 

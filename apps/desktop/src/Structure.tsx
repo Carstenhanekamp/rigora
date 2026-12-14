@@ -1,6 +1,6 @@
 import type { IndexStatus, Project, Structure, StructureComponent, StructureRoute } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { openFile } from "./editor.ts";
 import { call } from "./sidecar.ts";
 
@@ -27,6 +27,7 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
   const [view, setView] = useState<View>("graph");
   const [route, setRoute] = useState(focus && `page:${focus.route}`);
   const [node, setNode] = useState(focus && `c:${focus.component}`);
+  const [copied, setCopied] = useState<"top" | "details">();
 
   async function fetchStructure() {
     try {
@@ -62,6 +63,9 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
   const current = node && exists(node) ? node : selected && routeKey(selected);
   const pages = routes.filter((r) => r.kind === "page").length;
 
+  const ask = (where: "top" | "details") =>
+    navigator.clipboard.writeText(promptFor(project.name, describe(structure!, selected!, current!))).then(() => (setCopied(where), setTimeout(() => setCopied(undefined), 1500)), console.error);
+
   const select = (r: StructureRoute) => {
     setRoute(routeKey(r));
     setNode(undefined);
@@ -84,6 +88,11 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
             ]}
           />
         )}
+        {selected && (
+          <Button variant="primary" onPress={() => ask("top")}>
+            {copied === "top" ? "Gekopieerd" : "Naar Claude"}
+          </Button>
+        )}
       </TopBar>
 
       {!selected ? (
@@ -102,7 +111,7 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
         <div className="flex min-h-0 flex-1 gap-3">
           <RouteTree routes={routes} selected={selected} onSelect={select} />
           <Graph structure={structure!} route={selected} selected={current} onSelect={setNode} />
-          <Details structure={structure!} route={selected} selected={current} projectPath={project.path} />
+          <Details structure={structure!} route={selected} selected={current} projectPath={project.path} copied={copied === "details"} onAsk={() => ask("details")} />
         </div>
       )}
     </>
@@ -270,7 +279,10 @@ function Graph({ structure, route, selected, onSelect }: { structure: Structure;
     if (s.x === t.x) return `M${sx} ${sy}h14V${ty}h-14`; // API route → collection, same column
     return `M${sx} ${sy}H${t.x - 22}V${ty}H${t.x}`;
   };
-  const dark = (e: [string, string]) => e.includes(selected);
+  // A selected component also rings what it feeds: its API routes and the collections behind them.
+  const chain = new Set([selected]);
+  if (selected.startsWith("c:")) for (const [a, b] of edges) if (chain.has(a)) chain.add(b); // edges run left to right, so one pass follows the chain
+  const dark = (e: [string, string]) => e.includes(selected) || (chain.has(e[0]) && chain.has(e[1]));
 
   return (
     <section
@@ -301,7 +313,7 @@ function Graph({ structure, route, selected, onSelect }: { structure: Structure;
               key={n.key}
               onClick={() => onSelect(n.key)}
               aria-pressed={n.key === selected}
-              className={`absolute box-border overflow-hidden rounded-[9px] bg-bg px-[11px] py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${n.strong ? "border-[1.5px] border-fg" : "border border-line"} ${n.key === selected ? "shadow-[0_0_0_1.5px_var(--text-2)]" : ""}`}
+              className={`absolute box-border overflow-hidden rounded-[9px] bg-bg px-[11px] py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${n.strong ? "border-[1.5px] border-fg" : "border border-line"} ${chain.has(n.key) ? "shadow-[0_0_0_1.5px_var(--text-2)]" : ""}`}
               style={{ left: p.x, top: p.y, width: p.w, height: H }}
             >
               <div className={`truncate ${n.mono ? "font-(family-name:--font-mono) " : ""}${n.key === selected || n.strong ? "font-semibold" : "font-medium"}`}>
@@ -316,11 +328,18 @@ function Graph({ structure, route, selected, onSelect }: { structure: Structure;
   );
 }
 
-function Details({ structure: s, route, selected, projectPath }: { structure: Structure; route: StructureRoute; selected: string; projectPath: string }) {
+const promptFor = (project: string, { kicker, title, file, sections }: ReturnType<typeof describe>) =>
+  [
+    `${kicker} ${title} in ${project}${file ? ` (${file})` : ""}.`,
+    ...sections.map(([head, body]) => `${head}: ${body.replaceAll("\n", ", ")}.`),
+    "Gebruik rigora_get_structure voor de rest van de structuur. Wat ik wil veranderen:",
+  ].join("\n");
+
+function describe(s: Structure, route: StructureRoute, selected: string) {
   let kicker: string;
   let title: string;
   let file: string | undefined;
-  let sections: [string, ReactNode][];
+  let sections: [string, string][];
   const list = (items: string[]) => (items.length ? items.join("\n") : "geen");
 
   if (selected.startsWith("c:")) {
@@ -358,7 +377,11 @@ function Details({ structure: s, route, selected, projectPath }: { structure: St
             ["Data en API", list([...r.apis.map((p) => withCollections(s, p)), ...r.collections.filter((slug) => !viaApi(s, r.apis, slug))])],
           ];
   }
+  return { kicker, title, file, sections };
+}
 
+function Details({ structure, route, selected, projectPath, copied, onAsk }: { structure: Structure; route: StructureRoute; selected: string; projectPath: string; copied: boolean; onAsk: () => void }) {
+  const { kicker, title, file, sections } = describe(structure, route, selected);
   return (
     <aside aria-label="Details" className={`${card} flex w-64 shrink-0 flex-col gap-3.5 overflow-y-auto p-4`}>
       <div>
@@ -372,11 +395,12 @@ function Details({ structure: s, route, selected, projectPath }: { structure: St
           <div className={`${mono} whitespace-pre-line leading-[1.7]`}>{body}</div>
         </div>
       ))}
-      {file && (
-        <div className="mt-auto flex flex-wrap gap-2">
-          <Button onPress={() => openFile(projectPath, file).catch(console.error)}>Open in editor</Button>
-        </div>
-      )}
+      <div className="mt-auto flex flex-wrap gap-2">
+        {file && <Button onPress={() => openFile(projectPath, file).catch(console.error)}>Open in editor</Button>}
+        <Button variant="primary" onPress={onAsk}>
+          {copied ? "Gekopieerd" : "Naar Claude"}
+        </Button>
+      </div>
     </aside>
   );
 }

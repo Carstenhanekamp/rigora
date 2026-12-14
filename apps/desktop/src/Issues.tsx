@@ -1,6 +1,7 @@
 import type { Issue, IssueArea, Project } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useState } from "react";
+import { ago } from "./Git.tsx";
 
 export type IssuesLoad = { state: "loading" } | { state: "ready"; issues: Issue[] } | { state: "error"; message: string };
 
@@ -8,6 +9,13 @@ const mono = "font-(family-name:--font-mono)";
 export const areaLabel: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", git: "Git", domains: "Domeinen", security: "Beveiliging", findability: "Vindbaarheid" };
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 export const placeOf = (i: Issue) => [i.place.file && (i.place.line ? `${i.place.file}:${i.place.line}` : i.place.file), i.place.branch].filter(Boolean).join(" · ");
+const metaOf = (i: Issue) => [placeOf(i), i.at && ago(i.at)].filter(Boolean).join(" · ");
+export const issuesPrompt = (project: string, list: Issue[]) =>
+  [
+    `Los ${list.length === 1 ? "dit issue" : `deze ${list.length} issues`} op in ${project}:`,
+    ...list.map((i) => `- ${i.title} (${i.severity === "error" ? "fout" : "waarschuwing"}, ${areaLabel[i.area]})${placeOf(i) ? ` in ${placeOf(i)}` : ""}.`),
+    "Volg de werkwijze (eigen branch, checks) en controleer daarna met rigora_list_issues dat ze weg zijn.",
+  ].join("\n");
 
 export function SeverityIcon({ severity }: { severity: Issue["severity"] }) {
   return severity === "error" ? (
@@ -42,10 +50,12 @@ export function IssuesPage({
   const [tab, setTab] = useState<"open" | "ignored">("open");
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [failed, setFailed] = useState<{ key: string; message: string }>();
+  const [copied, setCopied] = useState(false);
   const all = load.state === "ready" ? load.issues : [];
   const open = all.filter((i) => !i.ignored);
   const ignored = all.filter((i) => i.ignored);
   const errors = open.filter((i) => i.severity === "error");
+  const toClaude = errors.length ? errors : open;
   const groups = tab === "open" ? ([["Fouten", errors], ["Waarschuwingen", open.filter((i) => i.severity === "warning")]] as const) : ([["Genegeerd", ignored]] as const);
 
   const toggle = async (i: Issue) => {
@@ -70,6 +80,15 @@ export function IssuesPage({
             ]}
           />
         )}
+        {load.state === "ready" && (
+          <Button
+            variant="primary"
+            isDisabled={!toClaude.length}
+            onPress={() => navigator.clipboard.writeText(issuesPrompt(project.name, toClaude)).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), console.error)}
+          >
+            {copied ? "Gekopieerd" : "Fouten naar Claude"}
+          </Button>
+        )}
       </TopBar>
       {load.state === "loading" ? (
         <Panel title="Issues">
@@ -84,7 +103,7 @@ export function IssuesPage({
       ) : groups.every(([, rows]) => rows.length === 0) ? (
         <Panel title="Issues">
           {tab === "open" ? (
-            <PanelState title="Geen open issues" text="Fouten en waarschuwingen uit Git, de componenten en later scans en het geheugen komen hier samen." />
+            <PanelState title="Geen open issues" text="Fouten en waarschuwingen uit builds, scans, domeinen en het geheugen komen hier samen." />
           ) : (
             <PanelState title="Niets genegeerd" text="Issues die je negeert komen hier te staan, zodat je ze later kunt terugzetten." />
           )}
@@ -105,16 +124,21 @@ export function IssuesPage({
                       <SeverityIcon severity={i.severity} />
                       <div className="min-w-0 flex-1">
                         <div className="font-medium">{i.title}</div>
-                        {placeOf(i) && <div className={`mt-0.5 truncate text-(length:--text-xs) text-fg-2 ${mono}`}>{placeOf(i)}</div>}
+                        {metaOf(i) && <div className={`mt-0.5 truncate text-(length:--text-xs) text-fg-2 ${mono}`}>{metaOf(i)}</div>}
                         {failed?.key === i.key && (
                           <div role="alert" className="mt-0.5 text-(length:--text-sm) text-error-fg">
                             {failed.message}
                           </div>
                         )}
                       </div>
-                      <Button variant="ghost" aria-label={`${areaLabel[i.area]}: ${i.title}`} onPress={() => onOpenArea(i.area)}>
+                      <button
+                        type="button"
+                        aria-label={`${areaLabel[i.area]}: ${i.title}`}
+                        onClick={() => onOpenArea(i.area)}
+                        className="shrink-0 cursor-pointer rounded-(--radius-sm) text-(length:--text-xs) text-fg-2 outline-none hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-accent-4"
+                      >
                         {areaLabel[i.area]}
-                      </Button>
+                      </button>
                       <Button variant="ghost" aria-label={`${i.ignored ? "Terugzetten" : "Negeren"}: ${i.title}`} isDisabled={busy.has(i.key)} onPress={() => toggle(i)}>
                         {i.ignored ? "Terugzetten" : "Negeren"}
                       </Button>

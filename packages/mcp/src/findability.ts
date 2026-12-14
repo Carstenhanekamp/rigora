@@ -1,8 +1,8 @@
-import { AI_PROVIDERS, askAi, crawlSite, domainOf, judgeAnswer, liveWeb, type Web } from "@rigora/adapters";
+import { AI_PROVIDERS, askAi, BING_DAYS, BING_ERRORS, BING_KEY, bingStats, crawlSite, domainOf, judgeAnswer, liveWeb, type Web } from "@rigora/adapters";
 import { buildReport, withKeywords, type SourceOf } from "@rigora/checks";
 import { readConfig, updateConfig, writeJson } from "@rigora/core";
 import { cacheDir, matchesRoute } from "@rigora/index";
-import type { AiAnswer, AiProvider, AiTestRun, FindabilityOverview, FindabilityReport, FindIssue, StructureRoute } from "@rigora/protocol";
+import type { AiAnswer, AiProvider, AiTestRun, BingStats, FindabilityOverview, FindabilityReport, FindIssue, StructureRoute } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -291,6 +291,38 @@ export async function refreshFindability(root: string, routes: Parameters<typeof
   return readFindability(root, target);
 }
 
+// Bing (decision 0030): an hour per site and key. Only good answers are kept, so a site verified a minute ago shows.
+// The file name holds a hash of site and key, never the key itself.
+const BING_TTL = 3_600_000;
+const bingFile = (site: string, key: string) => join(cacheDir(), `bing-${hash(`${site}\n${key}`)}.json`);
+export async function readBing(site: string, key: string, fetcher?: typeof fetch, now = Date.now()): Promise<BingStats> {
+  const file = bingFile(site, key);
+  const hit = await readFile(file, "utf8").then((t) => JSON.parse(t) as { at: number; stats: BingStats }, () => undefined);
+  if (hit && now - hit.at < BING_TTL && hit.stats?.site === site) return hit.stats;
+  const stats = await bingStats(site, key, fetcher, now);
+  if (stats.state === "ok") await writeJson(file, { at: now, stats });
+  return stats;
+}
+
+// For rigora_findability: the key from the OS keychain, then the (cached) numbers; never throws.
+export async function bingLine(site: string, readKey: (name: string) => Promise<string | undefined>, fetcher?: typeof fetch): Promise<BingLine> {
+  const key = await readKey(BING_KEY).catch(() => undefined);
+  return key ? readBing(site, key, fetcher).catch((e: Error) => ({ state: "error" as const, message: e.message })) : undefined;
+}
+
+// undefined: no key on this computer (or Windows, where rigora mcp cannot read the keychain).
+export type BingLine = BingStats | { state: "error"; message: string } | undefined;
+const bingText = (b: BingLine) =>
+  !b
+    ? process.platform === "win32"
+      ? "Bing: not available in rigora mcp on Windows (it cannot read the keychain there); see the Vindbaarheid screen."
+      : "Bing: no API key on this computer (set it in Rigora's Instellingen)."
+    : b.state === "error"
+      ? `Bing: ${BING_ERRORS[b.message] ?? b.message}.`
+      : b.state === "unverified"
+        ? `Bing: ${new URL(b.site).host} is not verified in Bing Webmaster Tools with this key.`
+        : `Bing, last ${BING_DAYS} days: ${b.clicks} clicks, ${b.impressions} impressions${b.queries.length ? ` · top queries: ${b.queries.slice(0, 3).map((q) => `${q.value} (${q.clicks})`).join(", ")}` : ""}`;
+
 export const isFindStale = (o: FindabilityOverview, now = Date.now()) => !!o.site && (!o.report || o.report.site !== o.site || now - o.report.checkedAt > FIND_TTL);
 
 const MAX = 20;
@@ -325,7 +357,7 @@ function siteLines(o: FindabilityOverview, all: FindabilityReport[], now: number
 }
 
 // A summary line, then one line per problem; with a page, that page's rules. all: the reports of every site.
-export function formatFindability(o: FindabilityOverview, page?: string, now = Date.now(), all: FindabilityReport[] = []): string {
+export function formatFindability(o: FindabilityOverview, page?: string, now = Date.now(), all: FindabilityReport[] = [], bing?: BingLine): string {
   if (!o.site) return "No site address. Choose the sites on the Vindbaarheid screen, or add the production URL on Hosting or a domain on Domeinen.";
   const r = o.report;
   if (!r) return [...siteLines(o, all, now), `${o.site} has not been crawled yet; call with fresh.`].join("\n");
@@ -348,6 +380,7 @@ export function formatFindability(o: FindabilityOverview, page?: string, now = D
     `AI search crawlers allowed: ${bots.filter((b) => b.allowed).length} of ${bots.length} · llms.txt ${r.llms.found ? "found" : "missing"} · sitemap ${r.sitemap.found ? `${r.sitemap.urls} URLs` : "missing"}`,
     speed,
     ...(o.aitest?.results.length ? [aiLine(o.aitest, now)] : []),
-    "Search Console and Bing: not connected. Ask for one page with page.",
+    bingText(bing),
+    "Search Console: not connected. Ask for one page with page.",
   ].join("\n");
 }

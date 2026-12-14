@@ -1,9 +1,9 @@
-import { cachedRun, fetchRemote, ghRun, GIT_PERIODS, readCommitFiles, readGitOverview, secretOf } from "@rigora/adapters";
+import { cachedRun, fetchRemote, ghRun, GIT_PERIODS, liveWeb, readCommitFiles, readGitOverview, secretOf, testKey } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
 import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigora/mcp";
-import { readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
+import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
@@ -224,12 +224,23 @@ const methods: Record<string, Handler> = {
   "findability.questions": async (params) => setQuestions(projectRoot(), params?.site, params?.questions),
   // Only from the click on Nu testen: the questions go to each provider whose key the app passes (from the keychain); keys are never kept or logged.
   "findability.aitest": async (params, notify) => testAi(projectRoot(), params?.site, params?.keys, (p) => notify("findability.aitest.progress", p)),
-  // { speed: true } only from a click: then the home page's address also goes to PageSpeed Insights.
+  // { speed: true } only from a click: then the home page's address also goes to PageSpeed Insights,
+  // with { key } from the keychain when the user set one in Instellingen (plan 0027).
   "findability.check": async (params) => {
     const dir = projectRoot();
     if (!index) throw new Error("De index is nog niet klaar");
-    return refreshFindability(dir, index.structure().routes, undefined, params?.speed === true, typeof params?.site === "string" ? params.site : undefined);
+    const key = typeof params?.key === "string" && params.key ? params.key : undefined;
+    return refreshFindability(dir, index.structure().routes, liveWeb(undefined, key), params?.speed === true, typeof params?.site === "string" ? params.site : undefined);
   },
+  // Bing (decision 0030): the UI reads the key from the keychain and sends it with each call; an hour cached per site.
+  "bing.get": async (params) => {
+    const site = typeof params?.site === "string" && URL.canParse(params.site) ? new URL(params.site) : undefined;
+    if (!site || !/^https?:$/.test(site.protocol)) throw new Error("Geen adres van een site");
+    if (typeof params?.key !== "string" || !params.key.trim()) throw new Error("Geen Bing-sleutel");
+    return readBing(site.origin, params.key.trim());
+  },
+  // Instellingen: one cheap request with the key; the UI stores it in the keychain only after this answers.
+  "keys.test": async (params) => testKey(String(params?.service ?? ""), String(params?.key ?? "")),
   "workflow.get": async () => (root ? readWorkflow(root, await readGitOverview(root, gh).catch(() => undefined)) : null),
   "workflow.run": async (params) => {
     const dir = projectRoot();

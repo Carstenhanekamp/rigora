@@ -24,6 +24,7 @@ export interface SidebarProps {
   active: string;
   onNavigate: (id: string) => void;
   user?: string;
+  onSettings?: () => void; // the gear on the account card (board Instellingen)
   status?: { tone: "busy" | "ok" | "error"; text: string; detail?: string; title?: string };
 }
 
@@ -131,15 +132,33 @@ export function Sidebar(props: SidebarProps) {
         </div>
       )}
 
-      {user && (
+      {(user || props.onSettings) && (
         <div className="flex items-center gap-2.5 rounded-(--radius-md) bg-inner px-2.5 py-2">
-          <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-linear-to-b from-accent-5 to-accent-6 text-(length:--text-xs) font-semibold text-white">
-            {initials(user)}
-          </span>
+          {user && (
+            <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-linear-to-b from-accent-5 to-accent-6 text-(length:--text-xs) font-semibold text-white">
+              {initials(user)}
+            </span>
+          )}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-(length:--text-ui) font-medium">{user}</span>
-            <span className="block truncate text-(length:--text-sm) text-fg-2">Lokaal</span>
+            <span className="block truncate text-(length:--text-ui) font-medium">{user ?? "Lokaal"}</span>
+            {user && <span className="block truncate text-(length:--text-sm) text-fg-2">Lokaal</span>}
           </span>
+          {props.onSettings && (
+            <button
+              type="button"
+              aria-label="Instellingen"
+              title="Instellingen"
+              aria-current={props.active === "settings" ? "page" : undefined}
+              onClick={props.onSettings}
+              className={`grid size-7 shrink-0 place-items-center rounded-full outline-none hover:bg-surface-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-accent-4 ${props.active === "settings" ? "bg-surface-hover text-fg" : "text-fg-2"}`}
+            >
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="10" cy="10" r="2.2" />
+                <circle cx="10" cy="10" r="5.2" />
+                <path strokeWidth="2.4" d="M10 2.9v1.6M10 15.5v1.6M2.9 10h1.6M15.5 10h1.6M4.98 4.98l1.13 1.13M13.89 13.89l1.13 1.13M4.98 15.02l1.13-1.13M13.89 6.11l1.13-1.13" />
+              </svg>
+            </button>
+          )}
         </div>
       )}
     </aside>

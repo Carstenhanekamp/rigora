@@ -104,3 +104,14 @@ it("knows private addresses", () => {
   for (const ip of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "0.0.0.0"]) expect(isPrivate(ip), ip).toBe(true);
   for (const ip of ["192.0.2.1", "8.8.8.8", "172.32.0.1", "2606:4700::1"]) expect(isPrivate(ip), ip).toBe(false);
 });
+
+it("adds the user's own PageSpeed key only when one is given", async () => {
+  const fetch = vi.fn(async (_url: string) => new Response("{}", { headers: { "content-type": "application/json" } }));
+  vi.stubGlobal("fetch", fetch);
+  await liveWeb().pagespeed("https://voorbeeld.nl/");
+  await liveWeb(undefined, "AIza k&y").pagespeed("https://voorbeeld.nl/");
+  const [without, withKey] = fetch.mock.calls.map(([url]) => new URL(url));
+  expect(without.searchParams.has("key")).toBe(false);
+  expect(withKey.searchParams.get("key")).toBe("AIza k&y");
+  expect(withKey.searchParams.get("url")).toBe("https://voorbeeld.nl/");
+});

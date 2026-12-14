@@ -1,9 +1,9 @@
 import type { AiAnswer, AiProvider, AiTestRun, FindabilityOverview } from "@rigora/protocol";
 import { Badge, Button, PanelState } from "@rigora/ui";
-import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState, type FormEvent } from "react";
 import { Card } from "./Findability.tsx";
 import { ago } from "./Git.tsx";
+import { readKey } from "./keys.ts";
 import { call } from "./sidecar.ts";
 
 // Board VindAI, Testvragen (decision 0031): the site's questions asked to AI models with the user's own keys, only on a click.
@@ -15,9 +15,9 @@ const MAX_QUESTION = 200;
 const mono = "font-(family-name:--font-mono)";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)); // invoke rejects with a string
 
-// The keys as Instellingen stores them in the OS keychain (api:openai, …). A keychain that cannot be read counts as no key.
+// The keys Instellingen stores in the OS keychain. A keychain that cannot be read counts as no key.
 export async function readAiKeys(): Promise<Partial<Record<AiProvider, string>>> {
-  const keys = await Promise.all(AI_PROVIDERS.map((p) => invoke<string | null>("secret_get", { name: `api:${p}` }).catch(() => null)));
+  const keys = await Promise.all(AI_PROVIDERS.map((p) => readKey(p).catch(() => undefined)));
   return Object.fromEntries(AI_PROVIDERS.flatMap((p, i) => (keys[i] ? [[p, keys[i]]] : [])));
 }
 

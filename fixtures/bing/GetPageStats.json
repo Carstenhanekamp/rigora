@@ -1,0 +1,6 @@
+{
+  "d": [
+    { "__type": "QueryStats:#Microsoft.Bing.Webmaster.Api", "AvgClickPosition": 2, "AvgImpressionPosition": 2, "Clicks": 25, "Date": "/Date(1796601600000-0800)/", "Impressions": 500, "Query": "https://www.voorbeeld.nl/" },
+    { "__type": "QueryStats:#Microsoft.Bing.Webmaster.Api", "AvgClickPosition": 7, "AvgImpressionPosition": 7.5, "Clicks": 5, "Date": "/Date(1795996800000-0800)/", "Impressions": 120, "Query": "https://www.voorbeeld.nl/blog/hamer" }
+  ]
+}

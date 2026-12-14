@@ -21,6 +21,7 @@ import { MemoryPage, type Drafts, type MemoryLoad } from "./Memory.tsx";
 import { WorkflowEditPage, type WorkflowDraft } from "./WorkflowEdit.tsx";
 import { OverviewPage } from "./Overview.tsx";
 import { PackagesPage } from "./Packages.tsx";
+import { SettingsPage } from "./Settings.tsx";
 import { StructurePage } from "./Structure.tsx";
 
 type State =
@@ -338,7 +339,7 @@ export function App() {
   const navigate = (id: string) => (setFocus(undefined), setPage(id));
 
   return (
-    <div className="flex h-full gap-4 p-3">
+    <div className="flex h-full gap-4 overflow-hidden p-3">
       <Sidebar
         project={project && { name: project.name, detail: stack(project) }}
         recent={recent.filter((r) => r.path !== project?.path)}
@@ -348,10 +349,14 @@ export function App() {
         active={page === "workflow-edit" ? "workflows" : page}
         onNavigate={navigate}
         user={user}
+        onSettings={() => navigate("settings")}
         status={project ? indexLine(index, now) : undefined}
       />
-      <main className="flex min-w-0 flex-1 flex-col gap-4 pr-2 pb-2">
-        {project && page === "structure" ? (
+      {/* Only the work area scrolls; relative keeps absolute (sr-only) text inside it, so the window itself never scrolls the sidebar away. */}
+      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-2 pb-2">
+        {page === "settings" ? (
+          <SettingsPage />
+        ) : project && page === "structure" ? (
           <StructurePage key={project.path} project={project} index={index} focus={focus} />
         ) : project && page === "git" ? (
           <GitPage

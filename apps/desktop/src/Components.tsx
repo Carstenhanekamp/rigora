@@ -13,6 +13,14 @@ const keyOf = (c: ComponentInfo) => `${c.file}#${c.name}`;
 const short = (file: string) => file.split("/").slice(-2).join("/");
 const reasons: Record<SimilarComponent["reason"], string> = { props: "zelfde props", shape: "zelfde opbouw", name: "andere vorm" };
 const mono = "font-(family-name:--font-mono)";
+const promptFor = (project: string, c: ComponentInfo, all: ComponentInfo[]) =>
+  [
+    `${c.screen ? "Scherm" : "Component"} ${c.name} in ${project} (${c.file}).`,
+    `Props: ${c.propTypes.join(", ") || "geen"}. Gebruikt in: ${c.usedIn.join(", ") || "geen pagina"}.`,
+    ...(c.duplicate ? ["Dit lijkt een kopie van een component die vaker gebruikt wordt; kijk of ze samen kunnen."] : []),
+    ...(c.similar.length ? [`Lijkt op: ${c.similar.map((s) => `${all.find((x) => keyOf(x) === s.key)?.name ?? s.key} (${reasons[s.reason]})`).join(", ")}.`] : []),
+    `Gebruik rigora_list_components (name: "${c.name}") voor de details en hergebruik wat er al is. Wat ik wil veranderen:`,
+  ].join("\n");
 
 // Componenten board: every component and screen as a card, near-duplicates marked, details on the right.
 export function ComponentsPage({
@@ -28,6 +36,7 @@ export function ComponentsPage({
 }) {
   const [kind, setKind] = useState<Kind>("all");
   const [selected, setSelected] = useState<string>();
+  const [copied, setCopied] = useState(false);
 
   const all = load.state === "ready" ? load.components : [];
   const screens = all.filter((c) => c.screen).length;
@@ -51,6 +60,14 @@ export function ComponentsPage({
               { id: "screens", label: "Schermen" },
             ]}
           />
+        )}
+        {current && (
+          <Button
+            variant="primary"
+            onPress={() => navigator.clipboard.writeText(promptFor(project.name, current, all)).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), console.error)}
+          >
+            {copied ? "Gekopieerd" : "Naar Claude"}
+          </Button>
         )}
       </TopBar>
 

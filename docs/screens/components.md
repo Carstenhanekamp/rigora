@@ -4,7 +4,7 @@ Every React component and screen of the app in one place, with where each one is
 
 ## The screen
 
-- **Top bar**: the number of components and screens, and a switch between *Alles*, *Componenten* and *Schermen*.
+- **Top bar**: the number of components and screens, a switch between *Alles*, *Componenten* and *Schermen*, and *Naar Claude*, which copies a prompt with the selected component, its props, where it is used and its look-alikes.
 - **Cards**: one per component, most used first. A card shows the component as it really looks (see *Live preview*), the file and the number of screens that use it. A screen shows its route and keeps a sketch from the JSX (the outermost HTML tag and the first text).
 - **Dubbel**: a dashed orange card is a probable copy of a component that is used more. The number of copies shows next to *Componenten* in the sidebar.
 - **Details**: file, variants, *Voorbeeld* (the live preview at the panel's width with the props it used, or why there is none), props with their types, the pages that use it, and *Lijkt op*: the components it resembles and why. *Open in editor* opens the file; *Toon in graaf* opens Structuur on a page that uses it.

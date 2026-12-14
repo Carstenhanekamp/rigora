@@ -1,6 +1,6 @@
 import type { DataModel, DataTable, Field, FieldChange, IndexStatus, Project } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { openFile } from "./editor.ts";
 import type { GitLoad } from "./Git.tsx";
 import { call } from "./sidecar.ts";
@@ -27,6 +27,12 @@ function rules(f: Field): string {
   if (f.required) parts.push("verplicht");
   return parts.join(" · ");
 }
+const promptFor = (project: string, t: DataTable) =>
+  [
+    `Ik wil ${kindLabel[t.kind].toLowerCase()} ${t.name} in ${project} wijzigen (${t.file}).`,
+    `Velden nu: ${t.fields.map((f) => `${f.name} (${rules(f)})`).join(", ") || "geen"}.`,
+    `Pas alleen de code aan (schema en, als het project die gebruikt, een migratie); raak de database zelf niet aan. Gebruik rigora_get_db_schema (table: "${t.name}") voor de details. Wat ik wil veranderen:`,
+  ].join("\n");
 const shortType = (f: Field) => (f.relationTo ? `→ ${f.relationTo[0]}${f.relationTo.length > 1 ? " …" : ""}` : f.type);
 
 type Box = { t: DataTable; x: number; y: number; h: number; fields: Field[]; more: number; there: boolean };
@@ -71,6 +77,7 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
   const [comparing, setComparing] = useState(false);
   const [failed, setFailed] = useState<string>();
   const [selected, setSelected] = useState<string>();
+  const [copied, setCopied] = useState(false);
   const ticket = useRef(0);
 
   const fetch = async (ref = compare) => {
@@ -107,8 +114,10 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
   const { boxes, width, height } = layout(model?.tables ?? [], diff?.onlyThere ?? [], changes);
   const current = boxes.find((b) => b.t.name === selected) ?? boxes[0];
   const byName = new Map(boxes.map((b) => [b.t.name, b]));
-  const sources = new Set(model?.tables.map((t) => t.source));
-  const detail = model && `${model.tables.length === 1 ? "1 tabel" : `${model.tables.length} tabellen`} · ${[...sources].map((s) => (s === "payload" ? "Payload" : "Prisma")).join(" en ") || "geen bron"}`;
+  const n = model?.tables.length ?? 0;
+  const payload = !!n && model!.tables.every((t) => t.source === "payload");
+  const detail = model && `${n} ${payload ? (n === 1 ? "collection" : "collections") : n === 1 ? "tabel" : "tabellen"} · alleen lezen`;
+  const here = git.state === "ready" ? git.git?.branches.find((b) => b.current)?.name : undefined;
   const changeOf = (table: string, field: string) => changes[table]?.find((c) => c.field === field);
 
   return (
@@ -242,12 +251,24 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
                     ? `deze tabel bestaat alleen op ${diff.ref}.`
                     : diff.onlyHere.includes(current.t.name)
                       ? `deze tabel bestaat niet op ${diff.ref}.`
-                      : `${changes[current.t.name].length === 1 ? "1 veld" : `${changes[current.t.name].length} velden`} anders.`}
+                      : changes[current.t.name].slice(0, 3).map((c, i) => (
+                          <Fragment key={c.field}>
+                            {i ? ", " : ""}veld <span className={mono}>{c.field}</span>{" "}
+                            {c.change === "only-here" ? `bestaat alleen op ${here ?? "deze branch"}` : c.change === "only-there" ? `bestaat alleen op ${diff.ref}` : `is ${c.here} hier en ${c.there} op ${diff.ref}`}
+                          </Fragment>
+                        ))}
+                  {!current.there && !diff.onlyHere.includes(current.t.name) && (changes[current.t.name].length > 3 ? ` +${changes[current.t.name].length - 3}.` : ".")}
                 </div>
               )}
               {!current.there && (
                 <div className="flex flex-wrap gap-2">
                   <Button onPress={() => openFile(project.path, current.t.file).catch((e) => setFailed(String(e)))}>Open in editor</Button>
+                  <Button
+                    variant="primary"
+                    onPress={() => navigator.clipboard.writeText(promptFor(project.name, current.t)).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), () => setFailed("Kopiëren lukte niet."))}
+                  >
+                    {copied ? "Gekopieerd" : "Vraag Claude om wijziging"}
+                  </Button>
                 </div>
               )}
             </aside>

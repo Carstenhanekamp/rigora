@@ -4,8 +4,8 @@ One place for everything in the project that needs attention. Other screens show
 
 ## The screen
 
-- **Top bar**: the number of open errors and warnings, and a switch between *Open* and *Genegeerd*.
-- **Fouten** and **Waarschuwingen**: per issue its title, where it is (file or branch), a button to the screen it belongs to, and *Negeren*.
+- **Top bar**: the number of open errors and warnings, a switch between *Open* and *Genegeerd*, and *Fouten naar Claude*, which copies a prompt with the open errors (or all open issues when there are no errors).
+- **Fouten** and **Waarschuwingen**: per issue its title, where it is (file or branch) and how long ago, when known, a link to the screen it belongs to, and *Negeren*.
 - **Genegeerd**: ignored issues, each with *Terugzetten*.
 
 The sidebar shows the number of open issues, red when one of them is an error.

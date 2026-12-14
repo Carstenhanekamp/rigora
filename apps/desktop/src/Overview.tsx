@@ -2,7 +2,7 @@ import type { GitOverview, IndexStatus, Issue, Project } from "@rigora/protocol"
 import { Badge, Button, PanelSkeleton, TopBar } from "@rigora/ui";
 import { useState } from "react";
 import { ago, type GitLoad } from "./Git.tsx";
-import { placeOf, SeverityIcon, type IssuesLoad } from "./Issues.tsx";
+import { issuesPrompt, placeOf, SeverityIcon, type IssuesLoad } from "./Issues.tsx";
 
 const DAYS = 14;
 const CLAUDE = "#A855F7"; // data colour for Claude Code, as on the board
@@ -27,6 +27,14 @@ export function OverviewPage({
   const summary = index?.state === "ready" ? index.summary : undefined;
   const overview = git.state === "ready" ? git.git : undefined;
   const open = issues.state === "ready" ? issues.issues.filter((i) => !i.ignored) : [];
+  const [copied, setCopied] = useState(false);
+  const head = overview?.branches.find((b) => b.current);
+  const detail = [
+    head && `${head.name} @ ${head.head.slice(0, 7)}`,
+    summary && `laatste index ${new Date(summary.indexedAt).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const stats: [string, number | undefined][] = [
     ["Routes", summary?.routes],
     ["Componenten", summary?.components],
@@ -36,7 +44,15 @@ export function OverviewPage({
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Overzicht"]} />
+      <TopBar crumbs={[project.name, "Overzicht"]} detail={detail || undefined}>
+        <Button
+          variant="primary"
+          isDisabled={!open.length}
+          onPress={() => navigator.clipboard.writeText(issuesPrompt(project.name, open)).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), console.error)}
+        >
+          {copied ? "Gekopieerd" : "Naar Claude"}
+        </Button>
+      </TopBar>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
         <section aria-label="Kerncijfers" className={`${card} grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))]`}>
           {stats.map(([label, value], i) => (
@@ -50,7 +66,7 @@ export function OverviewPage({
         <div className="flex flex-wrap items-stretch gap-3">
           <section className={`${card} min-w-0 flex-[2_1_520px] p-4`}>
             <div className="flex items-center justify-between">
-              <h2 className="m-0 text-(length:--text-ui) font-semibold">Commits</h2>
+              <h2 className="m-0 text-(length:--text-ui) font-semibold">Activiteit</h2>
               <span className="text-(length:--text-sm) text-fg-2">laatste {DAYS} dagen</span>
             </div>
             {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <CommitChart git={overview} /> : <Empty text="Geen Git-repository" />}

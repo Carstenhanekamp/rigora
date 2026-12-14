@@ -1,0 +1,204 @@
+import type { ClaudeTask, Project } from "@rigora/protocol";
+import { Button, PanelSkeleton } from "@rigora/ui";
+import { useCallback, useEffect, useState } from "react";
+import { openUrl } from "./editor.ts";
+import { ago } from "./Git.tsx";
+import { call } from "./sidecar.ts";
+
+// Taken bij Claude (plan 0029): tasks sent with Naar Claude; the client reports progress through rigora_task.
+export type TasksLoad = { state: "loading" } | { state: "ready"; tasks: ClaudeTask[] } | { state: "error"; message: string };
+
+const POLL = 3000; // the MCP server writes the file from another process, so the app looks again every few seconds
+const ORDER: Record<ClaudeTask["state"], number> = { run: 0, queue: 1, pr: 2, failed: 3, done: 4, stopped: 5 };
+export const STATE_LABEL: Record<ClaudeTask["state"], string> = { run: "Bezig", queue: "In wachtrij", pr: "Klaar voor review", done: "Klaar", failed: "Mislukt", stopped: "Gestopt" };
+
+export function useTasks(project: Project) {
+  const [load, setLoad] = useState<TasksLoad>({ state: "loading" });
+  const refresh = useCallback(
+    () =>
+      call<ClaudeTask[]>("tasks.get").then(
+        (tasks) => setLoad({ state: "ready", tasks: tasks.filter((t) => t.state !== "stopped").sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.updated - a.updated) }),
+        (error: Error) => setLoad({ state: "error", message: error.message }),
+      ),
+    [],
+  );
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, POLL);
+    return () => clearInterval(timer);
+  }, [project.path, refresh]);
+  // Adds the task and puts its prompt on the clipboard, ready to paste in Claude Code or Codex.
+  const send = async (title: string, prompt: string, issues: string[] = []) => {
+    const { task, text } = await call<{ task: ClaudeTask; text: string }>("tasks.add", { title, prompt, issues });
+    await refresh();
+    await navigator.clipboard.writeText(text).catch(() => {
+      throw new Error(`De taak staat klaar, maar kopiëren lukte niet. Vraag Claude om rigora_task ${task.id}.`);
+    });
+  };
+  const stop = (id: string) => call("tasks.stop", { id }).then(refresh);
+  return { load, send, stop };
+}
+
+// The open task of an issue, for the chip that replaces its Naar Claude button.
+export const taskOf = (load: TasksLoad, key: string) => (load.state === "ready" ? load.tasks.find((t) => (t.state === "run" || t.state === "queue") && t.issues.includes(key)) : undefined);
+
+export function TaskDot({ state }: { state: ClaudeTask["state"] }) {
+  const style = {
+    run: "bg-fg animate-pulse",
+    queue: "shadow-[inset_0_0_0_1.5px_var(--color-fg-3)]",
+    pr: "bg-live-fg",
+    done: "bg-live-fg",
+    failed: "bg-error-fg",
+    stopped: "shadow-[inset_0_0_0_1.5px_var(--color-fg-3)]",
+  }[state];
+  return <span role="img" aria-label={STATE_LABEL[state]} className={`inline-block size-2 shrink-0 rounded-full ${style}`} />;
+}
+
+// The MCP client names itself ("claude-code", "codex-mcp-client"); show the product name.
+export const clientLabel = (client?: string) => (!client ? "Claude" : /claude/i.test(client) ? "Claude Code" : /codex/i.test(client) ? "Codex" : /cursor/i.test(client) ? "Cursor" : client);
+const prLabel = (pr: string) => `PR #${pr.match(/(\d+)\/?$/)?.[1] ?? pr.replace(/^#/, "")}`;
+const progress = (t: ClaudeTask) => (t.steps?.length ? `stap ${Math.min((t.done ?? 0) + 1, t.steps.length)} van ${t.steps.length}` : "gestart");
+const subOf = (t: ClaudeTask) =>
+  [t.state !== "queue" && clientLabel(t.client), t.branch, t.state === "run" ? progress(t) : t.state === "queue" ? "wacht tot Claude begint" : t.state === "failed" ? t.note : ago(t.updated)].filter(Boolean).join(" · ");
+
+function PrButton({ pr }: { pr: string }) {
+  return /^https?:\/\//.test(pr) ? (
+    <Button className="h-6 px-2.5" onPress={() => openUrl(pr).catch(console.error)}>
+      {prLabel(pr)}
+    </Button>
+  ) : (
+    <span className="text-(length:--text-sm) text-live-fg">{prLabel(pr)}</span>
+  );
+}
+
+const summaryOf = (tasks: ClaudeTask[]) => {
+  const n = (s: ClaudeTask["state"]) => tasks.filter((t) => t.state === s).length;
+  return [n("run") && `${n("run")} bezig`, n("queue") && `${n("queue")} in wachtrij`, n("pr") && `${n("pr")} klaar voor review`].filter(Boolean).join(" · ");
+};
+const EMPTY = "Niets bij Claude. Met Naar Claude stuur je een issue als taak naar Claude Code of Codex.";
+
+// Issues board, "Bij Claude": every task with its state, Stoppen while it waits or runs, the PR when it is done.
+export function TasksSection({ load, onStop }: { load: TasksLoad; onStop: (id: string) => Promise<unknown> }) {
+  const [failed, setFailed] = useState<string>();
+  const tasks = load.state === "ready" ? load.tasks : [];
+  return (
+    <section aria-label="Bij Claude" className="overflow-hidden rounded-(--radius-md) border border-line bg-bg">
+      <div className="flex items-baseline gap-2 px-4 pt-3 pb-2">
+        <h2 className="m-0 text-(length:--text-ui) font-semibold">Bij Claude</h2>
+        <span className="text-(length:--text-sm) text-fg-2 tabular-nums">{summaryOf(tasks)}</span>
+      </div>
+      {load.state === "loading" ? (
+        <div className="px-4 pb-3">
+          <PanelSkeleton />
+        </div>
+      ) : load.state === "error" ? (
+        <div role="alert" className="px-4 pb-3.5 text-(length:--text-sm) text-error-fg">
+          {load.message}
+        </div>
+      ) : !tasks.length ? (
+        <div className="px-4 pb-3.5 text-(length:--text-sm) text-fg-2">{EMPTY}</div>
+      ) : (
+        <ul className="m-0 list-none p-0">
+          {tasks.map((t) => (
+            <li key={t.id} className="flex items-center gap-3 border-t border-line px-4 py-2.5">
+              <TaskDot state={t.state} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{t.title}</div>
+                <div className="truncate text-(length:--text-sm) text-fg-2">{subOf(t)}</div>
+                {t.state === "run" && !!t.steps?.length && (
+                  <div aria-hidden="true" className="mt-1.5 h-[3px] max-w-60 rounded-full bg-surface">
+                    <div className="h-full rounded-full bg-fg transition-[width] duration-400" style={{ width: `${Math.round(((t.done ?? 0) / t.steps.length) * 100)}%` }} />
+                  </div>
+                )}
+                {failed === t.id && (
+                  <div role="alert" className="text-(length:--text-sm) text-error-fg">
+                    Stoppen lukte niet
+                  </div>
+                )}
+              </div>
+              <span className="text-(length:--text-sm) whitespace-nowrap text-fg-2">{STATE_LABEL[t.state]}</span>
+              {(t.state === "run" || t.state === "queue") && (
+                <Button variant="ghost" className="h-6 px-2" aria-label={`Stoppen: ${t.title}`} onPress={() => (setFailed(undefined), onStop(t.id).catch(() => setFailed(t.id)))}>
+                  Stoppen
+                </Button>
+              )}
+              {t.pr && <PrButton pr={t.pr} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// Overzicht board, "Taken bij Claude": the running task with its steps and progress, then the others.
+export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void }) {
+  const tasks = load.state === "ready" ? load.tasks : [];
+  const running = tasks.find((t) => t.state === "run");
+  const rest = tasks.filter((t) => t !== running && t.state !== "done").slice(0, 3);
+  return (
+    <section className="flex min-w-0 flex-[1_1_320px] flex-col rounded-(--radius-md) border border-line bg-bg p-4">
+      <div className="flex items-start justify-between pb-2">
+        <div>
+          <h2 className="m-0 text-(length:--text-ui) font-semibold">Taken bij Claude</h2>
+          {summaryOf(tasks) && <div className="text-(length:--text-sm) text-fg-2">{summaryOf(tasks)}</div>}
+        </div>
+        <Button onPress={onAll}>Alles</Button>
+      </div>
+      {load.state === "loading" ? (
+        <PanelSkeleton />
+      ) : load.state === "error" ? (
+        <div className="py-6 text-center text-(length:--text-sm) text-fg-2">{load.message}</div>
+      ) : !tasks.length ? (
+        <div className="py-6 text-center text-(length:--text-sm) text-fg-2">{EMPTY}</div>
+      ) : (
+        <>
+          {running && (
+            <div className="rounded-(--radius-sm) bg-surface p-3.5">
+              <div className="flex items-center gap-3">
+                <TaskDot state="run" />
+                <div className="min-w-0">
+                  <div className="truncate font-semibold">{running.title}</div>
+                  <div className="truncate text-(length:--text-sm) text-fg-2">{[running.branch, clientLabel(running.client), ago(running.created)].filter(Boolean).join(" · ")}</div>
+                </div>
+              </div>
+              {!!running.steps?.length && (
+                <>
+                  <ol className="m-0 mt-3 list-none space-y-1.5 p-0 pl-1">
+                    {running.steps.map((s, i) => {
+                      const done = i < (running.done ?? 0);
+                      const now = i === (running.done ?? 0);
+                      return (
+                        <li key={i} className={`flex items-center gap-2.5 text-(length:--text-sm) ${now ? "text-fg" : "text-fg-2"}`}>
+                          <span aria-label={done ? "Klaar" : now ? "Bezig" : "Nog te doen"} role="img" className={`inline-block size-3 shrink-0 rounded-full ${done ? "bg-live-fg" : now ? "shadow-[inset_0_0_0_1.5px_var(--color-fg)]" : "shadow-[inset_0_0_0_1.5px_var(--color-fg-3)]"}`} />
+                          {s}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                  <div className="mt-3 flex items-center gap-2.5">
+                    <div aria-hidden="true" className="h-1.5 flex-1 rounded-full bg-bg">
+                      <div className="h-full rounded-full bg-fg transition-[width] duration-400" style={{ width: `${Math.round(((running.done ?? 0) / running.steps.length) * 100)}%` }} />
+                    </div>
+                    <span className="text-(length:--text-sm) text-fg-2 tabular-nums">
+                      {running.done ?? 0} van {running.steps.length}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          <ul className="m-0 mt-1.5 list-none p-0">
+            {rest.map((t) => (
+              <li key={t.id} className="flex items-center gap-2.5 px-1 py-2">
+                <TaskDot state={t.state} />
+                <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                {t.pr ? <PrButton pr={t.pr} /> : <span className="text-(length:--text-sm) text-fg-2">{STATE_LABEL[t.state]}</span>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}

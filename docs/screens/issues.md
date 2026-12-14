@@ -29,6 +29,10 @@ Every finding has the same shape, so this page, the sidebar counts and the MCP s
 | CI failed on a branch (Git en omgevingen) | error |
 | A component is a probable copy of one that is used more (Componenten) | warning |
 
+## Bij Claude
+
+*Naar Claude* on an issue (or *Fouten naar Claude* for all errors) adds a task and copies its prompt; paste it in Claude Code or Codex. The issue then shows *In wachtrij* until Claude starts, then *Claude bezig*. *Bij Claude* at the top lists every task with its state; *Stoppen* while it waits or runs, the PR when it is done. See [Taken bij Claude](../tasks.md).
+
 ## Ignored issues
 
 Ignoring writes the key to `.rigora/ignored.json` in your project. Commit that file and everyone on the project sees the same list. An ignore stays when the finding goes away, so it stays ignored if it comes back.

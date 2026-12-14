@@ -3,12 +3,13 @@ import { Badge, Button, PanelSkeleton, TopBar } from "@rigora/ui";
 import { useState } from "react";
 import { ago, type GitLoad } from "./Git.tsx";
 import { issuesPrompt, placeOf, SeverityIcon, type IssuesLoad } from "./Issues.tsx";
+import { TasksCard, useTasks } from "./Tasks.tsx";
 
 const DAYS = 14;
 const CLAUDE = "#A855F7"; // data colour for Claude Code, as on the board
 const card = "rounded-(--radius-md) border border-line bg-bg";
 
-// Overzicht board: key numbers, commits per day, what needs attention, the environments.
+// Overzicht board: key numbers, commits per day and the tasks at Claude, then what needs attention and the environments.
 export function OverviewPage({
   project,
   index,
@@ -28,6 +29,7 @@ export function OverviewPage({
   const overview = git.state === "ready" ? git.git : undefined;
   const open = issues.state === "ready" ? issues.issues.filter((i) => !i.ignored) : [];
   const [copied, setCopied] = useState(false);
+  const tasks = useTasks(project);
   const head = overview?.branches.find((b) => b.current);
   const detail = [
     head && `${head.name} @ ${head.head.slice(0, 7)}`,
@@ -48,7 +50,11 @@ export function OverviewPage({
         <Button
           variant="primary"
           isDisabled={!open.length}
-          onPress={() => navigator.clipboard.writeText(issuesPrompt(project.name, open)).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), console.error)}
+          onPress={() =>
+            tasks
+              .send(`${open.length === 1 ? "Issue" : `${open.length} issues`} oplossen`, issuesPrompt(project.name, open), open.map((i) => i.key))
+              .then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), console.error)
+          }
         >
           {copied ? "Gekopieerd" : "Naar Claude"}
         </Button>
@@ -71,13 +77,11 @@ export function OverviewPage({
             </div>
             {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <CommitChart git={overview} /> : <Empty text="Geen Git-repository" />}
           </section>
-          <section className={`${card} flex min-w-0 flex-[1_1_320px] flex-col p-4`}>
-            <h2 className="m-0 mb-2 text-(length:--text-ui) font-semibold">Omgevingen</h2>
-            {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <Environments git={overview} /> : <Empty text="Geen Git-repository" />}
-          </section>
+          <TasksCard load={tasks.load} onAll={onOpenIssues} />
         </div>
 
-        <section className={`${card} p-4`}>
+        <div className="flex flex-wrap items-stretch gap-3">
+        <section className={`${card} min-w-0 flex-[2_1_520px] p-4`}>
           <div className="flex items-center justify-between pb-2">
             <div>
               <h2 className="m-0 text-(length:--text-ui) font-semibold">Aandacht nodig</h2>
@@ -105,6 +109,11 @@ export function OverviewPage({
             </ul>
           )}
         </section>
+          <section className={`${card} flex min-w-0 flex-[1_1_320px] flex-col p-4`}>
+            <h2 className="m-0 mb-2 text-(length:--text-ui) font-semibold">Omgevingen</h2>
+            {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <Environments git={overview} /> : <Empty text="Geen Git-repository" />}
+          </section>
+        </div>
       </div>
     </>
   );

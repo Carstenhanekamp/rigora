@@ -2,6 +2,7 @@ import type { Issue, IssueArea, Project } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useState } from "react";
 import { ago } from "./Git.tsx";
+import { TaskDot, TasksSection, taskOf, useTasks } from "./Tasks.tsx";
 
 export type IssuesLoad = { state: "loading" } | { state: "ready"; issues: Issue[] } | { state: "error"; message: string };
 
@@ -51,12 +52,21 @@ export function IssuesPage({
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [failed, setFailed] = useState<{ key: string; message: string }>();
   const [copied, setCopied] = useState(false);
+  const [sendFailed, setSendFailed] = useState<string>();
+  const tasks = useTasks(project);
   const all = load.state === "ready" ? load.issues : [];
   const open = all.filter((i) => !i.ignored);
   const ignored = all.filter((i) => i.ignored);
   const errors = open.filter((i) => i.severity === "error");
   const toClaude = errors.length ? errors : open;
   const groups = tab === "open" ? ([["Fouten", errors], ["Waarschuwingen", open.filter((i) => i.severity === "warning")]] as const) : ([["Genegeerd", ignored]] as const);
+
+  // Naar Claude: a task in the queue, and its prompt on the clipboard.
+  const send = (title: string, list: Issue[]) =>
+    tasks.send(title, issuesPrompt(project.name, list), list.map((i) => i.key)).then(
+      () => (setSendFailed(undefined), setCopied(true), setTimeout(() => setCopied(false), 1500)),
+      (error: Error) => setSendFailed(error.message),
+    );
 
   const toggle = async (i: Issue) => {
     setBusy((b) => new Set(b).add(i.key));
@@ -84,7 +94,7 @@ export function IssuesPage({
           <Button
             variant="primary"
             isDisabled={!toClaude.length}
-            onPress={() => navigator.clipboard.writeText(issuesPrompt(project.name, toClaude)).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), console.error)}
+            onPress={() => send(errors.length ? `${errors.length === 1 ? "Fout" : `${errors.length} fouten`} oplossen` : `${open.length === 1 ? "Issue" : `${open.length} issues`} oplossen`, toClaude)}
           >
             {copied ? "Gekopieerd" : "Fouten naar Claude"}
           </Button>
@@ -101,6 +111,8 @@ export function IssuesPage({
           </PanelState>
         </Panel>
       ) : groups.every(([, rows]) => rows.length === 0) ? (
+        <div className="flex max-w-260 flex-col gap-5">
+        {tab === "open" && <TasksSection load={tasks.load} onStop={tasks.stop} />}
         <Panel title="Issues">
           {tab === "open" ? (
             <PanelState title="Geen open issues" text="Fouten en waarschuwingen uit builds, scans, domeinen en het geheugen komen hier samen." />
@@ -108,8 +120,15 @@ export function IssuesPage({
             <PanelState title="Niets genegeerd" text="Issues die je negeert komen hier te staan, zodat je ze later kunt terugzetten." />
           )}
         </Panel>
+        </div>
       ) : (
         <div className="flex min-h-0 max-w-260 flex-1 flex-col gap-5 overflow-y-auto">
+          {sendFailed && (
+            <div role="alert" className="text-(length:--text-sm) text-error-fg">
+              {sendFailed}
+            </div>
+          )}
+          {tab === "open" && <TasksSection load={tasks.load} onStop={tasks.stop} />}
           {groups
             .filter(([, rows]) => rows.length)
             .map(([label, rows]) => (
@@ -124,7 +143,13 @@ export function IssuesPage({
                       <SeverityIcon severity={i.severity} />
                       <div className="min-w-0 flex-1">
                         <div className="font-medium">{i.title}</div>
-                        {metaOf(i) && <div className={`mt-0.5 truncate text-(length:--text-xs) text-fg-2 ${mono}`}>{metaOf(i)}</div>}
+                        {metaOf(i) && (
+                          <div className="mt-0.5 truncate text-(length:--text-xs) text-fg-2">
+                            {placeOf(i) && <span className={mono}>{placeOf(i)}</span>}
+                            {placeOf(i) && i.at && " · "}
+                            {i.at && ago(i.at)}
+                          </div>
+                        )}
                         {failed?.key === i.key && (
                           <div role="alert" className="mt-0.5 text-(length:--text-sm) text-error-fg">
                             {failed.message}
@@ -139,6 +164,17 @@ export function IssuesPage({
                       >
                         {areaLabel[i.area]}
                       </button>
+                      {!i.ignored &&
+                        (taskOf(tasks.load, i.key) ? (
+                          <span className="flex min-w-26 shrink-0 items-center gap-2 text-(length:--text-sm) text-fg-2">
+                            <TaskDot state={taskOf(tasks.load, i.key)!.state} />
+                            {taskOf(tasks.load, i.key)!.state === "run" ? "Claude bezig" : "In wachtrij"}
+                          </span>
+                        ) : (
+                          <Button variant="primary" className="min-w-26" aria-label={`Naar Claude: ${i.title}`} onPress={() => send(i.title, [i])}>
+                            Naar Claude
+                          </Button>
+                        ))}
                       <Button variant="ghost" aria-label={`${i.ignored ? "Terugzetten" : "Negeren"}: ${i.title}`} isDisabled={busy.has(i.key)} onPress={() => toggle(i)}>
                         {i.ignored ? "Terugzetten" : "Negeren"}
                       </Button>

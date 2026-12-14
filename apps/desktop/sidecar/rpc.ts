@@ -139,8 +139,8 @@ const methods: Record<string, Handler> = {
   "ci.log": async (params) => {
     const branch = String(params?.branch ?? "");
     if (!branch) throw new Error("No branch");
-    const log = await readCiLog(projectRoot(), branch).catch((error: Error) => {
-      throw new Error(error instanceof GhMissing ? "GitHub CLI (gh) niet gevonden" : /auth|login/i.test(error.message) ? "Niet ingelogd bij gh" : "Het log kon niet worden gelezen");
+    const log = await readCiLog(projectRoot(), branch).catch((error: Error & { stderr?: string }) => {
+      throw new Error(error instanceof GhMissing ? "GitHub CLI (gh) niet gevonden" : /auth|login/i.test(error.stderr ?? "") ? "Niet ingelogd bij gh" : "Het log kon niet worden gelezen");
     });
     return log ?? null;
   },

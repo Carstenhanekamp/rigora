@@ -16,6 +16,17 @@ describe("CI log", () => {
     expect(lines.some((l) => l.includes("Post job cleanup"))).toBe(false);
   });
 
+  it("names the job of the last error, keeps that error when the excerpt is long, and cuts long lines", () => {
+    const rows = ["a\tx\tFAIL first", ...Array.from({ length: 50 }, (_, i) => `a\tx\tline ${i}`), "a\tx\t##[error]first job", "b\tx\tFAIL b", "b\tx\t" + "y".repeat(500), "b\tx\t##[error]second job"];
+    const { job, lines } = ciExcerpt(rows.join("\n"));
+    expect(job).toBe("b");
+    expect(lines[0]).toBe("FAIL first");
+    expect(lines).toContain("…");
+    expect(lines.at(-1)).toBe("second job");
+    expect(lines.length).toBeLessThanOrEqual(40);
+    expect(Math.max(...lines.map((l) => l.length))).toBe(300);
+  });
+
   it("keeps the last lines when there is no error mark, and nothing for an empty log", () => {
     const raw = Array.from({ length: 50 }, (_, i) => `lint\tRun lint\t2026-12-14T10:00:00.0000000Z line ${i}`).join("\n");
     expect(ciExcerpt(raw).lines).toEqual(Array.from({ length: 25 }, (_, i) => `line ${i + 25}`));
@@ -30,12 +41,15 @@ describe("CI log", () => {
     const calls: string[][] = [];
     const run = async (args: string[]) => {
       calls.push(args);
-      return args[1] === "list" ? JSON.stringify([{ databaseId: 7, url: "https://github.com/o/r/actions/runs/7", workflowName: "ci" }]) : log;
+      return args[1] === "list" ? JSON.stringify([{ databaseId: 7, url: "https://github.com/o/r/actions/runs/7", workflowName: "ci", status: "completed", conclusion: "failure" }]) : log;
     };
     const result = await readCiLog("/repo", "main", run);
-    expect(calls[0]).toEqual(expect.arrayContaining(["--branch", "main", "--status", "failure"]));
+    expect(calls[0]).toEqual(expect.arrayContaining(["--branch", "main", "--limit", "1"]));
     expect(calls[1]).toEqual(["run", "view", "7", "--log-failed"]);
     expect(result).toMatchObject({ url: "https://github.com/o/r/actions/runs/7", workflow: "ci", job: "build (windows-latest)" });
     expect(await readCiLog("/repo", "main", async () => "[]")).toBeUndefined();
+    const latest = (conclusion: string) => async (args: string[]) => (args[1] === "list" ? JSON.stringify([{ databaseId: 8, url: "u", workflowName: "ci", status: "completed", conclusion }]) : "");
+    expect(await readCiLog("/repo", "main", latest("success"))).toBeUndefined(); // green now: no old failure
+    expect(await readCiLog("/repo", "main", latest("cancelled"))).toEqual({ url: "u", workflow: "ci", job: undefined, lines: [] });
   });
 });

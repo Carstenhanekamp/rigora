@@ -225,7 +225,7 @@ function CiLogView({ log }: { log: LogLoad }) {
           {log.message}
         </div>
       ) : !log.log ? (
-        <div className={small}>Geen mislukte run gevonden op deze branch.</div>
+        <div className={small}>De laatste run op deze branch is niet mislukt.</div>
       ) : (
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-3">

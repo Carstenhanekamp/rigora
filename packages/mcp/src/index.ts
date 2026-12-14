@@ -158,13 +158,13 @@ export function age(ms: number, now = Date.now()): string {
   return m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
 }
 
-// Without a branch: counts and one line per branch. With a branch: its pull request and recent commits.
 export function formatCiLog(branch: string, log: CiLog | undefined): string {
-  if (!log) return `No failed CI run on ${branch}.`;
+  if (!log) return `The latest CI run on ${branch} did not fail.`;
   const head = `${log.workflow}${log.job ? ` / ${log.job}` : ""} failed on ${branch}: ${log.url}`;
   return log.lines.length ? [head, "", ...log.lines].join("\n") : `${head}\nNo failed step in the log (cancelled or timed out); open the run.`;
 }
 
+// Without a branch: counts and one line per branch. With a branch: its pull request and recent commits.
 export function formatGit(o: GitOverview, branch?: string, now = Date.now()): string {
   const by = (who: Who, author: string) => whoText[who] || author;
   if (branch) {

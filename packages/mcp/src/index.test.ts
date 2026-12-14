@@ -168,7 +168,7 @@ it("formats the log of a failed CI run, and says so when there is none", async (
     "ci / build failed on main: https://github.com/o/r/actions/runs/7\n\nFAIL a.test.ts\nError: no",
   );
   expect(formatCiLog("main", { url: "u", workflow: "ci", lines: [] })).toBe("ci failed on main: u\nNo failed step in the log (cancelled or timed out); open the run.");
-  expect(formatCiLog("main", undefined)).toBe("No failed CI run on main.");
+  expect(formatCiLog("main", undefined)).toBe("The latest CI run on main did not fail.");
   const result = await call({ path: "example-shop", ci_log: true }, "rigora_git");
   expect(result.isError).toBe(true);
   expect(result.content[0].text).toContain("ci_log needs a branch");

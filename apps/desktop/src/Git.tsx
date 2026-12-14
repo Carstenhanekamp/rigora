@@ -1,5 +1,5 @@
 import type { Ci, Deployment, EnvKind, GitBranch, GitCommit, GitFile, GitOverview, HostingOverview, HostTarget, Project, Who } from "@rigora/protocol";
-import { Badge, Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useRef, useState } from "react";
 import { call } from "./sidecar.ts";
 
@@ -15,6 +15,15 @@ const targetLabel: Record<HostTarget, string> = { vercel: "Vercel", amplify: "AW
 const deployStatus = (d: Deployment) =>
   d.state === "success" ? ({ tone: "live", text: "Live" } as const) : d.state === "failure" || d.state === "error" ? ({ tone: "error", text: "Mislukt" } as const) : ["pending", "queued", "in_progress"].includes(d.state) ? ({ tone: "warning", text: "Bezig" } as const) : undefined;
 const whoLabel: Record<Who, string> = { you: "Jij", claude: "Claude Code", other: "" };
+const field = "h-(--size-input) w-full rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4";
+// Eye with a slash (hide) and without (show), as on the board.
+const Eye = ({ off }: { off?: boolean }) => (
+  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M2.5 10S5.5 4.5 10 4.5 17.5 10 17.5 10 14.5 15.5 10 15.5 2.5 10 2.5 10Z" />
+    <circle cx="10" cy="10" r="2.5" />
+    {off && <path d="M3 3l14 14" />}
+  </svg>
+);
 const SLOT = 34; // px per commit
 const LANE = 56;
 const TOP = 30;
@@ -48,6 +57,7 @@ const merged = (b: GitBranch, git: GitOverview) => (b.name === git.defaultBranch
 // Git board: environments, the branch graph per day, the selected commit and the branches table.
 export function GitPage({ project, load, onRetry, onFetch }: { project: Project; load: GitLoad; onRetry: () => void; onFetch: () => Promise<void> }) {
   const [fetching, setFetching] = useState(false);
+  const [creating, setCreating] = useState(false);
   // The graph's period; App keeps the 14-day overview the other screens use, a longer one is read here.
   const [period, setPeriod] = useState("14");
   // A reload after a file save keeps the graph it has; only a new period shows the loading text.
@@ -80,7 +90,13 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
             {fetching ? "Ophalen…" : "Ophalen"}
           </Button>
         )}
+        {git && (
+          <Button variant="primary" onPress={() => setCreating(true)}>
+            Nieuwe branch
+          </Button>
+        )}
       </TopBar>
+      {creating && git && <NewBranch from={git.defaultBranch} onClose={() => setCreating(false)} onDone={onRetry} />}
       {load.state === "loading" ? (
         <Panel title="Branchgraaf">
           <PanelSkeleton />
@@ -98,7 +114,7 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
           <Environments git={git} main={main} />
-          <Graph git={longer?.git ?? git} period={longer?.git ? period : "14"} onPeriod={setPeriod} picked={period} busy={!!longer?.busy} failed={longer?.error} />
+          <Graph store={`rigora:git-hidden:${project.path}`} git={longer?.git ?? git} period={longer?.git ? period : "14"} onPeriod={setPeriod} picked={period} busy={!!longer?.busy} failed={longer?.error} />
           <Branches git={git} />
         </div>
       )}
@@ -154,15 +170,35 @@ function Environments({ git, main }: { git: GitOverview; main: GitBranch }) {
 }
 
 // period: what `git` holds; picked: the period chosen, which may still be loading.
-function Graph({ git, period, picked: chosen, onPeriod, busy, failed }: { git: GitOverview; period: string; picked: string; onPeriod: (p: string) => void; busy: boolean; failed?: string }) {
+function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed }: { store: string; git: GitOverview; period: string; picked: string; onPeriod: (p: string) => void; busy: boolean; failed?: string }) {
   const [hover, setHover] = useState<string>();
   const [picked, setPicked] = useState<string>();
+  // Lanes the user hid, kept per project on this computer.
+  const [hidden, setHidden] = useState<string[]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(store) ?? "[]");
+      return Array.isArray(v) ? v.map(String) : [];
+    } catch {
+      return [];
+    }
+  });
+  const box = useRef<HTMLElement>(null);
+  const [refocus, setRefocus] = useState<string>(); // aria-label of the control that takes focus after hiding or showing a lane
+  const hide = (names: string[], focus?: string) => (setHidden(names), localStorage.setItem(store, JSON.stringify(names)), setHover(undefined), setRefocus(focus));
+  useEffect(() => {
+    if (!refocus) return;
+    (box.current?.querySelector(`[aria-label="${CSS.escape(refocus)}"]`) as HTMLElement | null)?.focus();
+    setRefocus(undefined);
+  }, [refocus]);
+  const fixed = (name: string) => name === git.defaultBranch || name === "staging";
   const scroller = useRef<HTMLDivElement>(null); // the tooltip sits outside it, so it is not clipped
   // Lanes: the default branch, staging, every branch with commits in the window, then merged branches touched in it (a row without commits).
   const since = Number(period) ? Date.now() - Number(period) * 86_400_000 : 0;
   const withCommits = git.branches.filter((b) => b.name === git.defaultBranch || b.name === "staging" || git.commits.some((c) => c.lane === b.name));
-  const lanes = [...withCommits, ...git.branches.filter((b) => !withCommits.includes(b) && merged(b, git) && b.date >= since)];
-  const colour = new Map(lanes.map((b, i) => [b.name, b.name === git.defaultBranch ? "#18181B" : b.name === "staging" ? "#2563EB" : PALETTE[(i - 1) % PALETTE.length]]));
+  const shown = [...withCommits, ...git.branches.filter((b) => !withCommits.includes(b) && merged(b, git) && b.date >= since)];
+  const lanes = shown.filter((b) => fixed(b.name) || !hidden.includes(b.name));
+  const hiddenHere = shown.filter((b) => !lanes.includes(b));
+  const colour = new Map(shown.map((b, i) => [b.name, b.name === git.defaultBranch ? "#18181B" : b.name === "staging" ? "#2563EB" : PALETTE[(i - 1) % PALETTE.length]]));
   const laneY = new Map(lanes.map((b, i) => [b.name, TOP + i * LANE + LANE / 2]));
   const commits = [...git.commits].filter((c) => laneY.has(c.lane)).reverse(); // oldest first, left to right
   const x = new Map(commits.map((c, i) => [c.hash, 24 + i * SLOT]));
@@ -186,7 +222,8 @@ function Graph({ git, period, picked: chosen, onPeriod, busy, failed }: { git: G
     if (!own.length) continue;
     const first = own[0];
     const parent = first.parents[0] && commits.find((c) => c.hash === first.parents[0]);
-    const startX = parent ? x.get(parent.hash)! : 8;
+    // A parent on a hidden lane draws no lead-in; one before the window starts at the left edge.
+    const startX = parent ? x.get(parent.hash)! : git.commits.some((c) => c.hash === first.parents[0]) ? x.get(first.hash)! : 8;
     const startY = parent ? laneY.get(parent.lane)! : y;
     const fx = x.get(first.hash)!;
     const lx = x.get(own[own.length - 1].hash)!;
@@ -261,7 +298,7 @@ function Graph({ git, period, picked: chosen, onPeriod, busy, failed }: { git: G
   };
 
   return (
-    <section className="rounded-(--radius-md) border border-line bg-bg">
+    <section ref={box} className="rounded-(--radius-md) border border-line bg-bg">
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 pt-3.5 pb-1.5">
         <div className="flex items-center gap-3">
           <h2 className="m-0 text-(length:--text-ui) font-semibold">Branchgraaf</h2>
@@ -285,17 +322,28 @@ function Graph({ git, period, picked: chosen, onPeriod, busy, failed }: { git: G
         </div>
       </div>
       {commits.length === 0 ? (
-        <PanelState title={Number(period) ? `Geen commits in de laatste ${PERIODS.find((p) => p.id === period)!.label}` : "Geen commits"} text={`De laatste commit op ${git.defaultBranch} is van ${when(lanes[0].date)}.`} />
+        <PanelState title={hiddenHere.length ? "Alle lanes met commits zijn verborgen" : Number(period) ? `Geen commits in de laatste ${PERIODS.find((p) => p.id === period)!.label}` : "Geen commits"} text={`De laatste commit op ${git.defaultBranch} is van ${when(lanes[0].date)}.`} />
       ) : (
         <div className="relative flex gap-4 px-4 pt-1.5 pb-4">
           <ul className="m-0 w-56 shrink-0 list-none p-0" style={{ paddingTop: TOP }}>
             {lanes.map((b) => (
-              <li key={b.name} className="flex items-center gap-2.5" style={{ height: LANE }}>
+              <li key={b.name} className="group flex items-center gap-2.5" style={{ height: LANE }}>
                 <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ background: colour.get(b.name) }} />
                 <span className="min-w-0 flex-1">
                   <span className={`block truncate text-(length:--text-sm) font-semibold ${mono}`}>{b.name}</span>
                   <span className="block truncate text-(length:--text-xs) text-fg-2">{laneState(b, git)}</span>
                 </span>
+                {!fixed(b.name) && (
+                  <button
+                    type="button"
+                    aria-label={`Verberg ${b.name} in de graaf`}
+                    title="Verbergen in de graaf"
+                    onClick={() => hide([...hidden, b.name], `Toon ${b.name} weer in de graaf`)}
+                    className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-fg-2 opacity-0 outline-none group-hover:opacity-100 hover:bg-surface-hover hover:text-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent-4"
+                  >
+                    <Eye off />
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -318,6 +366,16 @@ function Graph({ git, period, picked: chosen, onPeriod, busy, failed }: { git: G
                 ))}
               </svg>
               {commits.map(dot)}
+              {lanes.map((b) => {
+                const text = b.name === git.defaultBranch ? "Productie" : b.name === "staging" ? "Staging" : b.pr ? `PR #${b.pr.number}` : undefined;
+                const at = commits.find((c) => c.hash === b.head && c.lane === b.name) && x.get(b.head); // only on its own lane
+                if (!text || typeof at !== "number") return null;
+                return (
+                  <div key={b.name} aria-hidden="true" className="absolute z-1 -translate-x-1/2 rounded-(--radius-sm) px-1.5 text-(length:--text-xs) leading-[18px] font-medium whitespace-nowrap text-white tabular-nums" style={{ left: at, top: laneY.get(b.name)! - 30, background: colour.get(b.name) }}>
+                    {text}
+                  </div>
+                );
+              })}
             </div>
           </div>
           {hovered && scroller.current && (
@@ -329,6 +387,27 @@ function Graph({ git, period, picked: chosen, onPeriod, busy, failed }: { git: G
               flip={x.get(hovered.hash)! - scroller.current.scrollLeft > scroller.current.clientWidth / 2}
             />
           )}
+        </div>
+      )}
+      {hiddenHere.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-3.5 text-(length:--text-sm) text-fg-2">
+          <span>Verborgen in de graaf</span>
+          {hiddenHere.map((b) => (
+            <button
+              key={b.name}
+              type="button"
+              aria-label={`Toon ${b.name} weer in de graaf`}
+              title="Weer tonen in de graaf"
+              onClick={() => hide(hidden.filter((n) => n !== b.name), `Verberg ${b.name} in de graaf`)}
+              className={`inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-bg pr-2 pl-2.5 text-(length:--text-xs) text-fg outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4 ${mono}`}
+            >
+              {b.name}
+              <Eye />
+            </button>
+          ))}
+          <Button variant="ghost" onPress={() => hide([], `Verberg ${hiddenHere[0].name} in de graaf`)}>
+            Alles tonen
+          </Button>
         </div>
       )}
       {selected && <Selected key={selected.hash} c={selected} ci={ciOf.get(selected.hash)} />}
@@ -415,6 +494,50 @@ function Selected({ c, ci }: { c: GitCommit; ci?: Ci }) {
         )}
       </div>
     </aside>
+  );
+}
+
+function NewBranch({ from, onClose, onDone }: { from: string; onClose: () => void; onDone: () => void }) {
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const submit = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await call("git.branch", { name: name.trim() });
+      onDone();
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title="Nieuwe branch" isOpen isBusy={busy} onClose={onClose}>
+      <form onSubmit={(e) => (e.preventDefault(), void submit())} className="mt-4">
+        <label className="block">
+          <span className="mb-1 block text-(length:--text-sm) font-medium text-fg-2">Naam</span>
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="feature/nieuwe-pagina" spellCheck={false} autoCapitalize="off" className={`${field} ${mono}`} />
+        </label>
+        <div className="mt-2 text-(length:--text-sm) text-fg-2">
+          Vanaf <span className={mono}>{from}</span>
+        </div>
+        {error && (
+          <div role="alert" className="mt-2.5 text-(length:--text-sm) text-error-fg">
+            {error}
+          </div>
+        )}
+        <div className="mt-5 flex justify-end gap-2">
+          <Button onPress={onClose} isDisabled={busy}>
+            Annuleren
+          </Button>
+          <Button type="submit" variant="primary" isDisabled={busy || !name.trim()}>
+            {busy ? "Maken…" : "Maken en wisselen"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

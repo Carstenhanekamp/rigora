@@ -8,7 +8,7 @@ Every security finding of the project on one screen: leaked secrets, vulnerable 
 - **Issues**: worst first, with the place (file and line, package, commit), severity, source and status. *Open* shows what still needs work; *Alles* also shows false positives and what the last run no longer found (*Opgelost*).
 - **Naar Claude** copies a prompt with the finding, the place and the fix, asking the AI tool to fix it and scan again. *Alles naar Claude* does the same for every open finding.
 - **Detail**: the rule, the description, the fix (for example the version to update to) and *Negeren als vals positief*.
-- **Bronnen**: each source with its last run. A scanner that is not installed shows *Installeren*, which opens its install page.
+- **Bronnen**: each source with its last run. A scanner that is not installed shows *Installeren*: Rigora downloads it into its own tools folder (Gitleaks and OSV-Scanner from their GitHub releases, checked against a fixed SHA-256; Semgrep CE with pip into a private Python environment, which needs Python 3.10 or newer). A scanner you installed yourself is used first.
 - **Scan nu** runs every installed scanner side by side; it can take a few minutes.
 
 ## Sources

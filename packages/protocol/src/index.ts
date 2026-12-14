@@ -187,6 +187,24 @@ export interface Issue {
   ignored?: boolean;
 }
 
+// Plan 0029: a task sent to Claude Code or Codex with "Naar Claude"; the client reports progress through rigora_task.
+export type ClaudeTaskState = "queue" | "run" | "pr" | "done" | "failed" | "stopped";
+export interface ClaudeTask {
+  id: string; // "t" + base36, short enough to type
+  title: string;
+  prompt: string; // what the client gets from rigora_task
+  issues: string[]; // Issue.key of the issues it handles
+  state: ClaudeTaskState;
+  client?: string; // the MCP client that reported, e.g. "claude-code"
+  steps?: string[];
+  done?: number; // steps finished
+  branch?: string;
+  pr?: string; // URL or "#17"
+  note?: string; // why it failed
+  created: number; // ms
+  updated: number; // ms
+}
+
 
 export type McpProfile = "design" | "build" | "ship";
 export type McpClientId = "claude" | "codex" | "cursor";

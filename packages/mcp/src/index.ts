@@ -14,6 +14,7 @@ import { formatHosting, readHosting } from "./hosting.ts";
 import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts";
 import { formatPackages, readPackages } from "./packages.ts";
 import { formatWorkflow, readWorkflow } from "./workflow.ts";
+import { formatTask, formatTasks, readTasks, reportTask, taskPrompt } from "./tasks.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
 import { bingLine, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability } from "./findability.ts";
 import { cacheDir, ProjectIndex, readPreviews } from "@rigora/index";
@@ -482,6 +483,43 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
   );
 
   register(
+    "rigora_task",
+    {
+      description:
+        'Tasks the user sent from Rigora with "Naar Claude". Without task: the open tasks, one line each. With task only: its full prompt. Report progress on the task you work on: start with steps (your plan, short), step with the number of finished steps, done (with pr URL or number and branch) or failed with the reason. If the answer says the task was stopped, stop working on it.',
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        task: z.string().optional().describe('Task id, for example "t3k9x"'),
+        start: z.boolean().optional().describe("You start the task"),
+        steps: z.array(z.string().max(80)).max(8).optional().describe("Your steps, a few words each"),
+        step: z.number().int().min(0).optional().describe("How many steps are finished"),
+        done: z.boolean().optional().describe("The task is finished"),
+        pr: z.string().max(200).optional().describe("Pull request URL or number"),
+        branch: z.string().max(200).optional().describe("Branch you work on"),
+        failed: z.string().max(200).optional().describe("The task failed: why, in one line"),
+      },
+    },
+    async ({ path, task, ...report }) => {
+      try {
+        const project = await readProject(resolve(cwd, path ?? "."));
+        if (!task) return text(formatTasks(await readTasks(project.path)));
+        const updates = Object.values(report).some((v) => v !== undefined);
+        if (!updates) {
+          const found = (await readTasks(project.path)).find((t) => t.id === task);
+          if (!found) throw new Error(`No task ${task}. Without task, rigora_task lists the open tasks.`);
+          return text(`${formatTask(found)}\n\n${taskPrompt(found)}`);
+        }
+        const { task: t, closed } = await reportTask(project.path, task, report, server.server.getClientVersion()?.name);
+        if (closed === "stopped") return text(`${t.id} was stopped by the user. Stop working on it and say so.`);
+        if (closed === "finished") return text(`${formatTask(t)}\nThis task is finished; nothing changed. The user sends a new task for more work.`);
+        return text(formatTask(t));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  register(
     "rigora_list_security_issues",
     {
       description:
@@ -660,4 +698,5 @@ export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, rea
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
 export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability, isFindStale, MAX_QUESTIONS, MAX_SITES, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sitesOf, sourcesOf, testAi } from "./findability.ts";
 export { formatPackages, installRecipe, readPackages, RECIPES, retryExec } from "./packages.ts";
+export { addTask, formatTasks, readTasks, reportTask, stopTask, taskPrompt } from "./tasks.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

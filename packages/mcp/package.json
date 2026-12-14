@@ -9,7 +9,8 @@
     "./skill-text": "./src/skillText.ts",
     "./blog-checks": "./src/blogChecks.ts",
     "./blog-key": "./src/blogKey.ts",
-    "./blog-templates": "./src/blogTemplates.ts"
+    "./blog-templates": "./src/blogTemplates.ts",
+    "./task-prompt": "./src/taskPrompt.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

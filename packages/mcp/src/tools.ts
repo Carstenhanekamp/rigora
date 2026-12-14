@@ -25,6 +25,7 @@ export const TOOLS: ToolMeta[] = [
   { name: "rigora_get_db_schema", module: "Database", answer: "één regel per tabel", profiles: ["design", "build"] },
   { name: "rigora_hosting", module: "Hosting", answer: "één regel per omgeving", profiles: ["build", "ship"] },
   { name: "rigora_workflow", module: "Werkwijzen", answer: "één regel per feature", profiles: ["design", "build", "ship"] },
+  { name: "rigora_task", module: "Taken", answer: "één regel per taak", profiles: ["design", "build", "ship"] },
   { name: "rigora_check_domains", module: "Domeinen", answer: "één regel per domein", profiles: ["build", "ship"] },
   { name: "rigora_blog", module: "Blog", answer: "één regel per post", profiles: ["design", "build"] },
   { name: "rigora_blog_draft", module: "Blog", answer: "één regel: wat er veranderde", profiles: [] }, // writes: off until the user switches it on

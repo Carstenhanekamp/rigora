@@ -1,5 +1,5 @@
 import type { CheckState, DomainCheck, DomainsOverview, Project } from "@rigora/protocol";
-import { Button, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
+import { Badge, Button, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
@@ -231,7 +231,7 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
                               <Mark state={c.ssl.state}>{sslText(c)}</Mark>
                             </td>
                             <td className="px-4 py-2 tabular-nums">
-                              <Mark state={c.registration.state}>{regText(c)}</Mark>
+                              {c.registration.state === "warning" && c.registration.expires && !c.registration.error ? <Badge tone="warning">{regText(c)}</Badge> : <Mark state={c.registration.state}>{regText(c)}</Mark>}
                             </td>
                             <td className="px-4 py-2">
                               {c.mail.state === "none" ? (

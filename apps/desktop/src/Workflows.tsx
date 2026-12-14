@@ -65,9 +65,11 @@ export function WorkflowsPage({ project, onEdit }: { project: Project; onEdit: (
 
   const skills = d && (
     <section className={`${card} p-4`}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-baseline justify-between gap-2">
         <h2 className="m-0 text-(length:--text-ui) font-semibold">Werkwijze als skills</h2>
-        <Button onPress={onEdit}>Bewerken</Button>
+        <button type="button" onClick={onEdit} className="cursor-pointer rounded-(--radius-sm) text-(length:--text-sm) text-accent-6 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent-4">
+          Bewerken
+        </button>
       </div>
       {d.skills.length ? (
         d.skills.map((s) => (
@@ -104,7 +106,9 @@ export function WorkflowsPage({ project, onEdit }: { project: Project; onEdit: (
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Werkwijzen"]} detail={d && `${d.features.length === 1 ? "1 lopende feature" : `${d.features.length} lopende features`}`} />
+      <TopBar crumbs={[project.name, "Werkwijzen"]} detail={d && `${d.features.length === 1 ? "1 lopende feature" : `${d.features.length} lopende features`}`}>
+        {d && <Button onPress={onEdit}>Bewerk werkwijze</Button>}
+      </TopBar>
       {load.state === "loading" ? (
         <Panel title="Werkwijzen">
           <PanelSkeleton />

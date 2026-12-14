@@ -5,8 +5,8 @@ The project's memory: the rules every AI session reads, the decisions made and w
 ## Geheugen
 
 - **Altijd geladen**: `AGENTS.md`, with the budget: the size of everything every AI session loads (AGENTS.md and the items set to *Altijd*). Keep it under 8 KB; Codex cuts AGENTS.md off at 32 KiB.
-- **Besluiten**: one file per decision in `.rigora/memory`, like an ADR. *Altijd* or *Op aanvraag* per decision (`load: always` in its frontmatter).
-- **Inbox**: what Claude Code remembers about this project on this computer only (its auto memory). *Naar AGENTS.md* adds the note under `## Notities` in AGENTS.md, so the team has it; *Negeren* hides it here.
+- **Besluiten**: one file per decision in `.rigora/memory`, like an ADR. *Altijd* or *Op aanvraag* per decision (`load: always` in its frontmatter). A decision that still has `[NOG INVULLEN]` in it gets *reden ontbreekt*.
+- **Inbox**: what Claude Code remembers about this project on this computer only (its auto memory). *Naar AGENTS.md* adds the note under `## Notities` in AGENTS.md, so the team has it, and opens AGENTS.md; *Negeren* hides it here.
 
 ## Plannen
 
@@ -14,7 +14,7 @@ Plans in `.rigora/plans`, *Lopend* and *Afgerond* (`status: done`). A plan shows
 
 ## Reading and editing
 
-*Lezen*, *Naast elkaar* or *Bewerken*. *Opslaan* (or ⌘S) writes the file; Rigora does not commit it, so the change shows on Git en omgevingen like any other (decision 0013).
+*Lezen*, *Naast elkaar* or *Bewerken*. *Opslaan* (or ⌘S) writes the file and shows *Opgeslagen*; Rigora does not commit it, so the change shows on Git en omgevingen like any other (decision 0013).
 
 ## For AI tools
 

@@ -1,4 +1,4 @@
-import type { Ci, GitBranch, GitCommit, GitFile, GitOverview, Project, Who } from "@rigora/protocol";
+import type { Ci, Deployment, EnvKind, GitBranch, GitCommit, GitFile, GitOverview, HostingOverview, HostTarget, Project, Who } from "@rigora/protocol";
 import { Badge, Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useRef, useState } from "react";
 import { call } from "./sidecar.ts";
@@ -11,6 +11,9 @@ const PALETTE = ["#9A6BC4", "#C2772E", "#4E8A8E", "#B0476A", "#6B8E3A", "#5B6FB5
 const ciColour: Record<Ci, string> = { passed: "#16A34A", failed: "#C8243F", running: "#E08A2E" };
 const ciLabel: Record<Ci, string> = { passed: "Geslaagd", failed: "Mislukt", running: "Bezig" };
 const ciTone = { passed: "live", failed: "error", running: "warning" } as const;
+const targetLabel: Record<HostTarget, string> = { vercel: "Vercel", amplify: "AWS Amplify", vps: "VPS", homeserver: "Homeserver", other: "Anders" };
+const deployStatus = (d: Deployment) =>
+  d.state === "success" ? ({ tone: "live", text: "Live" } as const) : d.state === "failure" || d.state === "error" ? ({ tone: "error", text: "Mislukt" } as const) : ["pending", "queued", "in_progress"].includes(d.state) ? ({ tone: "warning", text: "Bezig" } as const) : undefined;
 const whoLabel: Record<Who, string> = { you: "Jij", claude: "Claude Code", other: "" };
 const SLOT = 34; // px per commit
 const LANE = 56;
@@ -105,24 +108,47 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
 
 function Environments({ git, main }: { git: GitOverview; main: GitBranch }) {
   const staging = git.branches.find((b) => b.name === "staging");
-  const card = (title: string, b: GitBranch, version: string) => (
+  // Host and deploy state come from the Hosting screen's data; without it the cards show the branch and CI only.
+  const [hosting, setHosting] = useState<HostingOverview | null>();
+  useEffect(() => void call<HostingOverview | null>("hosting.get").then(setHosting, () => undefined), []);
+  const env = (kind: EnvKind) => hosting?.environments.find((e) => e.kind === kind);
+  const preview = env("preview");
+  const card = (title: string, status: { tone: "live" | "error" | "warning" | "neutral"; text: string } | undefined, rows: [string, string | undefined][]) => (
     <section className="rounded-(--radius-md) border border-line bg-bg px-4 py-3.5">
       <div className="flex items-center justify-between">
         <h2 className="m-0 text-(length:--text-ui) font-semibold">{title}</h2>
-        {b.ci && <Badge tone={ciTone[b.ci]}>{ciLabel[b.ci]}</Badge>}
+        {status && <Badge tone={status.tone}>{status.text}</Badge>}
       </div>
       <dl className={`m-0 mt-2 grid grid-cols-[auto_1fr] gap-x-2 text-(length:--text-sm) leading-[1.7] ${mono}`}>
-        <dt className="text-fg-2">branch</dt>
-        <dd className="m-0">{b.name}</dd>
-        <dt className="text-fg-2">versie</dt>
-        <dd className="m-0">{version}</dd>
+        {rows.map(([dt, dd]) =>
+          dd === undefined ? null : (
+            <div key={dt} className="contents">
+              <dt className="text-fg-2">{dt}</dt>
+              <dd className="m-0">{dd}</dd>
+            </div>
+          ),
+        )}
       </dl>
     </section>
   );
+  const branchCard = (title: string, kind: EnvKind, b: GitBranch, version: string) => {
+    const e = env(kind);
+    const deployed = e?.deployment && deployStatus(e.deployment);
+    return card(title, deployed ?? (b.ci && { tone: ciTone[b.ci], text: ciLabel[b.ci] }), [
+      ["branch", b.name],
+      ["host", e && targetLabel[e.target]],
+      ["versie", version],
+    ]);
+  };
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
-      {card("Productie", main, `${main.head.slice(0, 7)} · ${ago(main.date)}`)}
-      {staging && card("Staging", staging, `${staging.head.slice(0, 7)} · ${staging.ahead} ${staging.ahead === 1 ? "commit" : "commits"} voor ${git.defaultBranch}`)}
+      {branchCard("Productie", "production", main, `${main.head.slice(0, 7)} · ${ago(main.date)}`)}
+      {staging && branchCard("Staging", "staging", staging, `${staging.head.slice(0, 7)} · ${staging.ahead} ${staging.ahead === 1 ? "commit" : "commits"} voor ${git.defaultBranch}`)}
+      {preview &&
+        card("Previews", { tone: "neutral", text: `${preview.previews ?? 0} in 7 dagen` }, [
+          ["per", "pull request"],
+          ["host", targetLabel[preview.target]],
+        ])}
     </div>
   );
 }

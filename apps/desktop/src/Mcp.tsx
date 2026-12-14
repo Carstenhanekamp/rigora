@@ -36,7 +36,7 @@ export function McpPage({ project }: { project: Project }) {
 
   return (
     <>
-      <TopBar crumbs={[project.name, "MCP en AI-tools"]} detail={mcp && `profiel ${profileLabel[mcp.profile]} · ${active} van max. ${mcp.advisedMax} tools actief`}>
+      <TopBar crumbs={[project.name, "MCP en AI-tools"]} detail={mcp && `lokale MCP-server · stdio · profiel ${profileLabel[mcp.profile]} · ${active} van max. ${mcp.advisedMax} tools actief`}>
         {mcp && (
           <Button
             variant="primary"

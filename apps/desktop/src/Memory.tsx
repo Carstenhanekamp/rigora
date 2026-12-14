@@ -20,6 +20,7 @@ const STEPS = [
 const stepIndex = (step?: string) => STEPS.findIndex(([id]) => id === step);
 const kb = (n: number) => `${(n / 1024).toFixed(1).replace(".", ",")} KB`;
 const done = (i: MemoryItem) => i.status === "done";
+const UNFILLED = "[NOG INVULLEN]";
 type Mode = "read" | "split" | "edit";
 
 // Geheugen board: AGENTS.md, decisions and the inbox; or the plans. The document opens on the right.
@@ -46,6 +47,8 @@ export function MemoryPage({
   const [mode, setMode] = useState<Mode>("read");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
+  const [note, setNote] = useState<string>();
+  const [unfilled, setUnfilled] = useState<string[]>([]);
 
   const memory = load.state === "ready" ? load.memory : undefined;
   const items = memory?.items ?? [];
@@ -84,10 +87,19 @@ export function MemoryPage({
     );
   }, [current?.id, texts]);
 
+  // Decisions with a placeholder get a chip in the list; their text is read after every index update.
+  useEffect(() => {
+    let live = true;
+    const decisions = items.filter((i) => i.kind === "decision");
+    Promise.all(decisions.map((i) => call<string>("memory.read", { id: i.id }).then((t) => t.includes(UNFILLED), () => false))).then((hits) => live && setUnfilled(decisions.filter((_, n) => hits[n]).map((i) => i.id)));
+    return () => void (live = false);
+  }, [memory]);
+
   // Every change answers with the new list; the file's text is read again.
   const act = async (method: string, params: object, after?: () => void) => {
     setBusy(true);
     setFailed(undefined);
+    setNote(undefined);
     await call<Memory>(method, params)
       .then((m) => {
         setTexts({});
@@ -100,9 +112,10 @@ export function MemoryPage({
   const save = () => {
     if (!current || !edit || busy) return;
     const saved = edit.text;
-    act("memory.save", { id: current.id, text: saved, base: edit.base }, () =>
-      setAllDrafts(({ [key(current.id)]: now, ...rest }) => (!now || now.text === saved ? rest : { ...rest, [key(current.id)]: { text: now.text, base: saved } })),
-    );
+    act("memory.save", { id: current.id, text: saved, base: edit.base }, () => (
+      setNote("Opgeslagen"),
+      setAllDrafts(({ [key(current.id)]: now, ...rest }) => (!now || now.text === saved ? rest : { ...rest, [key(current.id)]: { text: now.text, base: saved } }))
+    ));
   };
   const plans = items.filter((i) => i.kind === "plan" && !done(i)).length;
   const branch = current?.branch && git.state === "ready" ? git.git?.branches.find((b) => b.name === current.branch) : undefined;
@@ -114,7 +127,7 @@ export function MemoryPage({
           <Segmented
             label="Weergave"
             value={tab}
-            onChange={setTab}
+            onChange={(t) => (setTab(t), setNote(undefined))}
             options={[
               { id: "memory", label: `Geheugen ${items.filter((i) => i.kind !== "plan").length}` },
               { id: "plans", label: `Plannen ${plans}` },
@@ -147,7 +160,7 @@ export function MemoryPage({
                   </div>
                 )}
                 {list.map((i) => (
-                  <ItemButton key={i.id} item={i} selected={i.id === current?.id} failing={i.branch !== undefined && git.state === "ready" && git.git?.branches.find((b) => b.name === i.branch)?.ci === "failed"} onSelect={() => setSelected((s) => ({ ...s, [tab]: i.id }))} />
+                  <ItemButton key={i.id} item={i} selected={i.id === current?.id} failing={i.branch !== undefined && git.state === "ready" && git.git?.branches.find((b) => b.name === i.branch)?.ci === "failed"} unfilled={unfilled.includes(i.id)} onSelect={() => (setSelected((s) => ({ ...s, [tab]: i.id })), setNote(undefined))} />
                 ))}
                 {title === "Inbox" && list.length === 0 && <div className="px-2.5 pt-1 pb-2.5 text-(length:--text-sm) text-fg-2">Geen nieuwe notities. Wat Claude Code lokaal onthoudt over dit project komt hier binnen, zodat je het met het team kunt delen.</div>}
               </div>
@@ -163,13 +176,14 @@ export function MemoryPage({
                 <div className="flex flex-wrap items-center gap-2.5 border-b border-line px-3.5 py-2">
                   <span className={`min-w-0 truncate text-(length:--text-xs) text-fg-2 ${mono}`}>{current.path}</span>
                   {dirty && <span role="img" aria-label="Niet opgeslagen" className="size-[7px] rounded-full bg-warning-fg" />}
+                  {note && !dirty && <span role="status" className="shrink-0 text-(length:--text-xs) text-live-fg">{note}</span>}
                   <div className="ml-auto flex flex-wrap items-center gap-2">
                     {current.kind === "inbox" ? (
                       <>
                         <Button isDisabled={busy} onPress={() => act("memory.inbox", { id: current.id, action: "dismiss" })}>
                           Negeren
                         </Button>
-                        <Button variant="primary" isDisabled={busy} onPress={() => act("memory.inbox", { id: current.id, action: "agents" })}>
+                        <Button variant="primary" isDisabled={busy} onPress={() => act("memory.inbox", { id: current.id, action: "agents" }, () => (setSelected((s) => ({ ...s, [tab]: "AGENTS.md" })), setNote("Toegevoegd aan AGENTS.md")))}>
                           Naar AGENTS.md
                         </Button>
                       </>
@@ -204,7 +218,7 @@ export function MemoryPage({
                         const state = done(current) || n < at ? "done" : n === at ? "now" : "next";
                         return (
                           <li key={id} aria-current={state === "now" ? "step" : undefined} className={`flex items-center gap-1.5 rounded-full px-2 py-0.5 text-(length:--text-sm) ${state === "now" ? "bg-bg font-medium shadow-[0_0_0_1px_var(--line)]" : state === "done" ? "text-fg" : "text-fg-3"}`}>
-                            <span aria-hidden="true" className={`size-1.5 rounded-full ${state === "next" ? "bg-line" : "bg-fg"}`} />
+                            <span aria-hidden="true" className={`size-1.5 rounded-full ${state === "next" ? "bg-line" : state === "done" ? "bg-live-fg" : branch?.ci === "failed" ? "bg-error-fg" : "bg-fg"}`} />
                             {label}
                           </li>
                         );
@@ -255,9 +269,9 @@ export function MemoryPage({
   );
 }
 
-function ItemButton({ item: i, selected, failing, onSelect }: { item: MemoryItem; selected: boolean; failing: boolean; onSelect: () => void }) {
+function ItemButton({ item: i, selected, failing, unfilled, onSelect }: { item: MemoryItem; selected: boolean; failing: boolean; unfilled: boolean; onSelect: () => void }) {
   const at = stepIndex(i.step);
-  const chip = i.kind === "plan" ? (done(i) ? <Badge tone="live">klaar</Badge> : at >= 0 ? <Badge tone={failing ? "error" : "neutral"}>{STEPS[at][1]}</Badge> : null) : i.kind === "decision" && i.load === "always" ? <Badge>altijd</Badge> : null;
+  const chip = i.kind === "plan" ? (done(i) ? <Badge tone="live">klaar</Badge> : at >= 0 ? <Badge tone={failing ? "error" : "neutral"}>{STEPS[at][1]}</Badge> : null) : unfilled ? <Badge tone="warning">reden ontbreekt</Badge> : i.kind === "decision" && i.load === "always" ? <Badge>altijd</Badge> : null;
   const sub = i.kind === "plan" ? (i.branch ?? i.path) : i.kind === "inbox" ? "Claude Code · lokaal" : i.path;
   return (
     <button type="button" aria-current={selected ? "true" : undefined} onClick={onSelect} className={`mt-0.5 block w-full rounded-(--radius-sm) px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${selected ? "bg-surface-hover" : "hover:bg-surface"}`}>
@@ -275,10 +289,14 @@ function ItemButton({ item: i, selected, failing, onSelect }: { item: MemoryItem
   );
 }
 
-// **bold** and `code` inside a line.
+// **bold**, `code` and the [NOG INVULLEN] placeholder inside a line.
 function inline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map((part, i) =>
-    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[NOG INVULLEN\])/).map((part, i) =>
+    part === UNFILLED ? (
+      <span key={i} className="text-warning-fg">
+        {part}
+      </span>
+    ) : part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
       <strong key={i} className="font-semibold">
         {part.slice(2, -2)}
       </strong>

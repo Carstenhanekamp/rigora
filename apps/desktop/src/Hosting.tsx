@@ -55,8 +55,9 @@ const promptFor = (project: string, e: HostingEnv) =>
 export function HostingPage({ project }: { project: Project }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [selected, setSelected] = useState<EnvKind>();
-  const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState<{ kind: EnvKind; target: HostTarget; branch: string; url: string }>({ kind: "staging", target: "vercel", branch: "", url: "" });
+  const [adding, setAdding] = useState<false | "new" | "edit">(false);
+  const blank = { kind: "staging", target: "vercel", branch: "", url: "" } as const;
+  const [form, setForm] = useState<{ kind: EnvKind; target: HostTarget; branch: string; url: string }>(blank);
   const [busy, setBusy] = useState<"add" | "remove">();
   const [problem, setProblem] = useState<string>();
   const [copied, setCopied] = useState(false);
@@ -93,7 +94,7 @@ export function HostingPage({ project }: { project: Project }) {
 
   const addForm = (
     <form onSubmit={add} className={`${card} flex flex-col gap-2.5 px-4 py-3.5`}>
-      <h2 className="m-0 text-(length:--text-ui) font-semibold">Nieuw doel</h2>
+      <h2 className="m-0 text-(length:--text-ui) font-semibold">{adding === "edit" ? `${kindLabel[form.kind]} wijzigen` : "Nieuw doel"}</h2>
       <div className="flex flex-wrap gap-2">
         <Segmented label="Omgeving" value={form.kind} onChange={(kind) => setForm({ ...form, kind })} options={(["production", "staging", "preview"] as const).map((id) => ({ id, label: kindLabel[id] }))} />
         <Segmented label="Doel" value={form.target} onChange={(target) => setForm({ ...form, target })} options={(["vercel", "amplify", "vps", "homeserver"] as const).map((id) => ({ id, label: targetLabel[id] }))} />
@@ -112,7 +113,7 @@ export function HostingPage({ project }: { project: Project }) {
       </div>
       <div className="flex gap-2">
         <Button type="submit" variant="primary" isDisabled={busy !== undefined}>
-          {busy === "add" ? "Toevoegen…" : "Toevoegen"}
+          {adding === "edit" ? (busy === "add" ? "Opslaan…" : "Opslaan") : busy === "add" ? "Toevoegen…" : "Toevoegen"}
         </Button>
         <Button onPress={() => setAdding(false)}>Annuleren</Button>
       </div>
@@ -150,7 +151,7 @@ export function HostingPage({ project }: { project: Project }) {
                 title="Nog geen omgeving"
                 text={d.github.state === "off" ? `Rigora leest uitrollen uit GitHub, maar dat lukt nu niet: ${d.github.reason}. Voeg een doel toe om de readiness te zien.` : "Geen uitrollen gevonden op GitHub. Koppel je host (Vercel, Amplify) aan de repo, of voeg een doel toe."}
               >
-                <Button variant="primary" onPress={() => setAdding(true)}>
+                <Button variant="primary" onPress={() => (setForm(blank), setAdding("new"))}>
                   Nieuw doel
                 </Button>
               </PanelState>
@@ -189,7 +190,7 @@ export function HostingPage({ project }: { project: Project }) {
                 );
               })}
               {!adding && (
-                <button type="button" onClick={() => setAdding(true)} className="cursor-pointer rounded-(--radius-md) border-[1.5px] border-dashed border-line px-4 py-3.5 text-left text-fg-2 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4">
+                <button type="button" onClick={() => (setForm(blank), setAdding("new"))} className="cursor-pointer rounded-(--radius-md) border-[1.5px] border-dashed border-line px-4 py-3.5 text-left text-fg-2 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4">
                   <span className="block font-semibold text-fg">+ Nieuw doel</span>
                   <span className="mt-1.5 block">Vercel · AWS Amplify · VPS · Homeserver</span>
                 </button>
@@ -231,13 +232,13 @@ export function HostingPage({ project }: { project: Project }) {
                 {current.deployment?.logUrl && <Button onPress={() => void openUrl(current.deployment!.logUrl!).catch((e) => setProblem(String(e)))}>Logs</Button>}
                 <Button
                   onPress={() => (
-                    setForm({ kind: current.kind, target: current.target === "other" ? "vercel" : current.target, branch: current.configured ? (current.branch ?? "") : "", url: current.url ?? "" }), setAdding(true)
+                    setForm({ kind: current.kind, target: current.target === "other" ? "vercel" : current.target, branch: current.configured ? (current.branch ?? "") : "", url: current.url ?? "" }), setAdding("edit")
                   )}
                 >
                   Wijzigen
                 </Button>
                 {current.configured && (
-                  <Button isDisabled={busy !== undefined} onPress={() => act("remove", "hosting.remove", { kind: current.kind })}>
+                  <Button isDisabled={busy !== undefined} onPress={() => void act("remove", "hosting.remove", { kind: current.kind }).then((ok) => ok && setAdding(false))}>
                     {busy === "remove" ? "Verwijderen…" : "Verwijderen"}
                   </Button>
                 )}

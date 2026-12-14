@@ -31,7 +31,7 @@ it("answers rigora_project_info in four lines", async () => {
       "Index: 5 routes · 9 components · 2 collections",
     ].join("\n"),
   );
-});
+}, 30_000); // indexes the fixture; slow on Windows runners
 
 it("returns an error for a missing folder", async () => {
   const result = await call({ path: "does-not-exist" });

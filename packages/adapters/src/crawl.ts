@@ -42,7 +42,8 @@ async function readCapped(r: Response, max = MAX_BODY): Promise<string> {
   return out.slice(0, max);
 }
 
-export function liveWeb(resolve: Lookup = dnsLookup): Web {
+// pagespeedKey: the user's own key (Instellingen, plan 0027); without it Google's keyless quota applies.
+export function liveWeb(resolve: Lookup = dnsLookup, pagespeedKey?: string): Web {
   // A name that does not resolve, or resolves to a private address anywhere, is never asked.
   const internal = (host: string) => resolve(host.replace(/^\[|\]$/g, "")).then((ips) => !ips.length || ips.some(isPrivate), () => true);
   return {
@@ -69,7 +70,7 @@ export function liveWeb(resolve: Lookup = dnsLookup): Web {
     },
     async pagespeed(url) {
       // Keyless: Google allows a few requests a minute, enough for one page per crawl (decision 0021b).
-      const api = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?strategy=mobile&category=performance&url=${encodeURIComponent(url)}`;
+      const api = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?strategy=mobile&category=performance&url=${encodeURIComponent(url)}${pagespeedKey ? `&key=${encodeURIComponent(pagespeedKey)}` : ""}`;
       const r = await fetch(api, { signal: AbortSignal.timeout(90_000) });
       if (!r.ok) throw new Error(r.status === 429 ? "PageSpeed Insights: te veel verzoeken, probeer het later" : `PageSpeed Insights gaf ${r.status}`);
       return r.json();

@@ -255,7 +255,7 @@ it("adds one Bing line with clicks, impressions and the top 3 queries when a key
   expect(text).toContain("Search Console: not connected.");
   await bingLine(o.site, keychain, fetcher);
   expect(calls).toBe(4); // an hour from the cache
-  expect(formatFindability({ ...o, report }, undefined, Date.now(), [], undefined)).toContain("Bing: no API key on this computer");
+  expect(formatFindability({ ...o, report }, undefined, Date.now(), [], undefined)).toContain(process.platform === "win32" ? "Bing: not available in rigora mcp on Windows" : "Bing: no API key on this computer");
   const failed = await bingLine("https://ander.voorbeeld.nl", keychain, (async () => new Response(JSON.stringify({ ErrorCode: 3 }), { status: 400 })) as typeof fetch);
   expect(failed).toEqual({ state: "error", message: "Bing weigert de API-sleutel" });
   expect(formatFindability({ ...o, report }, undefined, Date.now(), [], failed)).toContain("Bing: Bing refused the API key.");

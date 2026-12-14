@@ -176,12 +176,20 @@ function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed }: {
   // Lanes the user hid, kept per project on this computer.
   const [hidden, setHidden] = useState<string[]>(() => {
     try {
-      return JSON.parse(localStorage.getItem(store) ?? "[]");
+      const v = JSON.parse(localStorage.getItem(store) ?? "[]");
+      return Array.isArray(v) ? v.map(String) : [];
     } catch {
       return [];
     }
   });
-  const hide = (names: string[]) => (setHidden(names), localStorage.setItem(store, JSON.stringify(names)), setHover(undefined));
+  const box = useRef<HTMLElement>(null);
+  const [refocus, setRefocus] = useState<string>(); // aria-label of the control that takes focus after hiding or showing a lane
+  const hide = (names: string[], focus?: string) => (setHidden(names), localStorage.setItem(store, JSON.stringify(names)), setHover(undefined), setRefocus(focus));
+  useEffect(() => {
+    if (!refocus) return;
+    (box.current?.querySelector(`[aria-label="${CSS.escape(refocus)}"]`) as HTMLElement | null)?.focus();
+    setRefocus(undefined);
+  }, [refocus]);
   const fixed = (name: string) => name === git.defaultBranch || name === "staging";
   const scroller = useRef<HTMLDivElement>(null); // the tooltip sits outside it, so it is not clipped
   // Lanes: the default branch, staging, every branch with commits in the window, then merged branches touched in it (a row without commits).
@@ -214,7 +222,8 @@ function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed }: {
     if (!own.length) continue;
     const first = own[0];
     const parent = first.parents[0] && commits.find((c) => c.hash === first.parents[0]);
-    const startX = parent ? x.get(parent.hash)! : 8;
+    // A parent on a hidden lane draws no lead-in; one before the window starts at the left edge.
+    const startX = parent ? x.get(parent.hash)! : git.commits.some((c) => c.hash === first.parents[0]) ? x.get(first.hash)! : 8;
     const startY = parent ? laneY.get(parent.lane)! : y;
     const fx = x.get(first.hash)!;
     const lx = x.get(own[own.length - 1].hash)!;
@@ -289,7 +298,7 @@ function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed }: {
   };
 
   return (
-    <section className="rounded-(--radius-md) border border-line bg-bg">
+    <section ref={box} className="rounded-(--radius-md) border border-line bg-bg">
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 pt-3.5 pb-1.5">
         <div className="flex items-center gap-3">
           <h2 className="m-0 text-(length:--text-ui) font-semibold">Branchgraaf</h2>
@@ -313,7 +322,7 @@ function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed }: {
         </div>
       </div>
       {commits.length === 0 ? (
-        <PanelState title={Number(period) ? `Geen commits in de laatste ${PERIODS.find((p) => p.id === period)!.label}` : "Geen commits"} text={`De laatste commit op ${git.defaultBranch} is van ${when(lanes[0].date)}.`} />
+        <PanelState title={hiddenHere.length ? "Alle lanes met commits zijn verborgen" : Number(period) ? `Geen commits in de laatste ${PERIODS.find((p) => p.id === period)!.label}` : "Geen commits"} text={`De laatste commit op ${git.defaultBranch} is van ${when(lanes[0].date)}.`} />
       ) : (
         <div className="relative flex gap-4 px-4 pt-1.5 pb-4">
           <ul className="m-0 w-56 shrink-0 list-none p-0" style={{ paddingTop: TOP }}>
@@ -329,7 +338,7 @@ function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed }: {
                     type="button"
                     aria-label={`Verberg ${b.name} in de graaf`}
                     title="Verbergen in de graaf"
-                    onClick={() => hide([...hidden, b.name])}
+                    onClick={() => hide([...hidden, b.name], `Toon ${b.name} weer in de graaf`)}
                     className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-fg-2 opacity-0 outline-none group-hover:opacity-100 hover:bg-surface-hover hover:text-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent-4"
                   >
                     <Eye off />
@@ -359,8 +368,8 @@ function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed }: {
               {commits.map(dot)}
               {lanes.map((b) => {
                 const text = b.name === git.defaultBranch ? "Productie" : b.name === "staging" ? "Staging" : b.pr ? `PR #${b.pr.number}` : undefined;
-                const at = x.get(b.head);
-                if (!text || at === undefined) return null;
+                const at = commits.find((c) => c.hash === b.head && c.lane === b.name) && x.get(b.head); // only on its own lane
+                if (!text || typeof at !== "number") return null;
                 return (
                   <div key={b.name} aria-hidden="true" className="absolute z-1 -translate-x-1/2 rounded-(--radius-sm) px-1.5 text-(length:--text-xs) leading-[18px] font-medium whitespace-nowrap text-white tabular-nums" style={{ left: at, top: laneY.get(b.name)! - 30, background: colour.get(b.name) }}>
                     {text}
@@ -389,14 +398,14 @@ function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed }: {
               type="button"
               aria-label={`Toon ${b.name} weer in de graaf`}
               title="Weer tonen in de graaf"
-              onClick={() => hide(hidden.filter((n) => n !== b.name))}
+              onClick={() => hide(hidden.filter((n) => n !== b.name), `Verberg ${b.name} in de graaf`)}
               className={`inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-bg pr-2 pl-2.5 text-(length:--text-xs) text-fg outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4 ${mono}`}
             >
               {b.name}
               <Eye />
             </button>
           ))}
-          <Button variant="ghost" onPress={() => hide([])}>
+          <Button variant="ghost" onPress={() => hide([], `Verberg ${hiddenHere[0].name} in de graaf`)}>
             Alles tonen
           </Button>
         </div>

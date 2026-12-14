@@ -157,7 +157,7 @@ export async function createBranch(root: string, name: string, from: string): Pr
   const valid = await ok(root, ["check-ref-format", "--branch", name]);
   if (!valid || valid !== name || from.startsWith("-")) throw new Error(`Geen geldige branchnaam: ${name}`);
   await git(root, ["switch", "-c", name, from]).catch((error: Error & { stderr?: string }) => {
-    throw new Error(String(error.stderr || error.message).trim().split("\n")[0].replace(/^fatal: /, ""));
+    throw new Error(String(error.stderr || error.message).trim().split("\n")[0].replace(/^(fatal|error): /, ""));
   });
 }
 

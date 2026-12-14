@@ -4,3 +4,4 @@
 - `payload/`: Payload REST answers (posts list, one post with Lexical rich text) for the Blog tests. Made-up content.
 - `findability/`: recorded PageSpeed Insights answers (lab and field) for a made-up site.
 - `rybbit/`: Rybbit API answers (overview, time series, top pages and referrers) with made-up numbers, for the visitors tests.
+- `bing/`: Bing Webmaster API answers (sites, daily traffic, weekly query and page rows) in the documented JSON shape, with made-up numbers for voorbeeld.nl.

@@ -1,5 +1,6 @@
-import type { FindabilityOverview, FindabilityReport, FindCategory, FindIssue, FindPage, FindRule, Project } from "@rigora/protocol";
+import type { BingStats, FindabilityOverview, FindabilityReport, FindCategory, FindIssue, FindPage, FindRule, Project } from "@rigora/protocol";
 import { Badge, Button, Dialog, MenuButton, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Mark } from "./Domains.tsx";
 import { openFile } from "./editor.ts";
@@ -118,7 +119,99 @@ function speedText(r: FindabilityReport) {
   return { value: bad ? "Slecht" : meh ? "Matig" : "Goed", sub: `${sub}${s.source === "lab" ? " · test" : ""}`, tone: bad ? "text-error-fg" : meh ? "text-warning-fg" : "text-live-fg" };
 }
 
-function Overview({ r, onOpen, prompt }: { r: FindabilityReport; onOpen: (file: string) => void; prompt: (i: FindIssue) => string }) {
+// Bing Webmaster Tools (decision 0030): the key from the keychain (set on Instellingen), the numbers from the sidecar.
+type BingLoad = { state: "loading" } | { state: "nokey" } | { state: "ready"; data: BingStats } | { state: "error"; message: string };
+function useBing(site: string) {
+  const [bing, setBing] = useState<BingLoad>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setBing({ state: "loading" });
+    (async () => {
+      const key = await invoke<string | null>("secret_get", { name: "api:bing" });
+      if (!key) return live && setBing({ state: "nokey" });
+      const data = await call<BingStats>("bing.get", { site, key });
+      if (live) setBing({ state: "ready", data });
+    })().catch((e) => live && setBing({ state: "error", message: e instanceof Error ? e.message : String(e) })); // invoke rejects with a string
+    return () => void (live = false);
+  }, [site, attempt]);
+  return [bing, () => setAttempt((n) => n + 1)] as const;
+}
+
+const bingSource = (b: BingLoad): [string, boolean] =>
+  b.state === "loading" ? ["Laden…", false] : b.state === "nokey" ? ["Niet ingesteld", false] : b.state === "error" ? ["Geen antwoord", false] : b.data.state === "ok" ? ["Verbonden", true] : ["Niet geverifieerd", false];
+
+function Search({ bing, retry, onNavigate }: { bing: BingLoad; retry: () => void; onNavigate: (page: string) => void }) {
+  const num = (n: number) => n.toLocaleString("nl-NL");
+  if (bing.state === "loading") return <PanelSkeleton rows={4} />;
+  if (bing.state === "nokey")
+    return (
+      <PanelState title="Bing Webmaster Tools niet ingesteld" text="Zet je API-sleutel van Bing Webmaster Tools in Instellingen. Google Search Console is niet gekoppeld.">
+        <Button onPress={() => onNavigate("settings")}>Naar Instellingen</Button>
+      </PanelState>
+    );
+  if (bing.state === "error")
+    return (
+      <PanelState error title="Bing kon niet worden gelezen" text={bing.message}>
+        <Button onPress={retry}>Opnieuw</Button>
+      </PanelState>
+    );
+  const b = bing.data;
+  if (b.state === "unverified")
+    return (
+      <PanelState title="Site niet geverifieerd in Bing" text={`Voeg ${hostOf(b.site)} toe in Bing Webmaster Tools en verifieer de site.`}>
+        <Button onPress={retry}>Opnieuw</Button>
+      </PanelState>
+    );
+  return (
+    <>
+      <div className="flex gap-8 px-4 py-3">
+        {(
+          [
+            ["Klikken", b.clicks],
+            ["Vertoningen", b.impressions],
+          ] as const
+        ).map(([label, n]) => (
+          <div key={label}>
+            <div className="text-(length:--text-sm) text-fg-2">{label}</div>
+            <div className="text-(length:--text-lg) font-semibold tabular-nums">{num(n)}</div>
+          </div>
+        ))}
+      </div>
+      {b.queries.length ? (
+        <table className="w-full border-collapse text-left">
+          <thead>
+            <tr className="border-t border-line text-(length:--text-sm) text-fg-2">
+              <th scope="col" className="px-4 py-2 font-medium">Zoekopdracht</th>
+              <th scope="col" className="w-20 px-4 py-2 text-right font-medium">Klikken</th>
+              <th scope="col" className="w-28 px-4 py-2 text-right font-medium">Vertoningen</th>
+              <th scope="col" className="w-20 px-4 py-2 text-right font-medium">Positie</th>
+            </tr>
+          </thead>
+          <tbody>
+            {b.queries.map((q) => (
+              <tr key={q.value} className="border-t border-line">
+                <th scope="row" className="max-w-0 truncate px-4 py-2 font-normal" title={q.value}>
+                  {q.value}
+                </th>
+                <td className="px-4 py-2 text-right tabular-nums">{num(q.clicks)}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{num(q.impressions)}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{q.position !== undefined ? nl(q.position) : "–"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="m-0 border-t border-line px-4 py-2.5 text-(length:--text-sm) text-fg-2">Nog geen zoekopdrachten in deze periode.</p>
+      )}
+      <p className="m-0 border-t border-line px-4 py-2.5 text-(length:--text-sm) text-fg-2">Google Search Console niet gekoppeld. AI-citaties deelt Bing alleen in Webmaster Tools zelf.</p>
+    </>
+  );
+}
+
+function Overview({ r, onOpen, prompt, onNavigate }: { r: FindabilityReport; onOpen: (file: string) => void; prompt: (i: FindIssue) => string; onNavigate: (page: string) => void }) {
+  const [bing, retry] = useBing(r.site);
+  const [bingValue, bingOk] = bingSource(bing);
   const indexable = r.pages.filter((p) => p.state === "ok").length;
   const errors = r.issues.filter((i) => i.severity === "error").length;
   const search = r.bots.filter((b) => b.kind !== "training");
@@ -129,7 +222,7 @@ function Overview({ r, onOpen, prompt }: { r: FindabilityReport; onOpen: (file: 
     ["llms.txt", r.llms.found ? "Gevonden" : "Niet gevonden", r.llms.found],
     ["PageSpeed Insights", !r.speed ? "Niet gemeten" : "error" in r.speed ? "Geen antwoord" : "Gemeten, zonder sleutel", !!r.speed && !("error" in r.speed)],
     ["Google Search Console", "Niet gekoppeld", false],
-    ["Bing Webmaster Tools", "Niet gekoppeld", false],
+    ["Bing Webmaster Tools", bingValue, bingOk],
   ];
   return (
     <>
@@ -147,9 +240,9 @@ function Overview({ r, onOpen, prompt }: { r: FindabilityReport; onOpen: (file: 
           <Card title="Eerst oplossen" detail="op impact">
             {r.issues.length ? <IssueRows issues={r.issues.slice(0, 6)} onOpen={onOpen} prompt={prompt} showCategory /> : <PanelState title="Niets op te lossen" />}
           </Card>
-          <Panel title="Zoekprestaties">
-            <PanelState title="Search Console niet gekoppeld" text="Klikken, vertoningen en posities komen uit Google Search Console. Koppelen kan nog niet zonder eigen sleutel." />
-          </Panel>
+          <Card title="Zoekprestaties" detail={bing.state === "ready" && bing.data.state === "ok" ? "Bing · laatste 28 dagen" : undefined}>
+            <Search bing={bing} retry={retry} onNavigate={onNavigate} />
+          </Card>
         </div>
         <div className="min-w-0 flex-[1_1_260px]">
           <Card title="Bronnen">
@@ -790,7 +883,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
           <div className="shrink-0 xl:hidden">
             <Segmented label="Weergave" value={tab} onChange={setTab} options={tabs} />
           </div>
-          {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} /> : <Ai r={r} />}
+          {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} onNavigate={onNavigate} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} /> : <Ai r={r} />}
         </div>
       )}
     </>

@@ -538,6 +538,17 @@ export interface FindabilityOverview {
   report?: FindabilityReport; // last crawl of site
 }
 
+// Bing Webmaster Tools with the user's own API key (decision 0030): the last 28 days. No AI citations: Bing's API has none.
+export interface BingRow {
+  value: string; // a query or a page URL
+  clicks: number;
+  impressions: number;
+  position?: number; // impression-weighted average; undefined when Bing gave none
+}
+export type BingStats =
+  | { state: "ok"; site: string; clicks: number; impressions: number; queries: BingRow[]; pages: BingRow[] }
+  | { state: "unverified"; site: string }; // not in the key's account, or not verified there
+
 // Visitors (5.3): numbers from the user's own Rybbit; the API key stays in the OS keychain (decision 0022).
 export interface VisitorsConfig {
   url: string; // the Rybbit instance, https://app.rybbit.io or self-hosted

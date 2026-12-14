@@ -1,0 +1,7 @@
+{
+  "d": [
+    { "__type": "RankAndTrafficStats:#Microsoft.Bing.Webmaster.Api", "Clicks": 100, "Date": "/Date(1794787100000-0800)/", "Impressions": 1000 },
+    { "__type": "RankAndTrafficStats:#Microsoft.Bing.Webmaster.Api", "Clicks": 20, "Date": "/Date(1796083200000-0800)/", "Impressions": 500 },
+    { "__type": "RankAndTrafficStats:#Microsoft.Bing.Webmaster.Api", "Clicks": 10, "Date": "/Date(1797120000000-0800)/", "Impressions": 300 }
+  ]
+}

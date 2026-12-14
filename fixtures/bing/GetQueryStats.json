@@ -1,0 +1,10 @@
+{
+  "d": [
+    { "__type": "QueryStats:#Microsoft.Bing.Webmaster.Api", "AvgClickPosition": 1, "AvgImpressionPosition": 1, "Clicks": 99, "Date": "/Date(1793577600000-0800)/", "Impressions": 999, "Query": "gereedschap kopen" },
+    { "__type": "QueryStats:#Microsoft.Bing.Webmaster.Api", "AvgClickPosition": 3, "AvgImpressionPosition": 3, "Clicks": 20, "Date": "/Date(1796601600000-0800)/", "Impressions": 400, "Query": "gereedschap kopen" },
+    { "__type": "QueryStats:#Microsoft.Bing.Webmaster.Api", "AvgClickPosition": 5, "AvgImpressionPosition": 6, "Clicks": 10, "Date": "/Date(1795996800000-0800)/", "Impressions": 200, "Query": "gereedschap kopen" },
+    { "__type": "QueryStats:#Microsoft.Bing.Webmaster.Api", "AvgClickPosition": 12, "AvgImpressionPosition": 12, "Clicks": 5, "Date": "/Date(1796601600000-0800)/", "Impressions": 50, "Query": "zaag" },
+    { "__type": "QueryStats:#Microsoft.Bing.Webmaster.Api", "AvgClickPosition": 7, "AvgImpressionPosition": 8, "Clicks": 5, "Date": "/Date(1796601600000-0800)/", "Impressions": 100, "Query": "hamer" },
+    { "__type": "QueryStats:#Microsoft.Bing.Webmaster.Api", "AvgClickPosition": -1, "AvgImpressionPosition": -1, "Clicks": 0, "Date": "/Date(1795392000000-0800)/", "Impressions": 300, "Query": "houten plank" }
+  ]
+}

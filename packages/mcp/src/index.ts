@@ -15,7 +15,7 @@ import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts"
 import { formatPackages, readPackages } from "./packages.ts";
 import { formatWorkflow, readWorkflow } from "./workflow.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
-import { formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability } from "./findability.ts";
+import { bingLine, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability } from "./findability.ts";
 import { cacheDir, ProjectIndex, readPreviews } from "@rigora/index";
 import type { Ci, ComponentInfo, GitOverview, IndexSummary, Issue, IssueArea, PreviewStatus, Structure, Who } from "@rigora/protocol";
 import { z } from "zod";
@@ -576,7 +576,8 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         const known = await readFindability(project.path, site);
         // PageSpeed only on fresh: the automatic daily crawl sends nothing to Google.
         const o = fresh || isFindStale(known) ? await refreshFindability(project.path, routes, undefined, !!fresh, known.custom ? known.site : undefined) : known;
-        return text(formatFindability(o, page, Date.now(), await readFindabilityReports(project.path)));
+        const bing = o.site && !page ? await bingLine(o.site, readKeychain) : undefined;
+        return text(formatFindability(o, page, Date.now(), await readFindabilityReports(project.path), bing));
       } catch (error) {
         return failure(error);
       }
@@ -656,6 +657,6 @@ export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnv
 export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, STEPS, stepLabel, syncAgents } from "./workflow.ts";
 export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, readVisitors } from "./visitors.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
-export { cleanSites, currentReport, formatFindability, isFindStale, MAX_SITES, readFindability, readFindabilityReports, refreshFindability, setKeyword, setSites, sitesOf, sourcesOf } from "./findability.ts";
+export { bingLine, cleanSites, currentReport, formatFindability, isFindStale, MAX_SITES, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setSites, sitesOf, sourcesOf } from "./findability.ts";
 export { formatPackages, installRecipe, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

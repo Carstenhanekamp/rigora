@@ -5,7 +5,7 @@ import { GhMissing, readGitHub, type Run } from "./github.ts";
 export { envNamesIn, exampleNames, HEALTH, kindOf, liveProbe, projectFacts, readDeployments, readiness, targetFromFiles, targetOfBot, type Cname, type FoundDeploys, type Probe, type ProjectFacts } from "./hosting.ts";
 export { candidatePorts, devScript, frameBlocked, pagePath, projectProbe, stopMessage, urlInOutput } from "./devserver.ts";
 export { CHECK_SCRIPTS, packageManager, placeOf, runScript, scriptsOf, TEST_SCRIPTS, type RunScript, type ScriptResult } from "./scripts.ts";
-export { parseGitleaks, parseOsv, parseSemgrep, runScanner, scannerPath, SCANNERS, type Exec, type Scanner } from "./scanners.ts";
+export { assetFor, installScanner, parseGitleaks, parseOsv, parseSemgrep, runScanner, scannerPath, SCANNERS, toolsDir, type Asset, type Exec, type Scanner } from "./scanners.ts";
 export { createBranch, fetchRemote, GIT_PERIODS, prismaPath, readCommitFiles, readGit, remoteName, schemaFilesAt, whoOf } from "./git.ts";
 export { apexOf, checkDomain, checkDomains, domainOf, liveNet, NO_RECORD, providerOf, targetOf, type Net } from "./domains.ts";
 export { API_KEYS, testKey, type KeyService } from "./keys.ts";

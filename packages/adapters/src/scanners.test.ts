@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { parseGitleaks, parseOsv, parseSemgrep, runScanner, type Exec } from "./scanners.ts";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { assetFor, installScanner, parseGitleaks, parseOsv, parseSemgrep, runScanner, type Exec } from "./scanners.ts";
 
 // Shapes as Semgrep 1.x, Gitleaks 8.x and OSV-Scanner 2.x print them, trimmed.
 const semgrep = JSON.stringify({
@@ -61,5 +67,45 @@ describe("scanners", () => {
     expect(calls[1]).toEqual(["-r", "--format", "json", "."]);
     await expect(runScanner("semgrep", "/repo", exec([{ code: 2 }]), "/bin/semgrep")).rejects.toThrow("Semgrep stopte met code 2: unknown command");
     await expect(runScanner("gitleaks", "/repo", exec([]), undefined)).rejects.toThrow("niet geïnstalleerd");
+  });
+});
+
+describe("installScanner", () => {
+  let dir: string;
+  const exe = (name: string) => (process.platform === "win32" ? `${name}.exe` : name);
+  const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+  const serve = (b: Buffer) => (async () => new Response(new Uint8Array(b))) as unknown as typeof fetch;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "rigora-tools-"));
+    process.env.RIGORA_TOOLS_DIR = dir;
+  });
+  afterEach(async () => {
+    delete process.env.RIGORA_TOOLS_DIR;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("has a release for each desktop OS and processor", () => {
+    for (const p of ["darwin", "linux", "win32"] as const) for (const a of ["arm64", "x64"] as const) for (const s of ["gitleaks", "osv"] as const) expect(assetFor(s, p, a)?.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(assetFor("osv", "win32", "x64")?.url).toMatch(/osv-scanner_windows_amd64\.exe$/);
+    expect(assetFor("gitleaks", "freebsd", "x64")).toBeUndefined();
+  });
+
+  it("refuses a download whose checksum differs and installs nothing", async () => {
+    const asset = { url: "https://example.test/osv-scanner", sha256: "0".repeat(64), archive: false };
+    await expect(installScanner("osv", { fetch: serve(Buffer.from("evil")), asset })).rejects.toThrow(/checksum/);
+    expect(existsSync(join(dir, "bin"))).toBe(false);
+  });
+
+  it("installs a plain binary and an archive into the tools folder", async () => {
+    const bin = Buffer.from("osv");
+    expect(await installScanner("osv", { fetch: serve(bin), asset: { url: "https://example.test/osv-scanner", sha256: sha(bin), archive: false } })).toBe(join(dir, "bin", exe("osv-scanner")));
+
+    const src = await mkdtemp(join(tmpdir(), "rigora-src-"));
+    await writeFile(join(src, exe("gitleaks")), "gl");
+    execFileSync("tar", ["-czf", join(src, "g.tar.gz"), "-C", src, exe("gitleaks")]);
+    const archive = await readFile(join(src, "g.tar.gz"));
+    await installScanner("gitleaks", { fetch: serve(archive), asset: { url: "https://example.test/g.tar.gz", sha256: sha(archive), archive: true } });
+    expect(await readFile(join(dir, "bin", exe("gitleaks")), "utf8")).toBe("gl");
+    await rm(src, { recursive: true, force: true });
   });
 });

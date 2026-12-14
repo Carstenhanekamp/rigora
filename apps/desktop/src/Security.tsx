@@ -1,7 +1,6 @@
 import type { Finding, Project, SecurityOverview, SecuritySource, Severity } from "@rigora/protocol";
 import { Badge, Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useState } from "react";
-import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
 import { call } from "./sidecar.ts";
 
@@ -15,11 +14,6 @@ const severityLabel: Record<Severity, string> = { critical: "Kritiek", high: "Ho
 const severityTone = { critical: "error", high: "error", medium: "warning", low: "neutral" } as const;
 const sourceName: Record<SecuritySource, string> = { semgrep: "Semgrep CE", gitleaks: "Gitleaks", osv: "OSV-Scanner", "security-review": "Claude /security-review", "cloudflare-audit": "Cloudflare security-audit", aikido: "Aikido" };
 const sourceKind: Record<SecuritySource, string> = { semgrep: "code", gitleaks: "secrets, ook de Git-historie", osv: "dependencies", "security-review": "via MCP", "cloudflare-audit": "via MCP", aikido: "optioneel, via MCP" };
-const installPage: Partial<Record<SecuritySource, string>> = {
-  semgrep: "https://semgrep.dev/docs/getting-started/quickstart",
-  gitleaks: "https://github.com/gitleaks/gitleaks#installing",
-  osv: "https://google.github.io/osv-scanner/installation/",
-};
 const SOURCES: SecuritySource[] = ["semgrep", "gitleaks", "osv", "security-review", "cloudflare-audit", "aikido"];
 const statusLabel = { open: "Open", ignored: "Vals positief", resolved: "Opgelost" } as const;
 
@@ -37,6 +31,7 @@ export function SecurityPage({ project, onChange }: { project: Project; onChange
   const [filter, setFilter] = useState<"open" | "all">("open");
   const [selected, setSelected] = useState<string>();
   const [scanning, setScanning] = useState(false);
+  const [installing, setInstalling] = useState<SecuritySource>();
   const [failed, setFailed] = useState<string>();
   const [copied, setCopied] = useState<string>();
 
@@ -57,6 +52,17 @@ export function SecurityPage({ project, onChange }: { project: Project; onChange
       setFailed((e as Error).message);
     } finally {
       setScanning(false);
+    }
+  };
+  const install = async (scanner: SecuritySource) => {
+    setInstalling(scanner);
+    setFailed(undefined);
+    try {
+      setLoad({ state: "ready", data: await call<SecurityOverview>("security.install", { scanner }) });
+    } catch (e) {
+      setFailed((e as Error).message);
+    } finally {
+      setInstalling(undefined);
     }
   };
   const ignore = async (f: Finding, on: boolean) => {
@@ -108,7 +114,9 @@ export function SecurityPage({ project, onChange }: { project: Project; onChange
               {run?.error && <div className="text-(length:--text-sm) text-error-fg">{run.error}</div>}
             </div>
             {scanner === false ? (
-              <Button onPress={() => openUrl(installPage[s]!).catch((e) => setFailed(String(e)))}>Installeren</Button>
+              <Button isDisabled={!!installing} onPress={() => install(s)}>
+                {installing === s ? "Installeren…" : "Installeren"}
+              </Button>
             ) : run?.error ? (
               <Badge tone="error">Mislukt</Badge>
             ) : scanner || run ? (

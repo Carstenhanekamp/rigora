@@ -1,4 +1,4 @@
-import { cachedRun, createBranch, fetchRemote, GhMissing, ghRun, GIT_PERIODS, liveWeb, readCiLog, readCommitFiles, readGit, readGitOverview, secretOf, testKey } from "@rigora/adapters";
+import { cachedRun, createBranch, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveWeb, readCiLog, readCommitFiles, readGit, readGitOverview, SCANNERS, secretOf, testKey, type Scanner } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
@@ -297,6 +297,14 @@ const methods: Record<string, Handler> = {
     return readSteps(dir);
   },
   "security.get": async () => (root ? { ...(await readSecurity(root)), ignored: (await readIgnored(root)).map((i) => i.key) } : null),
+  // Plan 0032: installs one scanner into Rigora's tools folder, on the user's click.
+  "security.install": async (params) => {
+    const scanner = String(params?.scanner ?? "");
+    if (!(SCANNERS as string[]).includes(scanner)) throw new Error(`Onbekende scanner: ${scanner}`);
+    await installScanner(scanner as Scanner);
+    const dir = projectRoot();
+    return { ...(await readSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
+  },
   "security.scan": async () => {
     const dir = projectRoot();
     return { ...(await scanSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };

@@ -1,0 +1,4 @@
+# Made-up keys in unit tests, committed before they were replaced by "nepsleutel".repeat(3).
+# Only these two findings are ignored; the scan itself still covers the full history.
+af7ccfa0ad3ba962eface72d62fe0f896217924f:packages/adapters/src/bing.test.ts:generic-api-key:8
+f08b5bb81b569bfb17c61b5b54d3b32f237eef5d:packages/adapters/src/aitest.test.ts:generic-api-key:4

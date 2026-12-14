@@ -1,4 +1,4 @@
-import { cachedRun, fetchRemote, ghRun, GIT_PERIODS, readCommitFiles, readGitOverview, secretOf } from "@rigora/adapters";
+import { cachedRun, fetchRemote, ghRun, GIT_PERIODS, liveWeb, readCommitFiles, readGitOverview, secretOf, testKey } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
@@ -220,11 +220,13 @@ const methods: Record<string, Handler> = {
   },
   // Focus keyword of one page (board VindPaginas); "" removes it.
   "findability.keyword": async (params) => setKeyword(projectRoot(), params?.site, params?.path, params?.keyword),
-  // { speed: true } only from a click: then the home page's address also goes to PageSpeed Insights.
+  // { speed: true } only from a click: then the home page's address also goes to PageSpeed Insights,
+  // with { key } from the keychain when the user set one in Instellingen (plan 0027).
   "findability.check": async (params) => {
     const dir = projectRoot();
     if (!index) throw new Error("De index is nog niet klaar");
-    return refreshFindability(dir, index.structure().routes, undefined, params?.speed === true, typeof params?.site === "string" ? params.site : undefined);
+    const key = typeof params?.key === "string" && params.key ? params.key : undefined;
+    return refreshFindability(dir, index.structure().routes, liveWeb(undefined, key), params?.speed === true, typeof params?.site === "string" ? params.site : undefined);
   },
   // Bing (decision 0030): the UI reads the key from the keychain and sends it with each call; an hour cached per site.
   "bing.get": async (params) => {
@@ -233,6 +235,8 @@ const methods: Record<string, Handler> = {
     if (typeof params?.key !== "string" || !params.key.trim()) throw new Error("Geen Bing-sleutel");
     return readBing(site.origin, params.key.trim());
   },
+  // Instellingen: one cheap request with the key; the UI stores it in the keychain only after this answers.
+  "keys.test": async (params) => testKey(String(params?.service ?? ""), String(params?.key ?? "")),
   "workflow.get": async () => (root ? readWorkflow(root, await readGitOverview(root, gh).catch(() => undefined)) : null),
   "workflow.run": async (params) => {
     const dir = projectRoot();

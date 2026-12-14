@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
-import { keyName, readGitOverview, readKeychain } from "@rigora/adapters";
+import { API_KEYS, keyName, liveWeb, readGitOverview, readKeychain } from "@rigora/adapters";
 import { buildIssues, logDecision, readIgnored, readMemory, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -574,8 +574,9 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
       try {
         const [project, routes] = await withIndex(cwd, path, (project, index) => [project, index.structure().routes] as const);
         const known = await readFindability(project.path, site);
-        // PageSpeed only on fresh: the automatic daily crawl sends nothing to Google.
-        const o = fresh || isFindStale(known) ? await refreshFindability(project.path, routes, undefined, !!fresh, known.custom ? known.site : undefined) : known;
+        // PageSpeed only on fresh: the automatic daily crawl sends nothing to Google. With the user's own key when set in Instellingen.
+        const web = fresh ? liveWeb(undefined, await readKeychain(API_KEYS.pagespeed)) : undefined;
+        const o = fresh || isFindStale(known) ? await refreshFindability(project.path, routes, web, !!fresh, known.custom ? known.site : undefined) : known;
         const bing = o.site && !page ? await bingLine(o.site, readKeychain) : undefined;
         return text(formatFindability(o, page, Date.now(), await readFindabilityReports(project.path), bing));
       } catch (error) {

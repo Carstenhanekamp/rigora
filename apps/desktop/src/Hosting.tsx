@@ -175,7 +175,7 @@ export function HostingPage({ project }: { project: Project }) {
                     type="button"
                     aria-pressed={on}
                     onClick={() => setSelected(e.kind)}
-                    className={`cursor-pointer rounded-(--radius-md) bg-bg px-4 py-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${on ? "shadow-[0_0_0_1.5px_var(--color-fg)]" : "border border-line"}`}
+                    className={`cursor-pointer rounded-(--radius-md) bg-bg px-4 py-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${on ? "shadow-[inset_0_0_0_1.5px_var(--color-fg)]" : "border border-line"}`}
                   >
                     <span className="flex items-center justify-between gap-2">
                       <span className="font-semibold">{kindLabel[e.kind]}</span>
@@ -229,6 +229,13 @@ export function HostingPage({ project }: { project: Project }) {
                   </Button>
                 )}
                 {current.deployment?.logUrl && <Button onPress={() => void openUrl(current.deployment!.logUrl!).catch((e) => setProblem(String(e)))}>Logs</Button>}
+                <Button
+                  onPress={() => (
+                    setForm({ kind: current.kind, target: current.target === "other" ? "vercel" : current.target, branch: current.configured ? (current.branch ?? "") : "", url: current.url ?? "" }), setAdding(true)
+                  )}
+                >
+                  Wijzigen
+                </Button>
                 {current.configured && (
                   <Button isDisabled={busy !== undefined} onPress={() => act("remove", "hosting.remove", { kind: current.kind })}>
                     {busy === "remove" ? "Verwijderen…" : "Verwijderen"}

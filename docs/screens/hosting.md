@@ -5,7 +5,7 @@ Where each environment of the project runs (production, staging, previews), whet
 ## The screen
 
 - **Environment cards**: host, branch and commit, with the state: *Live*, *Mislukt*, *Bezig*, the number of open readiness points, or *Geen uitrol*. Previews show how many commits got a preview deploy in the last 7 days.
-- **Nieuw doel**: adds an environment (Productie, Staging or Previews) on Vercel, AWS Amplify, a VPS or a homeserver, with its branch and address. It is saved in `.rigora/config.json` under `environments`. *Verwijderen* removes one you added.
+- **Nieuw doel**: adds an environment (Productie, Staging or Previews) on Vercel, AWS Amplify, a VPS or a homeserver, with its branch and address. It is saved in `.rigora/config.json` under `environments` and replaces the one Rigora found for that kind. *Wijzigen* opens the same form for the selected environment (for example to move production from Vercel to a homeserver); a deploy GitHub knows on another host is then no longer shown. *Verwijderen* removes one you added.
 - **Klaar om uit te rollen?**: the readiness of the selected environment:
 
 | Check | In order when |

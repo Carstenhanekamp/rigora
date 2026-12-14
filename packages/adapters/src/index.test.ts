@@ -86,7 +86,7 @@ describe("git", () => {
     git("checkout", "-q", "main");
     const all = (await readGitOverview(dir, undefined, 0))!;
     expect(all.commits.find((c) => c.subject === "Old work")).toMatchObject({ lane: "old" });
-  });
+  }, 30_000); // many git processes; slow on Windows runners
 
   it("keeps the commits of a merged branch on its own lane", async () => {
     const { dir, git } = repo();

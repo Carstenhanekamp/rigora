@@ -55,6 +55,15 @@ it("finds environments from GitHub deployments and checks readiness", async () =
   expect(formatHosting(o, "production")).toContain("FIX Env-variabelen 2 van 3: SMTP_HOST niet in .env.example");
 });
 
+it("a production moved to a homeserver does not show the old Vercel deploy", async () => {
+  const root = project();
+  await addEnvironment(root, { kind: "production", target: "homeserver", url: "https://voorbeeld.nl/" });
+  const run = gh([{ id: 3, environment: "Production", sha: "ebbaeac0cb", ref: "ebbaeac0cb", created_at: iso(1000), creator: { login: "vercel[bot]" } }], { 3: [{ state: "failure", created_at: iso(500) }] });
+  const o = await readHosting(root, "main", run, async () => 200, async () => []);
+  expect(o.environments.map((e) => `${e.kind}:${e.target}`)).toEqual(["production:homeserver"]);
+  expect(o.environments[0].deployment).toBeUndefined();
+});
+
 it("uses configured environments, checks the tunnel, and works without GitHub", async () => {
   const root = project();
   await addEnvironment(root, { kind: "staging", target: "homeserver", branch: "staging", url: "https://staging.example.nl/" });

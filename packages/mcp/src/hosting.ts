@@ -36,7 +36,9 @@ export async function readHosting(root: string, defaultBranch = "main", run: Run
   envs.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
   const environments = await Promise.all(
     envs.map(async (e): Promise<HostingEnv> => {
-      const deployment = found.latest.get(e.kind);
+      // A deploy on another host is not this environment's: production moved from Vercel to a homeserver keeps no Vercel failure.
+      const found_ = found.latest.get(e.kind);
+      const deployment = found_ && (found_.target === e.target || found_.target === "other") ? found_ : undefined;
       const branch = e.branch ?? (e.kind === "production" ? defaultBranch : e.kind === "staging" ? "staging" : undefined);
       const { target: _t, ...dep } = deployment ?? ({} as never);
       return {

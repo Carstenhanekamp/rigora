@@ -3,7 +3,7 @@ import { addNote, buildIssues, fileOf, inboxKey, noteOf, readGitUser, readIgnore
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
 import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigora/mcp";
-import { readFindability, readFindabilityReports, refreshFindability, setKeyword, setSites } from "@rigora/mcp";
+import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setSites } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
@@ -227,6 +227,13 @@ const methods: Record<string, Handler> = {
     if (!index) throw new Error("De index is nog niet klaar");
     const key = typeof params?.key === "string" && params.key ? params.key : undefined;
     return refreshFindability(dir, index.structure().routes, liveWeb(undefined, key), params?.speed === true, typeof params?.site === "string" ? params.site : undefined);
+  },
+  // Bing (decision 0030): the UI reads the key from the keychain and sends it with each call; an hour cached per site.
+  "bing.get": async (params) => {
+    const site = typeof params?.site === "string" && URL.canParse(params.site) ? new URL(params.site) : undefined;
+    if (!site || !/^https?:$/.test(site.protocol)) throw new Error("Geen adres van een site");
+    if (typeof params?.key !== "string" || !params.key.trim()) throw new Error("Geen Bing-sleutel");
+    return readBing(site.origin, params.key.trim());
   },
   // Instellingen: one cheap request with the key; the UI stores it in the keychain only after this answers.
   "keys.test": async (params) => testKey(String(params?.service ?? ""), String(params?.key ?? "")),

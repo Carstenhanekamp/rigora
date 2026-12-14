@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Web } from "@rigora/adapters";
@@ -6,12 +6,14 @@ import { buildIssues, updateConfig, withIgnored } from "@rigora/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { cleanSites, currentReport, FIND_TTL, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability, setKeyword, setSites, sourcesOf } from "./findability.ts";
+import { bingLine, cleanSites, currentReport, FIND_TTL, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability, setKeyword, setSites, sourcesOf } from "./findability.ts";
 import { createMcpServer } from "./index.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-find-cache-"));
 // The live web in the MCP test asks no DNS server: every name is a public test address.
 vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "192.0.2.1", family: 4 }] }));
+// rigora_findability reads the Bing key from the keychain: never the real one in tests.
+vi.mock("@rigora/adapters", async (original) => ({ ...(await original<typeof import("@rigora/adapters")>()), readKeychain: async () => undefined }));
 afterEach(() => (vi.unstubAllGlobals(), vi.useRealTimers()));
 
 const page = (title: string, extra = "") =>
@@ -234,4 +236,28 @@ it("saves a focus keyword per site and page; its rules count in the score, not o
   await expect(setKeyword(root, undefined, "/blog/hamer", null)).rejects.toThrow("Geen zoekterm"); // never a silent delete
   await expect(setKeyword(root, undefined, "/", "x".repeat(101))).rejects.toThrow("hoogstens 100");
   await expect(setKeyword(root, "ander.example", "/", "x")).rejects.toThrow("geen van de sites");
+});
+
+it("adds one Bing line with clicks, impressions and the top 3 queries when a key is set", async () => {
+  const fixtures = join(import.meta.dirname, "..", "..", "..", "fixtures", "bing");
+  let calls = 0;
+  const fetcher = (async (url: string) => (calls++, new Response(readFileSync(join(fixtures, `${new URL(url).pathname.split("/").pop()}.json`), "utf8")))) as typeof fetch;
+  const o = { site: "https://voorbeeld.nl", sites: ["https://voorbeeld.nl"], custom: false };
+  const asked: string[] = [];
+  const keychain = async (name: string) => (asked.push(name), "sleutel-voor-test");
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 14), toFake: ["Date"] });
+  const line = await bingLine(o.site, keychain, fetcher);
+  expect(asked).toEqual(["api:bing"]);
+  expect(calls).toBe(4);
+  const report = { site: o.site, checkedAt: Date.now(), pages: [], issues: [], passed: [], robots: { found: true, sitemaps: [] }, sitemap: { found: true, urls: 1 }, llms: { found: false, linked: 0 }, bots: [] };
+  const text = formatFindability({ ...o, report }, undefined, Date.now(), [], line);
+  expect(text).toContain("Bing, last 28 days: 30 clicks, 800 impressions · top queries: gereedschap kopen (30), hamer (5), zaag (5)");
+  expect(text).toContain("Search Console: not connected.");
+  await bingLine(o.site, keychain, fetcher);
+  expect(calls).toBe(4); // an hour from the cache
+  expect(formatFindability({ ...o, report }, undefined, Date.now(), [], undefined)).toContain(process.platform === "win32" ? "Bing: not available in rigora mcp on Windows" : "Bing: no API key on this computer");
+  const failed = await bingLine("https://ander.voorbeeld.nl", keychain, (async () => new Response(JSON.stringify({ ErrorCode: 3 }), { status: 400 })) as typeof fetch);
+  expect(failed).toEqual({ state: "error", message: "Bing weigert de API-sleutel" });
+  expect(formatFindability({ ...o, report }, undefined, Date.now(), [], failed)).toContain("Bing: Bing refused the API key.");
+  expect(await bingLine(o.site, async () => undefined, fetcher)).toBeUndefined();
 });

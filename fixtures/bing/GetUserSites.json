@@ -1,0 +1,7 @@
+{
+  "d": [
+    { "__type": "Site:#Microsoft.Bing.Webmaster.Api", "AuthenticationCode": "0000000000000000000000000000AAAA", "DnsVerificationCode": "0000000000000000000000000000aaaa.voorbeeld.nl", "IsVerified": true, "Url": "https://www.voorbeeld.nl/" },
+    { "__type": "Site:#Microsoft.Bing.Webmaster.Api", "AuthenticationCode": "0000000000000000000000000000BBBB", "DnsVerificationCode": "0000000000000000000000000000bbbb.andere.voorbeeld.nl", "IsVerified": true, "Url": "https://andere.voorbeeld.nl/" },
+    { "__type": "Site:#Microsoft.Bing.Webmaster.Api", "AuthenticationCode": "0000000000000000000000000000CCCC", "DnsVerificationCode": "0000000000000000000000000000cccc.nieuw.voorbeeld.nl", "IsVerified": false, "Url": "https://nieuw.voorbeeld.nl/" }
+  ]
+}

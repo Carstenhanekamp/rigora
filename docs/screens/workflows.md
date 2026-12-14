@@ -29,7 +29,7 @@ Every change follows the same steps: Ontwerpen, Bouwen, Checken, Testen, Uitroll
 
 ## Werkwijze bewerken
 
-*Bewerken* on the skills card opens the editor (plan 0013). Steps are on the left: pick one, move it up or down, or add one. In the middle you edit the selected step:
+*Bewerk werkwijze* in the top bar, or *Bewerken* on the skills card, opens the editor (plan 0013). Steps are on the left: pick one, move it up or down, or add one. In the middle you edit the selected step:
 
 - **Naam** and **Wanneer**: the title of the skill and its `description`, which tells Claude Code when to load it.
 - **Actief**: a step that is off keeps its folder, gets `disable-model-invocation: true` so Claude Code no longer loads it by itself (you can still start it with `/<name>`), and is left out of `AGENTS.md`.

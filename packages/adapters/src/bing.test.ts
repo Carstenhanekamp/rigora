@@ -47,7 +47,7 @@ it("fails in short Dutch without the key", async () => {
   const cases: [() => Response | Promise<Response>, string][] = [
     [() => new Response(JSON.stringify({ ErrorCode: 3, Message: `ERROR!!! InvalidApiKey ${KEY}` }), { status: 400 }), "Bing weigert de API-sleutel"],
     [() => new Response(JSON.stringify({ ErrorCode: 4, Message: "ThrottleUser" }), { status: 400 }), "Bing: te veel verzoeken, probeer het later"],
-    [() => new Response("<html>oops</html>", { status: 500 }), "Bing gaf fout 500"],
+    [() => new Response("<html>oops</html>", { status: 500 }), "Bing gaf een foutmelding"],
     [() => new Response("not json"), "Bing gaf een onleesbaar antwoord"],
     [() => Promise.reject(new TypeError(`fetch failed for https://ssl.bing.com/?apikey=${KEY}`)), "Bing is niet bereikbaar"],
     [() => Promise.reject(Object.assign(new Error(`timeout ${KEY}`), { name: "TimeoutError" })), "Bing antwoordt niet"],

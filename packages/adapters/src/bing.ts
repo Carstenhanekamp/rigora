@@ -17,6 +17,7 @@ export const BING_ERRORS: Record<string, string> = {
   "Bing weigert de API-sleutel": "Bing refused the API key",
   "Bing: te veel verzoeken, probeer het later": "Bing: too many requests, try later",
   "Bing gaf een onleesbaar antwoord": "Bing sent an unreadable answer",
+  "Bing gaf een foutmelding": "Bing answered with an error",
 };
 
 class Unverified extends Error {}
@@ -37,7 +38,7 @@ async function ask(fetcher: typeof fetch, method: string, key: string, siteUrl?:
   if (code === 3 || code === 6 || code === 10 || r.status === 401 || r.status === 403) throw new Error("Bing weigert de API-sleutel"); // InvalidApiKey, UserBlocked, UserNotFound
   if (code === 4 || code === 5 || r.status === 429) throw new Error("Bing: te veel verzoeken, probeer het later"); // ThrottleUser, ThrottleHost
   if (code === 11 || code === 13 || code === 14) throw new Unverified(); // NotFound, NotAllowed, NotAuthorized: the site is not the key's
-  if (!r.ok) throw new Error(`Bing gaf fout ${r.status}`);
+  if (!r.ok) throw new Error("Bing gaf een foutmelding"); // InvalidUrl, InvalidParameter, InternalError and the rest
   if (!Array.isArray(body?.d)) throw new Error("Bing gaf een onleesbaar antwoord");
   return body.d;
 }

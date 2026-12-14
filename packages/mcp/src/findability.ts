@@ -208,7 +208,9 @@ export async function bingLine(site: string, readKey: (name: string) => Promise<
 export type BingLine = BingStats | { state: "error"; message: string } | undefined;
 const bingText = (b: BingLine) =>
   !b
-    ? "Bing: no API key on this computer (set it in Rigora's Instellingen)."
+    ? process.platform === "win32"
+      ? "Bing: not available in rigora mcp on Windows (it cannot read the keychain there); see the Vindbaarheid screen."
+      : "Bing: no API key on this computer (set it in Rigora's Instellingen)."
     : b.state === "error"
       ? `Bing: ${BING_ERRORS[b.message] ?? b.message}.`
       : b.state === "unverified"

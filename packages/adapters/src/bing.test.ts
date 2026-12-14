@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { bingStats } from "./bing.ts";
 
 const fixtures = fileURLToPath(new URL("../../../fixtures/bing/", import.meta.url));
-const KEY = "geheim-0123456789abcdef";
+const KEY = "nepsleutel".repeat(3); // obviously fake, and no literal for the secret scan
 const NOW = Date.UTC(2026, 11, 14);
 
 // A fetch that answers from the recorded files and keeps the URLs asked.

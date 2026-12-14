@@ -41,7 +41,7 @@ function KeyDialog({ service, onClose, onSaved }: { service?: KeyService; onClos
   };
 
   return (
-    <Dialog title={service ? `${service.label} instellen` : ""} isOpen={!!service} isBusy={busy} onClose={onClose}>
+    <Dialog title={service ? `${service.label} instellen` : ""} isOpen={!!service} isBusy={busy} onClose={() => (setKey(""), setProblem(undefined), onClose())}>
       {service && (
         <form onSubmit={save}>
           <div className="mt-1 flex items-center gap-2 text-(length:--text-sm) text-fg-2">

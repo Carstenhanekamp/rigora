@@ -650,8 +650,8 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
   const shown = useRef<string | undefined>(undefined); // answers for a site that is no longer shown are dropped
   const custom = useRef(false); // a saved list is shown: a result of the automatic choice no longer applies
   const running = useRef(new Set<string>()); // one crawl per site at a time
-  const [psKey, setPsKey] = useState<string>(); // the user's own PageSpeed key (Instellingen); an unreadable keychain counts as none
-  useEffect(() => void readKey("pagespeed").then(setPsKey, () => {}), []);
+  const [hasKey, setHasKey] = useState(false); // whether the user set their own PageSpeed key (Instellingen); the key itself is read on the click
+  useEffect(() => void readKey("pagespeed").then((k) => setHasKey(!!k), () => {}), []);
 
   // speed: only from a click; the automatic crawl sends nothing to PageSpeed Insights (plan 0020).
   const crawl = async (d: FindabilityOverview, speed: boolean) => {
@@ -661,7 +661,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
     setCrawling(new Set(running.current));
     setFailed(undefined);
     try {
-      const data = await call<FindabilityOverview>("findability.check", { speed, ...(d.custom ? { site } : {}), ...(speed && psKey ? { key: psKey } : {}) });
+      const data = await call<FindabilityOverview>("findability.check", { speed, ...(d.custom ? { site } : {}), ...(speed ? await readKey("pagespeed").then((key) => (key ? { key } : {}), () => ({})) : {}) });
       if (shown.current === site && (d.custom || !custom.current)) {
         shown.current = data.site;
         setLoad({ state: "ready", data });
@@ -804,7 +804,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
           <div className="shrink-0 xl:hidden">
             <Segmented label="Weergave" value={tab} onChange={setTab} options={tabs} />
           </div>
-          {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} hasKey={!!psKey} onSettings={() => onNavigate("settings")} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} hasKey={!!psKey} /> : <Ai r={r} />}
+          {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} hasKey={hasKey} onSettings={() => onNavigate("settings")} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} hasKey={hasKey} /> : <Ai r={r} />}
         </div>
       )}
     </>

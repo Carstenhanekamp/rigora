@@ -173,7 +173,7 @@ export function SecurityPage({ project, onChange }: { project: Project; onChange
               </Panel>
             ) : (
               <>
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-px overflow-hidden rounded-(--radius-md) border border-line bg-line">
+                <div className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-px overflow-hidden rounded-(--radius-md) border border-line bg-line">
                   {SEVERITIES.map((s) => {
                     const n = open.filter((f) => f.severity === s).length;
                     const done = resolved.filter((f) => f.severity === s).length;

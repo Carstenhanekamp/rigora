@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decode, scanHtml } from "./html.ts";
 import { isAllowed, parseRobots } from "./robots.ts";
-import { buildReport, isFaqPath, pageRules, score, type Crawl, type Fetched } from "./rules.ts";
+import { buildReport, isFaqPath, keywordRules, pageRules, score, type Crawl, type Fetched } from "./rules.ts";
 
 const URL_ = "https://voorbeeld.nl/blog/eerste-post";
 // A page that passes every rule; each test below breaks one thing.
@@ -165,4 +165,13 @@ it("content heuristics are marked screen-only; the rest reach the Issues page", 
   const r = buildReport({ site: "https://voorbeeld.nl", at: 1, sitemap: { found: false, urls: [] }, pages: [{ path: "/a", res: { status: 200, url: "https://voorbeeld.nl/a", hops: 0, headers: {}, body: "<html><head></head><body><main><h1>x</h1></main></body></html>" } }] });
   expect(r.issues.filter((i) => i.screenOnly).map((i) => i.rule).sort()).toEqual(["ai-lists", "ai-numbers", "ai-questions", "ai-schema", "ai-sources", "links-in", "links-out"]);
   expect(r.issues.find((i) => i.rule === "title-missing")?.screenOnly).toBeUndefined();
+});
+
+it("a focus keyword matches word by word, without case or accents", () => {
+  const states = (kw: string) => keywordRules({ title: "Café-menu’s voor élke Zaak | Voorbeeld", description: "Zo maak je een menu." }, kw).map((r) => r.state);
+  expect(states("cafe menu s")).toEqual(["ok", "warning"]);
+  expect(states("Zaak voor elke")).toEqual(["ok", "warning"]);
+  expect(states("menu")).toEqual(["ok", "ok"]);
+  expect(states("menukaart")).toEqual(["warning", "warning"]);
+  expect(keywordRules({}, "x").map((r) => r.state)).toEqual(["warning", "warning"]);
 });

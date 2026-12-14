@@ -106,6 +106,31 @@ export function pageRules(f: PageFacts, ctx: { url: string; path: string; hops: 
 
 export const score = (rules: FindRule[]) => Math.max(0, 100 - rules.reduce((a, r) => a + (r.state === "error" ? 18 : r.state === "warning" ? 7 : 0), 0));
 
+// Focus keyword (board VindPaginas): every word of it in the title and in the meta-description, case and accents ignored.
+const words = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const hasAll = (text: string | undefined, kw: string) => {
+  const have = new Set(words(text ?? ""));
+  return words(kw).every((w) => have.has(w));
+};
+export const keywordRules = (p: Pick<FindPage, "title" | "description">, kw: string): FindRule[] => [
+  rule("kw-title", "seo", "meta", hasAll(p.title, kw), "Zoekterm in de titel", { text: "Zoekterm niet in de titel" }),
+  rule("kw-description", "seo", "meta", hasAll(p.description, kw), "Zoekterm in de meta-description", { text: "Zoekterm niet in de meta-description" }),
+];
+
+// The saved keywords (path → keyword) on the pages of a report: their rules count in the SEO score and the health.
+// Not in report.issues: the Issues page stays about the crawl alone.
+export function withKeywords(r: FindabilityReport, keywords: Record<string, string>): FindabilityReport {
+  if (!Object.keys(keywords).length) return r;
+  const pages = r.pages.map((p) => {
+    const kw = keywords[p.path];
+    if (!kw || p.state !== "ok") return p;
+    const rules = [...p.rules.filter((x) => !x.id.startsWith("kw-")), ...keywordRules(p, kw)];
+    return { ...p, keyword: kw, rules, seo: score(rules.filter((x) => x.group !== "ai")) };
+  });
+  const scored = pages.filter((p) => p.state === "ok");
+  return { ...r, pages, ...(scored.length ? { health: mean(scored.map((p) => p.seo!)) } : {}) };
+}
+
 const pathOf = (url: string) => new URL(url).pathname.replace(/(.)\/$/, "$1");
 const mean = (list: number[]) => (list.length ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : undefined);
 

@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "./sidecar.ts";
 
-type Secret = { email: string; password: string } | { apiKey: string };
+export type Secret = { email: string; password: string } | { apiKey: string };
 type Load = { state: "loading" } | { state: "ready"; blog: Blog } | { state: "error"; message: string };
 type Draft = { fields: BlogFields; base: string }; // an edit and the post's updatedAt it started from
 
@@ -516,7 +516,7 @@ function NewPost({ onClose, onCreate }: { onClose: () => void; onCreate: (templa
 }
 
 // Sign in with the user's own Payload account; the login goes to the OS keychain, never to a file.
-function Login({ url, message, onLogin }: { url: string; message?: string; onLogin: (s: Secret) => Promise<string | void> }) {
+export function Login({ url, message, onLogin }: { url: string; message?: string; onLogin: (s: Secret) => Promise<string | void> }) {
   const [mode, setMode] = useState<"password" | "apiKey">("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

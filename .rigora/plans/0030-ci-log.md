@@ -1,6 +1,6 @@
 # 0030 Bouwlog bij een mislukte build
 
-step: check
+step: done
 
 ## Goal
 A "CI mislukt op <branch>" issue shows why the build failed: the part of the log around the error, without opening GitHub. Claude gets the same excerpt through MCP, so "Naar Claude" on that issue can fix it.

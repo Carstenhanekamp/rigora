@@ -227,7 +227,7 @@ export async function blogDraftAnswer(
 
 const day = (iso?: string) => (iso ? iso.slice(0, 10) : "");
 // Post text is untrusted: no control or direction characters, single lines cut short; the body keeps its newlines.
-const line = (v: unknown, max = 160) => String(v ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ").slice(0, max);
+export const line = (v: unknown, max = 160) => String(v ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ").slice(0, max);
 const text = (v: string) => v.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
 
 export function formatBlog(b: Blog): string {

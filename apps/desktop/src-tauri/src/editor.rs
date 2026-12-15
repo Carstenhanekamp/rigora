@@ -75,12 +75,43 @@ mod tests {
     }
 }
 
-// Opens a web page (a DNS provider's dashboard, a pull request) in the default browser. Only https, so a
-// value from a project file can never start a program or open a local file.
+// Opens a web page (a DNS provider's dashboard, a pull request, Payload's admin) in the default browser. Only https,
+// or http on localhost with a port (the project's dev server), so a value from a project file can never start a
+// program or open a local file.
 #[tauri::command]
 pub async fn open_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://") || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if !web_address(&url) {
         return Err(format!("Not a web address: {url}"));
     }
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+fn web_address(url: &str) -> bool {
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    if url.starts_with("https://") {
+        return true;
+    }
+    let rest = ["http://localhost:", "http://127.0.0.1:"].iter().find_map(|p| url.strip_prefix(p));
+    rest.is_some_and(|r| {
+        let port = r.split('/').next().unwrap_or("");
+        !port.is_empty() && port.chars().all(|c| c.is_ascii_digit())
+    })
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::web_address;
+
+    #[test]
+    fn opens_only_web_pages() {
+        assert!(web_address("https://example.com/a"));
+        assert!(web_address("http://localhost:3000/admin/collections/posts/1"));
+        assert!(web_address("http://127.0.0.1:3000"));
+        assert!(!web_address("http://localhost:3000@evil.example"));
+        assert!(!web_address("http://example.com"));
+        assert!(!web_address("file:///etc/hosts"));
+        assert!(!web_address("https://a b"));
+    }
 }

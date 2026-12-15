@@ -21,11 +21,11 @@ Main/staging wizard (4.2), workflows with edit screen (4.3), database view (3.2)
 
 ## v2: growth
 
-Findability (5.1, 5.2), visitor stats (5.3), quick installer (4.4), blog editor (5.4).
+Findability (5.1, 5.2), visitor stats (5.3), quick installer (4.4), blog editor (5.4), content (5.5).
 
 ## Later
 
-CMS management (5.5). Then the paid agency edition, which lives in `rigora-cloud`.
+The paid agency edition, which lives in `rigora-cloud`.
 
 ## Release track (parallel)
 

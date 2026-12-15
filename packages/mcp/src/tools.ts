@@ -29,6 +29,7 @@ export const TOOLS: ToolMeta[] = [
   { name: "rigora_check_domains", module: "Domeinen", answer: "één regel per domein", profiles: ["build", "ship"] },
   { name: "rigora_blog", module: "Blog", answer: "één regel per post", profiles: ["design", "build"] },
   { name: "rigora_blog_draft", module: "Blog", answer: "één regel: wat er veranderde", profiles: [] }, // writes: off until the user switches it on
+  { name: "rigora_content", module: "Content", answer: "één regel per collectie · 50 records per keer", profiles: ["design", "build"] },
   { name: "rigora_findability", module: "Vindbaarheid", answer: "samenvatting, dan één regel per probleem", profiles: ["build", "ship"] },
   { name: "rigora_visitors", module: "Bezoekers", answer: "samenvatting · top 5", profiles: ["design", "build", "ship"] },
   { name: "rigora_packages", module: "Pakketten", answer: "één regel per recept", profiles: ["design", "build"] },
@@ -52,6 +53,9 @@ const mcpConfigOf = (value: unknown): McpConfig => {
 
 // Only the mcp key changes; other settings in config.json stay as they are.
 export const updateMcpConfig = (root: string, change: (config: McpConfig) => McpConfig): Promise<McpConfig> => updateConfig(root, "mcp", (value) => change(mcpConfigOf(value)));
+// The app's default profile (plan 0035), written on a Verbinden click and only into a project without a profile of its own.
+export const setDefaultProfile = (root: string, profile: Profile) =>
+  updateConfig(root, "mcp", (value) => ((value as { profile?: unknown } | undefined)?.profile !== undefined ? value : { ...(value as object), profile }));
 export const writeMcpConfig = (root: string, config: McpConfig) => updateMcpConfig(root, () => config);
 
 export function isActive(config: McpConfig, tool: ToolMeta, profile = config.profile): boolean {

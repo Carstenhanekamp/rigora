@@ -1,5 +1,5 @@
-import type { EnvKind, HostingEnv, HostingOverview, HostTarget, Project, ReadyItem } from "@rigora/protocol";
-import { Badge, Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import type { EnvKind, GitOverview, HostingEnv, HostingOverview, HostTarget, Project, ReadyItem } from "@rigora/protocol";
+import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { type FormEvent, useEffect, useState } from "react";
 import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
@@ -51,6 +51,72 @@ const promptFor = (project: string, e: HostingEnv) =>
     "Volg de werkwijze (eigen branch, checks) en zet geen echte geheimen in de repo; .env.example krijgt alleen namen.",
   ].join("\n");
 
+// Uitrollen naar staging: pick a branch; it is merged into the staging branch on GitHub and the host deploys that push.
+function DeployDialog({ staging, onClose, onDone }: { staging?: string; onClose: () => void; onDone: () => void }) {
+  const [branches, setBranches] = useState<string[]>();
+  const [branch, setBranch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string }>();
+  useEffect(() => {
+    if (!staging) return;
+    setResult(undefined);
+    call<GitOverview | null>("git.get").then(
+      (git) => {
+        const names = (git?.branches ?? []).filter((b) => b.name !== staging).map((b) => b.name);
+        setBranches(names);
+        setBranch(git?.branches.find((b) => b.current && b.name !== staging)?.name ?? names[0] ?? "");
+      },
+      (e) => (setBranches([]), setResult({ ok: false, text: (e as Error).message })),
+    );
+  }, [staging]);
+  const deploy = async () => {
+    setBusy(true);
+    try {
+      setResult({ ok: true, text: await call<string>("staging.deploy", { staging, branch }) });
+      onDone();
+    } catch (e) {
+      setResult({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title="Uitrollen naar staging" isOpen={staging !== undefined} isBusy={busy} onClose={onClose}>
+      <div className="mt-3 flex flex-col gap-3">
+        <label className="flex items-center gap-2">
+          <span className="w-14 font-medium">Branch</span>
+          <select
+            value={branch}
+            disabled={!branches || busy || result?.ok}
+            onChange={(e) => setBranch(e.target.value)}
+            className={`h-(--size-button) min-w-0 flex-1 rounded-(--radius-sm) border border-line bg-bg px-2 text-(length:--text-ui) ${mono}`}
+          >
+            {(branches ?? []).map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="m-0 text-fg-2">
+          Wordt samengevoegd in <span className={mono}>{staging}</span> op GitHub; de host rolt daarna uit.
+        </p>
+        {result && <p className={`m-0 ${result.ok ? "text-live-fg" : "text-error-fg"}`}>{result.text}</p>}
+        <div className="flex justify-end gap-2">
+          <Button onPress={onClose} isDisabled={busy}>
+            {result?.ok ? "Sluiten" : "Annuleren"}
+          </Button>
+          {!result?.ok && (
+            <Button variant="primary" isDisabled={busy || !branch} onPress={() => void deploy()}>
+              {busy ? "Uitrollen…" : "Uitrollen"}
+            </Button>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 // Board Hosting (4.5): environments with their host and last deploy, and readiness per environment.
 export function HostingPage({ project }: { project: Project }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -62,6 +128,7 @@ export function HostingPage({ project }: { project: Project }) {
   const [problem, setProblem] = useState<string>();
   const [copied, setCopied] = useState(false);
   const [wizard, setWizard] = useState(false);
+  const [deploying, setDeploying] = useState(false);
 
   const fetch = () =>
     call<HostingOverview | null>("hosting.get").then(
@@ -91,6 +158,7 @@ export function HostingPage({ project }: { project: Project }) {
   const d = load.state === "ready" ? load.data : undefined;
   const current = d?.environments.find((e) => e.kind === selected) ?? d?.environments[0];
   const open = current?.ready.filter((r) => r.state === "error") ?? [];
+  const stagingBranch = d?.environments.find((e) => e.kind === "staging")?.branch;
 
   const addForm = (
     <form onSubmit={add} className={`${card} flex flex-col gap-2.5 px-4 py-3.5`}>
@@ -124,8 +192,14 @@ export function HostingPage({ project }: { project: Project }) {
     <>
       <TopBar crumbs={[project.name, "Hosting"]} detail={d && (d.environments.length === 1 ? "1 omgeving" : `${d.environments.length} omgevingen`)}>
         {d?.github.state === "ok" && <Button onPress={() => setWizard(true)}>Staging instellen</Button>}
+        {d?.github.state === "ok" && stagingBranch && (
+          <Button variant="primary" onPress={() => setDeploying(true)}>
+            Uitrollen naar staging
+          </Button>
+        )}
       </TopBar>
       <StagingWizard isOpen={wizard} onClose={() => setWizard(false)} onDone={() => void fetch()} />
+      <DeployDialog staging={deploying ? stagingBranch : undefined} onClose={() => setDeploying(false)} onDone={() => void fetch()} />
       {load.state === "loading" ? (
         <Panel title="Hosting">
           <PanelSkeleton />

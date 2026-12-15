@@ -168,6 +168,7 @@ export interface GitBranch {
   remote?: "only" | "newer"; // the row shows origin's copy: no local branch, or the local one is behind it
   pr?: PullRequest;
   ci?: Ci;
+  preview?: string; // address of its newest preview deployment (GitHub deployments)
 }
 
 export interface GitOverview {

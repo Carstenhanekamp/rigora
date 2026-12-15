@@ -75,7 +75,7 @@ export function previewsOf(raw: string): Preview[] {
   return nodes.flatMap((n) => {
     const url = n.latestStatus?.environmentUrl ?? "";
     const live = ["SUCCESS", "INACTIVE"].includes(n.latestStatus?.state ?? "");
-    return live && n.commitOid && /^https:\/\/\S+$/i.test(url) && !/prod/i.test(n.environment ?? "") ? [{ sha: n.commitOid, ref: n.ref?.name, url }] : [];
+    return live && n.commitOid && /^https:\/\/\S+$/.test(url) && !/^prod/i.test(n.environment ?? "") ? [{ sha: n.commitOid, ref: n.ref?.name, url }] : [];
   });
 }
 

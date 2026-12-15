@@ -475,7 +475,11 @@ function Selected({ c, ci, project, tasks }: { c: GitCommit; ci?: Ci; project: s
   const showDiff = () => {
     if (diff) return setDiff(undefined);
     setDiff("loading");
-    call<{ text: string; cut: number }>("git.diff", { hash: c.hash }).then(setDiff, (e: Error) => setDiff({ error: e.message }));
+    // Verberg diff while loading wins over the late answer.
+    call<{ text: string; cut: number }>("git.diff", { hash: c.hash }).then(
+      (d) => setDiff((cur) => (cur === "loading" ? d : cur)),
+      (e: Error) => setDiff((cur) => (cur === "loading" ? { error: e.message } : cur)),
+    );
   };
   const send = () => tasks.send(`Commit ${c.hash.slice(0, 7)} nakijken`, commitPrompt(project, c), [key]).then(() => setSendFailed(undefined), (e: Error) => setSendFailed(e.message));
   return (
@@ -565,15 +569,20 @@ function Diff({ diff }: { diff: { text: string; cut: number } | "loading" | { er
   );
 }
 
+// ci.log skips the cache on purpose (Issues reads it on a click); here it loads by itself, so keep one per branch head.
+const ciLogs = new Map<string, CiLog | null>();
+
 // Build mislukt: the log of the newest failed branch, read once per head; Naar Claude sends the same task as its CI issue on Issues.
 function BuildFailed({ b, project, tasks }: { b: GitBranch; project: string; tasks: Tasks }) {
   const [log, setLog] = useState<LogLoad>({ key: b.name, state: "loading" });
   const [sendFailed, setSendFailed] = useState<string>();
   useEffect(() => {
     let live = true;
+    const id = `${b.name}@${b.head}`;
+    if (ciLogs.has(id)) return setLog({ key: b.name, state: "ready", log: ciLogs.get(id)! });
     setLog({ key: b.name, state: "loading" });
     call<CiLog | null>("ci.log", { branch: b.name }).then(
-      (l) => live && setLog({ key: b.name, state: "ready", log: l }),
+      (l) => (ciLogs.set(id, l), live && setLog({ key: b.name, state: "ready", log: l })),
       (e: Error) => live && setLog({ key: b.name, state: "error", message: e.message }),
     );
     return () => void (live = false);

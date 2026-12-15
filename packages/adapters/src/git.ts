@@ -155,7 +155,10 @@ export async function readCommitFiles(root: string, hash: string): Promise<GitFi
 // Bekijk diff: one commit as `git show` prints it, the stat and then the patch against its first parent.
 export async function readCommitDiff(root: string, hash: string): Promise<{ text: string; cut: number }> {
   if (!/^[0-9a-f]{7,40}$/i.test(hash)) throw new Error(`Not a commit: ${hash}`);
-  return cutDiff(await git(root, ["-c", "core.quotePath=false", "show", "--stat", "--patch", "--format=", "--first-parent", "--no-color", "--no-ext-diff", hash]));
+  const raw = await git(root, ["-c", "core.quotePath=false", "show", "--stat", "--patch", "--format=", "--first-parent", "--no-color", "--no-ext-diff", hash]).catch((e: Error & { code?: string }) => {
+    throw e.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? new Error("Diff te groot om te tonen") : e;
+  });
+  return cutDiff(raw);
 }
 
 // The first `max` lines, each at most 500 characters (one minified line must not flood the view); cut: lines left out.

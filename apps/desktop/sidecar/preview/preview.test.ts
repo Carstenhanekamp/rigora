@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, utimesSy
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { buildPreview, clean, clearPreviews, shims, withTailwind } from "./index.ts";
 import { namedImports, shimFor } from "./shims.ts";
 
@@ -135,8 +135,8 @@ it("falls back with a reason, does not keep failed builds, and marks renders tha
   mkdirSync(join(root, "node_modules", "not-installed"), { recursive: true });
   writeFileSync(join(root, "node_modules", "not-installed", "index.js"), "export default 'ok';");
   expect((await preview("Broken")).ok).toBe(true);
-  await settle();
-  expect(readPreviews(root)["components/Broken.tsx#Broken"]).toEqual({ ok: false, code: "pending" }); // until the frame answers
+  // the status is written in the background; a slow CI runner needs more than settle()'s 50 ms
+  await vi.waitFor(() => expect(readPreviews(root)["components/Broken.tsx#Broken"]).toEqual({ ok: false, code: "pending" })); // until the frame answers
 
   // The next run (a new sidecar) does not render it again by itself; a click (force) does.
   clearPreviews();

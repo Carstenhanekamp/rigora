@@ -1,6 +1,8 @@
 import type { CheckItem, Feature, Project, StepId, WorkflowOverview } from "@rigora/protocol";
 import { Badge, Button, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
+import { slugOf } from "@rigora/core/slug";
 import { useEffect, useState } from "react";
+import { NewDialog } from "./Memory.tsx";
 import { call } from "./sidecar.ts";
 
 type Load = { state: "loading" } | { state: "ready"; data: WorkflowOverview } | { state: "error"; message: string };
@@ -30,13 +32,15 @@ const promptFor = (project: string, f: Feature) =>
   ].join("\n");
 
 // Board Werkwijzen (4.3): running features, the step each is in, and the checklist of that step.
-export function WorkflowsPage({ project, onEdit }: { project: Project; onEdit: () => void }) {
+// `requested`: Archief › Nieuwe feature in the menu bar (plan 0040). Called once the overview is there.
+export function WorkflowsPage({ project, onEdit, onChange, requested }: { project: Project; onEdit: () => void; onChange: () => void; requested?: () => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [selected, setSelected] = useState<string>();
   const [busy, setBusy] = useState<"run" | "sync">();
   const [runningPlan, setRunningPlan] = useState<string>();
   const [failed, setFailed] = useState<string>();
   const [copied, setCopied] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   const fetch = () =>
     call<WorkflowOverview | null>("workflow.get").then(
@@ -59,6 +63,11 @@ export function WorkflowsPage({ project, onEdit }: { project: Project; onEdit: (
   };
 
   const d = load.state === "ready" ? load.data : undefined;
+  useEffect(() => {
+    if (!requested || !d) return;
+    requested();
+    setAdding(true);
+  }, [requested, d]);
   const current = d?.features.find((f) => f.plan === selected) ?? d?.features[0];
   const failing = current?.checks.filter((c) => c.state === "error") ?? [];
   const hasScripts = current?.checks.some((c) => c.id.startsWith("script:"));
@@ -108,7 +117,29 @@ export function WorkflowsPage({ project, onEdit }: { project: Project; onEdit: (
     <>
       <TopBar crumbs={[project.name, "Werkwijzen"]} detail={d && `${d.features.length === 1 ? "1 lopende feature" : `${d.features.length} lopende features`}`}>
         {d && <Button onPress={onEdit}>Bewerk werkwijze</Button>}
+        {d && (
+          <Button variant="primary" onPress={() => setAdding(true)}>
+            Nieuwe feature
+          </Button>
+        )}
       </TopBar>
+      {adding && (
+        <NewDialog
+          title="Nieuwe feature"
+          submit="Maken en wisselen"
+          detail={(name) => (
+            <>
+              Branch <span className={mono}>feature/{slugOf(name)}</span> en een plan in <span className={mono}>.rigora/plans</span>
+            </>
+          )}
+          onSubmit={async (title) => {
+            setSelected(await call<string>("workflow.feature", { title }));
+            onChange(); // another branch and a new plan: Git and Geheugen read again
+            await fetch();
+          }}
+          onClose={() => setAdding(false)}
+        />
+      )}
       {load.state === "loading" ? (
         <Panel title="Werkwijzen">
           <PanelSkeleton />

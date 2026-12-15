@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { allowedTools, claudeArgs, DENIED, pickUpTasks, runPrompt, startTask, type Spawn } from "./runTask.ts";
+import { allowedTools, claudeArgs, DENIED, onTaskEnd, pickUpTasks, runPrompt, startTask, type Spawn } from "./runTask.ts";
 import { addTask, readTasks, reportTask, retryTask } from "./tasks.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-run-"));
@@ -55,9 +55,14 @@ it("runs Claude in a worktree on rigora/<id>, keeps the branch and removes the f
     })();
     return { done, kill: () => {} };
   };
+  const ended: string[] = [];
+  onTaskEnd((_root, t) => ended.push(`${t.id}:${t.state}`));
   expect(await startTask(root, task.id, { bin: "claude", spawn, signedIn })).toBe(true);
   const t = await settled(root, task.id);
   expect([t.state, t.branch, t.client]).toEqual(["done", "rigora/" + task.id, "claude-code"]);
+  for (let i = 0; i < 200 && !ended.length; i++) await new Promise((r) => setTimeout(r, 25));
+  expect(ended).toEqual([`${task.id}:done`]); // once, for the notification (plan 0036)
+  onTaskEnd(() => {});
   expect(seen?.input).toContain(`Rigora-taak ${task.id}`);
   for (let i = 0; i < 200 && existsSync(seen!.cwd); i++) await new Promise((r) => setTimeout(r, 25)); // cleanup runs just after done
   expect(existsSync(seen!.cwd)).toBe(false);

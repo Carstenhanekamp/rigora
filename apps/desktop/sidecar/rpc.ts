@@ -1,17 +1,18 @@
-import { cachedRun, changedFiles, createBranch, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveWeb, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, SCANNERS, secretOf, testKey, type Scanner } from "@rigora/adapters";
-import { addNote, buildIssues, fileOf, inboxKey, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
+import { cachedRun, changedFiles, cloneRepo, createBranch, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveWeb, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, type Scanner, SCANNERS, secretOf, testKey } from "@rigora/adapters";
+import { addNote, buildIssues, fileOf, inboxKey, newMemoryFile, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
-import { addEnvironment, applyStaging, deployToStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
+import { addEnvironment, applyStaging, deployToStaging, planStaging, readHosting, readHosts, removeEnvironment } from "@rigora/mcp";
 import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigora/mcp";
 import { contentTargets, readContent, readRecord, readRecords, saveRecord } from "@rigora/mcp";
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { addTask, killTask, pickUpTasks, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
-import { connectClient, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDefaultProfile, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
+import { addTask, killTask, onTaskEnd, pickUpTasks, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
+import { claudeState, connectClient, isStale, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
+import { securityNotices, taskNotice, watchNotices } from "./notices.ts";
 import { join } from "node:path";
 import { buildPreview, clean, clearPreviews, record } from "./preview/index.ts";
 
@@ -48,6 +49,20 @@ function startIndex(path: string, notify: Notify) {
     ready();
     current!.watch(ready, failed);
   }, failed);
+}
+
+// Meldingen (plan 0036): the UI says which of the costly checks to run; they follow the open project.
+let noticeOn = { build: false, domain: false };
+let stopNotices = () => {};
+function restartNotices(notify: Notify) {
+  stopNotices();
+  const dir = root;
+  if (!dir) return;
+  const domains = async () => {
+    const o = await readDomains(dir);
+    return (isStale(o) ? await refreshDomains(dir).catch(() => o) : o).checks;
+  };
+  stopNotices = watchNotices(noticeOn, { overview: () => readGitOverview(dir, gh), domains, send: (n) => notify("notice", n) });
 }
 
 export function closeIndex() {
@@ -108,10 +123,14 @@ const methods: Record<string, Handler> = {
       stopDevServers(project.path);
       clearPreviews();
       startIndex(project.path, notify);
+      onTaskEnd((_root, task) => notify("notice", taskNotice(task)));
+      restartNotices(notify);
       void pickUpTasks(project.path).catch(() => {}); // tasks sent before the app was closed (plan 0033)
     } // else a newer open won the race
     return project;
   },
+  // Onboarding (plan 0039): clone into parent/<repo name> with the user's own git access; the app then opens it.
+  "project.clone": async (params) => cloneRepo(String(params?.url ?? ""), String(params?.parent ?? "")),
   "index.status": async () => status,
   "structure.get": async () => index?.structure() ?? null,
   "structure.changed": async () => (root ? changedFiles(root, (await readGitOverview(root, gh).catch(() => undefined))?.defaultBranch ?? "main") : []),
@@ -156,7 +175,7 @@ const methods: Record<string, Handler> = {
     const domains = (await readDomains(root)).checks;
     const findings = (await readSecurity(root)).runs.flatMap((r) => r.findings);
     const findability = await readFindabilityReports(root);
-    return withIgnored(buildIssues(components, overview, domains, findings, findability), await readIgnored(root));
+    return withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(root)), await readIgnored(root));
   },
   // Taken bij Claude (plan 0029, 0033): the app adds, starts Claude Code and stops; Claude reports through rigora_task.
   "tasks.get": async () => (root ? readTasks(root) : []),
@@ -221,6 +240,12 @@ const methods: Record<string, Handler> = {
     if (item.kind !== "decision" && item.kind !== "plan") throw new Error(`${item.title} is always loaded`);
     await writeText(fileOf(dir, item), withLoad(text, params?.load === "always" ? "always" : "request"));
     return listed(dir);
+  },
+  // Nieuw (plan 0037): a numbered decision or plan to fill in; written, not committed.
+  "memory.new": async (params) => {
+    const dir = projectRoot();
+    const id = await newMemoryFile(dir, params?.kind === "plan" ? "plan" : "decision", String(params?.title ?? ""));
+    return { id, memory: await listed(dir) };
   },
   // { action: "agents" } adds the note to AGENTS.md; "dismiss" only hides it here.
   "memory.inbox": async (params) => {
@@ -315,6 +340,12 @@ const methods: Record<string, Handler> = {
     const dir = projectRoot();
     return runChecksOnce(dir, await readGitOverview(dir, gh).catch(() => undefined), String(params?.plan ?? ""));
   },
+  // Nieuwe feature (plan 0037): makes and switches to the branch, then writes the plan; answers with the plan's path.
+  "workflow.feature": async (params) => {
+    const plan = await startFeature(projectRoot(), String(params?.title ?? ""));
+    gh.clear();
+    return plan;
+  },
   "workflow.syncAgents": async () => {
     const dir = projectRoot();
     await syncAgents(dir);
@@ -341,9 +372,19 @@ const methods: Record<string, Handler> = {
     const dir = projectRoot();
     return { ...(await readSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
   },
-  "security.scan": async () => {
+  "security.scan": async (_params, notify) => {
     const dir = projectRoot();
-    return { ...(await scanSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
+    const before = await readSecurity(dir);
+    const after = { ...(await scanSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
+    securityNotices(before, after, after.ignored).forEach((n) => notify("notice", n));
+    return after;
+  },
+  "notices.set": async (params, notify) => {
+    const next = { build: params?.build === true, domain: params?.domain === true };
+    if (next.build === noticeOn.build && next.domain === noticeOn.domain) return true; // other switches: keep the watchers and their baseline
+    noticeOn = next;
+    restartNotices(notify);
+    return true;
   },
   // Staging wizard: plan reads only; apply changes GitHub (branch, protection) and runs only on the user's click.
   "staging.plan": async () => {
@@ -365,6 +406,7 @@ const methods: Record<string, Handler> = {
     return message;
   },
   "hosting.get": async () => (root ? readHosting(root, (await readGitOverview(root, gh).catch(() => undefined))?.defaultBranch, gh) : null),
+  "hosting.hosts": async () => (root ? readHosts(root) : []), // Overzicht: no GitHub, no probes
   "hosting.add": async (params) => {
     const dir = projectRoot();
     await addEnvironment(dir, params?.environment);
@@ -391,6 +433,8 @@ const methods: Record<string, Handler> = {
   },
   "packages.retry": async (params) => retryExec(projectRoot(), String(params?.id ?? "")),
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
+  "mcp.tools": async () => (root ? readMcpTools(root) : null),
+  "mcp.claude": async () => (root ? claudeState(root) : null), // Overzicht's chip, cached a minute
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.
   "mcp.set": async (params) => {
     if (!root) throw new Error("No project open");

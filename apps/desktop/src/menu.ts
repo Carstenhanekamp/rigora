@@ -8,11 +8,11 @@ export type MenuAction =
   | { kind: "screen"; page: string }
   | { kind: "theme"; theme: Theme }
   | { kind: "recent"; path: string }
-  | { kind: "open" | "reindex" | "scan" | "deploy" | "shortcuts" | "docs" | "report" };
+  | { kind: "open" | "feature" | "editor" | "reindex" | "scan" | "deploy" | "shortcuts" | "docs" | "report" };
 
 const SCREENS = ["overview", "issues", "git", "findability"];
 const THEMES: Theme[] = ["light", "dark", "system"];
-const PLAIN = ["open", "reindex", "scan", "deploy", "shortcuts", "docs", "report"] as const;
+const PLAIN = ["open", "feature", "editor", "reindex", "scan", "deploy", "shortcuts", "docs", "report"] as const;
 
 export function parseMenu(id: string): MenuAction | undefined {
   const colon = id.indexOf(":");

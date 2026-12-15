@@ -5,10 +5,11 @@ import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { groupNav } from "./nav.ts";
+import { startNotices } from "./notifications.ts";
 import { addRecent, loadRecent } from "./recent.ts";
 import { filterPalette, paletteItems } from "./palette.ts";
 import { applyAppearance, loadSettings, saveSettings } from "./appSettings.ts";
-import { openUrl } from "./editor.ts";
+import { openFile, openUrl } from "./editor.ts";
 import { parseMenu } from "./menu.ts";
 import { isMac, matchShortcut, shortcutLabel, type ShortcutId } from "./shortcuts.ts";
 import { call, on } from "./sidecar.ts";
@@ -27,12 +28,13 @@ import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
 import { McpPage } from "./Mcp.tsx";
 import { MemoryPage, type Drafts, type MemoryLoad } from "./Memory.tsx";
 import { WorkflowEditPage, type WorkflowDraft } from "./WorkflowEdit.tsx";
+import { Onboarding, type Step } from "./Onboarding.tsx";
 import { OverviewPage } from "./Overview.tsx";
 import { PackagesPage } from "./Packages.tsx";
 import { REPO, SettingsPage, type SectionId } from "./Settings.tsx";
 import { StructurePage } from "./Structure.tsx";
 
-type State =
+export type State =
   | { status: "none" }
   | { status: "loading"; path: string }
   | { status: "ready"; project: Project }
@@ -240,6 +242,8 @@ const stack = (p: Project) => (p.framework === "nextjs" ? "Next.js" : "Onbekend 
 export function App() {
   const [recent, setRecent] = useState(loadRecent);
   const [state, setState] = useState<State>({ status: "none" });
+  // First run (plan 0039): no recent projects and the onboarding was never finished or skipped.
+  const [onboarding, setOnboarding] = useState<Step | undefined>(() => (recent.length === 0 && !localStorage.getItem("rigora.onboarded") ? 1 : undefined));
   const [user, setUser] = useState<string>();
   const [index, setIndex] = useState<IndexStatus>();
   const opening = useRef(0);
@@ -252,9 +256,10 @@ export function App() {
   const [drafts, setDrafts] = useState<Drafts>({}); // unsaved edits survive a page or project switch
   const [workflowDrafts, setWorkflowDrafts] = useState<Record<string, WorkflowDraft>>({});
   const [focus, setFocus] = useState<{ route: string; component: string }>();
+  const [memoryFocus, setMemoryFocus] = useState<string>(); // Aanvullen on Overzicht opens that decision
   const [palette, setPalette] = useState<"all" | "projects">(); // ⌘K, or ⌘P for projects only (plan 0035)
   const [query, setQuery] = useState("");
-  const [pending, setPending] = useState<"scan" | "deploy">(); // a menu-bar action the page runs once it has loaded
+  const [pending, setPending] = useState<"scan" | "deploy" | "feature">(); // a menu-bar action the page runs once it has loaded
   const [settingsAt, setSettingsAt] = useState<{ section?: SectionId; n: number }>({ n: 0 }); // n remounts the page
 
   async function openProject(path: string) {
@@ -282,6 +287,7 @@ export function App() {
   }, []);
 
   useEffect(() => on<IndexStatus>("index.changed", (status) => (setIndex(status), setNow(Date.now()))), []);
+  useEffect(startNotices, []);
 
   useEffect(() => {
     if (recent[0] && loadSettings().openLast) openProject(recent[0].path);
@@ -358,7 +364,7 @@ export function App() {
     memory: { count: memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "inbox").length : 0 },
   };
   const nav = groupNav(navItems.map((item) => ({ ...item, ...counts[item.id] })));
-  const navigate = (id: string) => (setFocus(undefined), setPending(undefined), setSettingsAt((s) => ({ n: s.n })), setPage(id));
+  const navigate = (id: string) => (setFocus(undefined), setMemoryFocus(undefined), setPending(undefined), setSettingsAt((s) => ({ n: s.n })), setPage(id));
   const projects = [...(project ? [{ path: project.path, name: project.name, current: true }] : []), ...recent.filter((r) => r.path !== project?.path)];
 
   // Shortcuts work everywhere in the window; Naar Claude presses the current screen's own top-bar button.
@@ -374,7 +380,9 @@ export function App() {
     if (action.kind === "shortcut") runShortcut(action.id);
     else if (action.kind === "screen") project && navigate(action.page);
     else if (action.kind === "recent") action.path !== project?.path && openProject(action.path);
-    else if (action.kind === "open") void pickFolder();
+    else if (action.kind === "open") setOnboarding(2); // like Project toevoegen… in the sidebar
+    else if (action.kind === "feature") project && (navigate("workflows"), setPending("feature"));
+    else if (action.kind === "editor") project && void openFile(project.path, "").catch(console.error); // the folder, like Open in editor on Overzicht
     else if (action.kind === "reindex") project && openProject(project.path); // opening again rebuilds the index
     else if (action.kind === "scan" || action.kind === "deploy") project && (navigate(action.kind === "scan" ? "security" : "hosting"), setPending(action.kind));
     else if (action.kind === "docs") void openUrl(`${REPO}/tree/main/docs`).catch(console.error);
@@ -434,12 +442,15 @@ export function App() {
     ? filterPalette([...paletteItems({ screens: [], ...sources, projects }), { id: "action:open", group: "Projecten", label: "Project openen…" }], query, palette === "all" ? 6 : 20)
     : [];
 
+  if (onboarding)
+    return <Onboarding start={onboarding} state={state} index={index} onOpen={openProject} onDone={() => (localStorage.setItem("rigora.onboarded", "1"), setOnboarding(undefined), navigate("overview"))} />;
+
   return (
     <div className="flex h-full gap-4 overflow-hidden p-3">
       <Sidebar
         project={project && { name: project.name, detail: stack(project) }}
         recent={projects}
-        onOpenProject={pickFolder}
+        onOpenProject={() => setOnboarding(2)}
         onSwitchProject={openProject}
         nav={nav}
         active={page === "workflow-edit" ? "workflows" : page}
@@ -488,11 +499,11 @@ export function App() {
             onOpenArea={navigate}
           />
         ) : project && page === "memory" ? (
-          <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} onRetry={fetchMemory} onChange={(m) => setMemory({ state: "ready", memory: m })} />
+          <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} focus={memoryFocus} onRetry={fetchMemory} onChange={(m) => (setMemory({ state: "ready", memory: m }), fetchIssues())} />
         ) : project && page === "database" ? (
           <DatabasePage key={project.path} project={project} index={index} git={git} />
         ) : project && page === "workflows" ? (
-          <WorkflowsPage key={project.path} project={project} onEdit={() => setPage("workflow-edit")} />
+          <WorkflowsPage key={project.path} project={project} onEdit={() => setPage("workflow-edit")} onChange={() => (fetchGit(true), fetchMemory())} requested={pending === "feature" ? () => setPending(undefined) : undefined} />
         ) : project && page === "workflow-edit" ? (
           <WorkflowEditPage
             key={project.path}
@@ -520,7 +531,7 @@ export function App() {
         ) : project && page === "mcp" ? (
           <McpPage key={project.path} project={project} />
         ) : project && page === "overview" ? (
-          <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "decision").length : undefined} onOpenIssues={() => navigate("issues")} />
+          <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "decision") : undefined} onOpenIssues={() => navigate("issues")} onOpenMemory={(id) => (navigate("memory"), setMemoryFocus(id))} />
         ) : project && page === "components" ? (
           <ComponentsPage
             key={project.path}

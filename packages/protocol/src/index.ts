@@ -93,6 +93,8 @@ export interface Structure {
 export interface IndexSummary {
   files: number;
   routes: number;
+  pages?: number; // of the routes, pages and API routes (the rest are layouts)
+  api?: number;
   components: number;
   collections: number;
   indexedAt: number; // ms since epoch
@@ -177,6 +179,7 @@ export interface GitOverview {
   protected?: boolean;
   branches: GitBranch[]; // default first, then staging, then most recent
   commits: GitCommit[]; // last 14 days, newest first
+  before?: number; // commits in the same number of days before those, for Overzicht's change
   github: { state: "ok" } | { state: "off"; reason: string };
 }
 
@@ -186,11 +189,11 @@ export interface GitFile {
   removed: number;
 }
 
-export type IssueArea = "structure" | "components" | "git" | "domains" | "security" | "findability";
+export type IssueArea = "structure" | "components" | "git" | "domains" | "security" | "findability" | "memory";
 
 export interface Issue {
   key: string; // source + rule + place, stable across scans
-  source: "index" | "git" | "domain" | "scanner" | "findability";
+  source: "index" | "git" | "domain" | "scanner" | "findability" | "memory";
   severity: "error" | "warning";
   title: string;
   place: { file?: string; line?: number; branch?: string; url?: string };

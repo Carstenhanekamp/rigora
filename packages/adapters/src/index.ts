@@ -6,7 +6,7 @@ export { envNamesIn, exampleNames, HEALTH, kindOf, liveProbe, projectFacts, read
 export { candidatePorts, devScript, frameBlocked, pagePath, projectProbe, stopMessage, urlInOutput } from "./devserver.ts";
 export { CHECK_SCRIPTS, packageManager, placeOf, runScript, scriptsOf, TEST_SCRIPTS, type RunScript, type ScriptResult } from "./scripts.ts";
 export { assetFor, installScanner, parseGitleaks, parseOsv, parseSemgrep, runScanner, scannerPath, SCANNERS, toolsDir, type Asset, type Exec, type Scanner } from "./scanners.ts";
-export { changedFiles, createBranch, cutDiff, fetchRemote, GIT_PERIODS, prismaPath, readCommitDiff, readCommitFiles, readGit, remoteName, schemaFilesAt, whoOf } from "./git.ts";
+export { changedFiles, cloneError, cloneRepo, createBranch, cutDiff, fetchRemote, GIT_PERIODS, prismaPath, readCommitDiff, readCommitFiles, readGit, remoteName, repoName, repoUrl, schemaFilesAt, whoOf } from "./git.ts";
 export { apexOf, checkDomain, checkDomains, domainOf, liveNet, NO_RECORD, providerOf, targetOf, type Net } from "./domains.ts";
 export { API_KEYS, testKey, type KeyService } from "./keys.ts";
 export { crawlSite, liveWeb, MAX_PAGES, speedOf, type Web } from "./crawl.ts";
@@ -53,7 +53,7 @@ export async function readGitOverview(root: string, run?: Run, days?: number): P
       github = { state: "off", reason: error instanceof GhMissing ? "GitHub CLI (gh) niet gevonden" : /auth|login/i.test(String((error as Error).message)) ? "Niet ingelogd bij gh" : "GitHub niet bereikbaar" };
     }
   }
-  return { remote, defaultBranch: local.defaultBranch, protected: isProtected, branches: local.branches, commits: local.commits, github };
+  return { remote, defaultBranch: local.defaultBranch, protected: isProtected, branches: local.branches, commits: local.commits, before: local.before, github };
 }
 export { fromMarkdown, toMarkdown, type Lexical, type LexNode } from "./lexical.ts";
 export { devUrl, payloadApi, PayloadError, publicHost, secretOf, type Http, type PayloadDoc, type PayloadSecret } from "./payload.ts";

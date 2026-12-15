@@ -6,10 +6,11 @@ Opened with the gear on the account card at the bottom of the sidebar, or with �
 - **Weergave**: *Thema* Licht, Donker or Systeem (follows the OS, also while the app runs). *Minder beweging* follows the OS setting until you flip it; when on, animations and transitions are turned off.
 - **AI-tools**: *Standaardprofiel* is the MCP profile (Ontwerpen, Bouwen, Uitrollen) for a project that has none yet. When you click *Verbinden* for an AI tool on *MCP en AI-tools* and the project has no profile yet, Rigora writes the default to the project's `.rigora/config.json`. Opening a project writes nothing; a project with its own profile is never changed. Connecting Claude Code, Codex and Cursor happens per project on *MCP en AI-tools*; the button goes there.
 - **Koppelingen** holds your own API keys for the services Rigora can use. Rigora has no keys of its own and runs no service in between: requests go from your computer straight to the service, on your own account.
+- **Meldingen** chooses what the computer tells you about; see [Meldingen](#meldingen) below.
 - **Sneltoetsen** lists the shortcuts below.
 - **Over** shows the app version, the licence (AGPL-3.0), the source code on GitHub and *Issue openen*, which opens a new issue there in your browser.
 
-Algemeen, Weergave and the default profile are stored per computer in the app's own storage (`rigora.settings`), not in a project. Not here yet: Account and Server en team (not in this repository), Meldingen, Updates, open at login and running in the background (no updater, autostart or tray plugin yet), Taal (Dutch only), Dichtheid, and a maximum number of MCP tools (the server only advises one).
+Algemeen, Weergave and the default profile are stored per computer in the app's own storage (`rigora.settings`), not in a project. Not here yet: Account and Server en team (not in this repository), Updates, open at login and running in the background (no updater, autostart or tray plugin yet), Taal (Dutch only), Dichtheid, and a maximum number of MCP tools (the server only advises one).
 
 ## Shortcuts
 
@@ -22,7 +23,7 @@ Algemeen, Weergave and the default profile are stored per computer in the app's 
 | ⌘⇧C | Naar Claude: presses the *Naar Claude* button in the current screen's top bar, if it has one |
 | ⌘, | Instellingen |
 
-On macOS these keys belong to the menu bar, which has a few more (⌘O, ⌘1 to ⌘4, ⌘⇧I, ⌘/): see [the menu bar](../menu.md).
+On macOS these keys belong to the menu bar, which has a few more (⌘N, ⌘O, ⌘E, ⌘1 to ⌘4, ⌘⇧I, ⌘/): see [the menu bar](../menu.md).
 
 In the search, arrows move through the results, Enter opens one; Escape clears the search, and a second Escape closes it. A route opens on Structuur; a component opens on Structuur on a page that uses it (or on Componenten when no page does); an issue opens Issues. The search uses only what the app already loaded, so a route shows up once a component is used on it.
 
@@ -63,3 +64,22 @@ Per computer, not per project: in the OS keychain (macOS Keychain, Windows Crede
 ## MCP
 
 There is no MCP tool for keys: they are set only by you, in the app. `rigora mcp` reads them itself (on macOS with `security`, on Linux with `secret-tool`; on Windows it cannot and works without them). `rigora_findability` with `fresh` uses the PageSpeed key when set.
+
+## Meldingen
+
+Notifications of the operating system (macOS Notification Center, Windows, the Linux desktop), shown while Rigora is open. They are worked out on this computer and nothing is sent anywhere. E-mail is not in this app.
+
+*Meld het als*:
+
+| Switch | When | How Rigora notices |
+|---|---|---|
+| Een build mislukt | the CI of a branch turns *failed* (a new failing head, or it passed before) | while a project is open, GitHub through `gh` every 5 minutes; the first look after opening is the baseline, so old failures are not repeated |
+| Claude klaar is met een taak | a task Rigora started with *Naar Claude* ends in *Klaar voor review*, *Klaar* or *Mislukt* | when the Claude Code run exits; no polling |
+| Er een beveiligingsissue met ernst hoog is | a scan finds a new finding of severity high or critical that is not ignored | compared with the findings before the scan |
+| Een domein of certificaat bijna verloopt | the Domeinen warning: registration within 30 days, certificate within 14 (most certificates renew themselves at 30) | the cached check, read hourly and refreshed once a day; each expiry date is told once |
+
+*Waar*: **Meldingen van de computer** is off until you switch it on; on macOS and Windows the system decides per app whether they show: if nothing arrives, allow Rigora under notifications in the system settings. On Linux a notification service must run. The build and domain checks only run while their switch and this one are on.
+
+The switches are kept per computer (in the app's local storage). *Melding bij problemen* on Domeinen is the same domain switch.
+
+Not covered: tasks a client you started yourself reports (you are watching it), scans the MCP server runs, and clicking a notification to open the screen (the desktop plugin has no click callback).

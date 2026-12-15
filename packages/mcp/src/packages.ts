@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readdir, readFile, realpath } from "node:fs/promises";
+import { oneLine } from "./taskPrompt.ts";
 import { basename, dirname, join, sep } from "node:path";
 import llmsTxt from "../../../recipes/llms-txt.json" with { type: "json" };
 import playwright from "../../../recipes/playwright.json" with { type: "json" };
@@ -296,9 +297,7 @@ export async function installRecipe(root: string, id: string, key: string, route
 const changeLine = (c: RecipeChange) =>
   c.kind === "create" ? `create ${c.path}` : c.kind === "keep" ? `keep ${c.path} (exists)` : c.kind === "append" ? `append to ${c.path}: ${c.lines.join(", ")}` : c.kind === "script" ? `add script ${c.name}: ${c.command}` : c.kind === "install" || c.kind === "exec" ? `run ${c.command.join(" ")}` : `by hand: ${c.text}`;
 
-// shortcut: local copy of taskPrompt's oneLine (PR 66, not on main yet); switch to it once merged.
 // Project recipes are repository text: no control characters or line breaks that could pose as more of the answer.
-const oneLine = (s: string) => s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ");
 
 // Without an id: a summary and one line per recipe. With one: what installing it would change.
 export function formatPackages(o: PackagesOverview, id?: string): string {

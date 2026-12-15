@@ -78,7 +78,8 @@ async function stopOne(root: string, id: string): Promise<void> {
   const tasks = await readTasks(root);
   const task = tasks.find((t) => t.id === id);
   if (!task) throw new Error(`Geen taak ${id}`);
-  if (OPEN.has(task.state)) Object.assign(task, { state: "stopped", updated: Date.now() });
+  // A failed task can be cleared too (Weghalen), so its issues can go to Claude again.
+  if (OPEN.has(task.state) || task.state === "failed") Object.assign(task, { state: "stopped", updated: Date.now() });
   await save(root, tasks);
 }
 

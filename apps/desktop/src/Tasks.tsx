@@ -57,7 +57,15 @@ export function useTasks(project: Project) {
 export const taskOf = (load: TasksLoad, key: string) =>
   load.state === "ready" ? load.tasks.find((t) => (t.state === "run" || t.state === "queue" || t.state === "failed") && t.issues.includes(key)) : undefined;
 const chipLabel = { run: "Claude bezig", queue: "In wachtrij", failed: "Claude mislukt" } as Partial<Record<ClaudeTask["state"], string>>;
-export function TaskChip({ task }: { task: ClaudeTask }) {
+// Mislukt: Opnieuw right on the issue, so it is not only in the Bij Claude list above a long list.
+export function TaskChip({ task, onRetry }: { task: ClaudeTask; onRetry?: (id: string) => Promise<unknown> }) {
+  if (task.state === "failed" && onRetry)
+    return (
+      <Button variant="ghost" className="min-w-26 gap-2" aria-label={`Claude mislukt, opnieuw: ${task.title}`} onPress={() => onRetry(task.id).catch(console.error)}>
+        <TaskDot state="failed" />
+        Opnieuw
+      </Button>
+    );
   return (
     <span className="flex min-w-26 shrink-0 items-center gap-2 text-(length:--text-sm) text-fg-2">
       <TaskDot state={task.state} />
@@ -136,7 +144,7 @@ export function TasksSection({ load, onStop, onRetry }: { load: TasksLoad; onSto
                 )}
                 {failed === t.id && (
                   <div role="alert" className="text-(length:--text-sm) text-error-fg">
-                    {t.state === "failed" || t.state === "stopped" ? "Opnieuw lukte niet" : "Stoppen lukte niet"}
+                    {t.state === "failed" || t.state === "stopped" ? "Dat lukte niet" : "Stoppen lukte niet"}
                   </div>
                 )}
               </div>
@@ -147,9 +155,14 @@ export function TasksSection({ load, onStop, onRetry }: { load: TasksLoad; onSto
                 </Button>
               )}
               {t.state === "failed" && (
-                <Button variant="ghost" className="h-6 px-2" aria-label={`Opnieuw: ${t.title}`} onPress={() => (setFailed(undefined), onRetry(t.id).catch(() => setFailed(t.id)))}>
-                  Opnieuw
-                </Button>
+                <>
+                  <Button variant="ghost" className="h-6 px-2" aria-label={`Weghalen: ${t.title}`} onPress={() => (setFailed(undefined), onStop(t.id).catch(() => setFailed(t.id)))}>
+                    Weghalen
+                  </Button>
+                  <Button variant="ghost" className="h-6 px-2" aria-label={`Opnieuw: ${t.title}`} onPress={() => (setFailed(undefined), onRetry(t.id).catch(() => setFailed(t.id)))}>
+                    Opnieuw
+                  </Button>
+                </>
               )}
               {t.pr && <PrButton pr={t.pr} />}
             </li>

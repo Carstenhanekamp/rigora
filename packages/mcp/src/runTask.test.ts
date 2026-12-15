@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { allowedTools, claudeArgs, DENIED, onTaskEnd, pickUpTasks, runPrompt, startTask, sweepWorktrees, worktreeOf, type Spawn } from "./runTask.ts";
+import { allowedTools, claudeArgs, DENIED, isSignedOut, onTaskEnd, pickUpTasks, runPrompt, startTask, sweepWorktrees, worktreeOf, type Spawn } from "./runTask.ts";
 import { addTask, readTasks, reportTask, retryTask } from "./tasks.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-run-"));
@@ -114,6 +114,23 @@ it("waits with a note while Claude Code is signed out, and Opnieuw goes on on th
   await startTask(root, t.id, { bin: "claude", spawn: fail, signedIn });
   expect((await settled(root, t.id)).note).toBe("kapot"); // the kept folder and branch were reused, no "Geen worktree"
   expect(git("branch", "--list", `rigora/${t.id}`).toString()).toContain(t.id);
+});
+
+it("puts a run back in the queue when the login of Claude Code expired, without a Mislukt notice", async () => {
+  const { root } = repo();
+  const t = await addTask(root, "X", "Doe X.");
+  const ends: string[] = [];
+  onTaskEnd((_, task) => ends.push(task.state));
+  let done!: () => void;
+  const finished = new Promise<void>((r) => (done = r));
+  const expired: Spawn = () => ({ done: Promise.resolve({ code: 1, output: "Failed to authenticate: this login reached its time limit. Run `claude auth login`" }).finally(() => setTimeout(done, 200)), kill: () => {} });
+  await startTask(root, t.id, { bin: "claude", spawn: expired, signedIn });
+  await finished;
+  expect((await readTasks(root))[0]).toMatchObject({ state: "queue", note: expect.stringMatching(/inlogt/) });
+  expect(ends).toEqual([]);
+  onTaskEnd(() => {});
+  expect(isSignedOut("Error: kapot")).toBe(false);
+  expect(isSignedOut("Not logged in · Please run /login")).toBe(true);
 });
 
 it("leaves the task waiting without Claude Code or Git", async () => {

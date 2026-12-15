@@ -3,6 +3,7 @@ import { writeJson } from "@rigora/core";
 import { cacheDir } from "@rigora/index";
 import type { Finding, SecurityOverview, SecuritySource, Severity, SourceRun } from "@rigora/protocol";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 
@@ -16,9 +17,22 @@ export const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
 const readRuns = async (root: string): Promise<SourceRun[]> =>
   (await Promise.all(SOURCES.map((s) => readFile(cacheFile(root, s), "utf8").then((t) => JSON.parse(t) as SourceRun, () => undefined)))).filter((r) => !!r);
 
+// A file inside a folder with its own .git (a worktree of an AI tool, a nested repo) is not this project's: a lockfile copy there
+// would repeat every finding once per worktree.
+export function ownFile(root: string): (file?: string) => boolean {
+  const nested = new Map<string, boolean>();
+  const isNested = (dir: string): boolean => {
+    if (!nested.has(dir)) nested.set(dir, existsSync(join(root, ...dir.split("/"), ".git")) || (dir.includes("/") && isNested(dir.slice(0, dir.lastIndexOf("/")))));
+    return nested.get(dir)!;
+  };
+  return (file) => !file || !file.includes("/") || !isNested(file.slice(0, file.lastIndexOf("/")));
+}
+
 export async function readSecurity(root: string): Promise<SecurityOverview> {
   const installed = Object.fromEntries(SCANNERS.map((s) => [s, !!scannerPath(s)])) as SecurityOverview["installed"];
-  return { runs: await readRuns(root), installed };
+  const own = ownFile(root);
+  const runs = (await readRuns(root)).map((r) => ({ ...r, findings: r.findings.filter((f) => own(f.file)), resolved: r.resolved.filter((f) => own(f.file)) }));
+  return { runs, installed };
 }
 
 const saveRuns = (root: string, fresh: SourceRun[]) => Promise.all(fresh.map((r) => writeJson(cacheFile(root, r.source), r)));

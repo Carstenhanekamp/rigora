@@ -1,10 +1,10 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Exec } from "@rigora/adapters";
 import { buildIssues } from "@rigora/core";
 import { expect, it } from "vitest";
-import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
+import { formatSecurity, ownFile, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-sec-cache-"));
 
@@ -59,4 +59,16 @@ it("keeps the last run per source, marks what is gone as resolved, and answers i
   expect(text).not.toContain("a.env");
   expect(formatSecurity(o, new Set(), true)).toContain("critical Generic API Key in Git-geschiedenis  a.env:2 · commit abcdef1  (Gitleaks)");
   await expect(scanSecurity(root, exec, { semgrep: undefined, gitleaks: undefined, osv: undefined })).rejects.toThrow("Geen scanner geïnstalleerd");
+});
+
+it("leaves out files inside a nested worktree or repo", () => {
+  const root = mkdtempSync(join(tmpdir(), "rigora-own-"));
+  mkdirSync(join(root, ".claude", "worktrees", "a", "src"), { recursive: true });
+  writeFileSync(join(root, ".claude", "worktrees", "a", ".git"), "gitdir: elsewhere");
+  const own = ownFile(root);
+  expect(own("package-lock.json")).toBe(true);
+  expect(own("src/lib/crypto.ts")).toBe(true);
+  expect(own(undefined)).toBe(true);
+  expect(own(".claude/worktrees/a/package-lock.json")).toBe(false);
+  expect(own(".claude/worktrees/a/src/x.ts")).toBe(false);
 });

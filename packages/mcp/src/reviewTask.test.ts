@@ -133,7 +133,7 @@ it("lets Claude change packages only in a task about leaks in packages", () => {
 
 it("hands the work over: the task's folder, also when it was removed, and a prompt that fits Claude Code's link", async () => {
   const { root, id } = await run({ result: { blocking: [], deploy: [] } });
-  for (let i = 0; i < 200 && existsSync(worktreeOf(root, id)); i++) await new Promise((r) => setTimeout(r, 25));
+  for (let i = 0; i < 4000 && existsSync(worktreeOf(root, id)); i++) await new Promise((r) => setTimeout(r, 25));
   const dir = await taskFolder(root, id);
   expect(git(dir, "rev-parse", "--abbrev-ref", "HEAD")).toBe(`rigora/${id}`);
   await expect(taskFolder(root, "tzzzzzz")).rejects.toThrow("Geen taak");

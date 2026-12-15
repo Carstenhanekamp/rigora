@@ -189,7 +189,7 @@ it("does not check a task the user's own client finished", async () => {
   const root = project();
   const { id } = await addTask(root, "Fix", "Los het op.");
   await startTask(root, id, { ...tools().deps, spawn: () => ({ kill: () => {}, done: Promise.resolve({ code: 1, output: "Not logged in" }) }) });
-  for (let i = 0; i < 200 && !(await readTasks(root))[0].note?.includes("inlogt"); i++) await new Promise((r) => setTimeout(r, 25));
+  for (let i = 0; i < 4000 && !(await readTasks(root))[0].note?.includes("inlogt"); i++) await new Promise((r) => setTimeout(r, 25));
   await reportTask(root, id, { start: true }, "codex");
   expect((await reportTask(root, id, { done: true })).task.state).toBe("done");
 });

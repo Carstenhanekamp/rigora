@@ -25,6 +25,7 @@ export interface GitLocal {
   remoteUrl?: string;
   branches: GitBranch[];
   commits: GitCommit[];
+  before?: number; // commits in the `days` days before the window
 }
 
 // Branches, and the commits of the last `days` days (0: all), each on the lane of the first branch that has it:
@@ -136,7 +137,9 @@ export async function readGit(root: string, days = 14): Promise<GitLocal | undef
   // Newest first; rev-list's order (children before parents) breaks ties, as after a rebase.
   const rank = new Map(hashes.map((h, i) => [h, i]));
   commits.sort((a, b) => b.date - a.date || rank.get(a.hash)! - rank.get(b.hash)!);
-  return { defaultBranch, remoteUrl, branches, commits };
+  const scope = [base, ...branches.map((b) => b.head)];
+  const before = days > 0 ? Number(await ok(root, ["rev-list", "--count", `--since=${2 * days}.days`, `--until=${days}.days`, ...scope, "--"])) || 0 : undefined;
+  return { defaultBranch, remoteUrl, branches, commits, ...(before !== undefined ? { before } : {}) };
 }
 
 // Changed files of one commit with line counts, against its first parent.
@@ -171,7 +174,8 @@ export function cutDiff(raw: string, max = 1500): { text: string; cut: number } 
 export async function createBranch(root: string, name: string, from: string): Promise<void> {
   const valid = await ok(root, ["check-ref-format", "--branch", name]);
   if (!valid || valid !== name || from.startsWith("-")) throw new Error(`Geen geldige branchnaam: ${name}`);
-  await git(root, ["switch", "-c", name, from]).catch((error: Error & { stderr?: string }) => {
+  // from may be origin/main (Nieuwe feature): the new branch is local only, without an upstream.
+  await git(root, ["switch", "--no-track", "-c", name, from]).catch((error: Error & { stderr?: string }) => {
     throw new Error(String(error.stderr || error.message).trim().split("\n")[0].replace(/^(fatal|error): /, ""));
   });
 }

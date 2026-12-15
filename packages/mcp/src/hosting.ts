@@ -21,6 +21,13 @@ const listFiles = (root: string) =>
 const isEnv = (e: unknown): e is EnvironmentConfig => !!e && typeof e === "object" && KINDS.includes((e as EnvironmentConfig).kind) && TARGETS.includes((e as EnvironmentConfig).target);
 export const readEnvironments = async (root: string): Promise<EnvironmentConfig[]> => ((await readConfig(root)).environments as unknown[] | undefined)?.filter(isEnv) ?? [];
 
+// Overzicht: the host per environment from the config and the project's files, without GitHub or probes.
+export async function readHosts(root: string): Promise<EnvironmentConfig[]> {
+  const envs = await readEnvironments(root);
+  const fileTarget = targetFromFiles(root);
+  return fileTarget && !envs.some((e) => e.kind === "production") ? [...envs, { kind: "production", target: fileTarget }] : envs;
+}
+
 export async function readHosting(root: string, defaultBranch = "main", run: Run = ghRun, probe: Probe = liveProbe, cname: Cname = resolveCname): Promise<HostingOverview> {
   const [configured, facts] = await Promise.all([readEnvironments(root), listFiles(root).then((files) => projectFacts(root, files))]);
   let github: HostingOverview["github"] = { state: "ok" };

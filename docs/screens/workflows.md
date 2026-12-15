@@ -4,6 +4,7 @@ Every change follows the same steps: Ontwerpen, Bouwen, Checken, Testen, Uitroll
 
 ## The screen
 
+- **Nieuwe feature** asks for a name, then makes the branch `feature/<name>` from GitHub's copy of the default branch (the local one when there is no remote), switches to it, and writes a plan in `.rigora/plans` (`status: draft`, `step: design`, `branch:`) to fill in on Geheugen. With uncommitted changes it refuses (*Commit of stash eerst je wijzigingen*), so the last feature's plan never moves along unnoticed. Nothing is committed or pushed (decision 0052).
 - **Lopende features**: the plans in `.rigora/plans/` whose branch has commits that are not on the default branch, has an open pull request, or is still in design or build. Merged features drop off.
 - **Stappen**: done steps are dark, the current one is outlined. Notes say whether the plan is approved, how many commits the branch has, how many checks are open, and the pull request.
 - **Checklist of the current step**:

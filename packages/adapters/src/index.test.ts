@@ -53,6 +53,21 @@ describe("git", () => {
     expect(diff.text).toMatch(/^ d\.txt \| 5 \+{5}\n 1 file changed, 5 insertions\(\+\)\n\ndiff --git a\/d\.txt b\/d\.txt\n/);
     expect(diff.text).toContain("\n+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n");
     await expect(readCommitDiff(dir, "--output=/tmp/x")).rejects.toThrow("Not a commit");
+    expect(o.before).toBe(0);
+  });
+
+  it("counts the commits of the period before the window", async () => {
+    const { dir } = repo();
+    const old = (days: number, file: string) => {
+      const date = `${Math.floor(Date.now() / 1000) - days * 86_400} +0000`;
+      writeFileSync(join(dir, file), file);
+      execFileSync("git", ["add", "."], { cwd: dir });
+      execFileSync("git", ["commit", "-q", "-m", file], { cwd: dir, env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
+    };
+    old(40, "y.txt"); // outside both periods
+    old(20, "x.txt");
+    expect((await readGitOverview(dir))!.before).toBe(1);
+    expect((await readGitOverview(dir, undefined, 0))!.before).toBeUndefined();
   });
 
   it("adds branches only on origin, shows origin's copy when it is newer, and reads a longer period", async () => {

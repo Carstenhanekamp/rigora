@@ -1,5 +1,5 @@
 import type { GitOverview, Memory, MemoryItem, Project } from "@rigora/protocol";
-import { Badge, Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import type { GitLoad } from "./Git.tsx";
 import { call } from "./sidecar.ts";
@@ -30,6 +30,7 @@ export function MemoryPage({
   git,
   drafts: allDrafts,
   setDrafts: setAllDrafts,
+  focus,
   onRetry,
   onChange,
 }: {
@@ -38,13 +39,15 @@ export function MemoryPage({
   git: GitLoad;
   drafts: Drafts;
   setDrafts: (change: (d: Drafts) => Drafts) => void;
+  focus?: string; // a decision to open, side by side, to fill in
   onRetry: () => void;
   onChange: (m: Memory) => void;
 }) {
   const [tab, setTab] = useState<"memory" | "plans">("memory");
-  const [selected, setSelected] = useState<Record<string, string>>({});
+  const [selected, setSelected] = useState<Record<string, string>>(focus ? { memory: focus } : {});
   const [texts, setTexts] = useState<Record<string, string>>({});
-  const [mode, setMode] = useState<Mode>("read");
+  const [mode, setMode] = useState<Mode>(focus ? "split" : "read");
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
   const [note, setNote] = useState<string>();
@@ -113,12 +116,23 @@ export function MemoryPage({
     if (!current || !edit || busy) return;
     const saved = edit.text;
     act("memory.save", { id: current.id, text: saved, base: edit.base }, () => (
-      setNote("Opgeslagen"),
+      setNote(`Opgeslagen · commit op ${current.branch ?? head ?? "je huidige branch"}`),
       setAllDrafts(({ [key(current.id)]: now, ...rest }) => (!now || now.text === saved ? rest : { ...rest, [key(current.id)]: { text: now.text, base: saved } }))
     ));
   };
   const plans = items.filter((i) => i.kind === "plan" && !done(i)).length;
   const branch = current?.branch && git.state === "ready" ? git.git?.branches.find((b) => b.name === current.branch) : undefined;
+  const head = git.state === "ready" ? git.git?.branches.find((b) => b.current)?.name : undefined;
+  // A new file opens in the editor; it is written, not committed (decision 0013).
+  const create = async (title: string, kind: "decision" | "plan") => {
+    const made = await call<{ id: string; memory: Memory }>("memory.new", { kind, title });
+    const to = kind === "plan" ? "plans" : "memory";
+    onChange(made.memory);
+    setTab(to);
+    setSelected((s) => ({ ...s, [to]: made.id }));
+    setMode("edit");
+    setNote(undefined);
+  };
 
   return (
     <>
@@ -134,7 +148,9 @@ export function MemoryPage({
             ]}
           />
         )}
+        {memory && <Button onPress={() => setAdding(true)}>Nieuw</Button>}
       </TopBar>
+      {adding && <NewDialog title="Nieuw" kind={tab === "plans" ? "plan" : "decision"} submit="Maken" onSubmit={create} onClose={() => setAdding(false)} />}
       {load.state === "loading" ? (
         <Panel title="Geheugen">
           <PanelSkeleton />
@@ -266,6 +282,56 @@ export function MemoryPage({
         </div>
       )}
     </>
+  );
+}
+
+const field = "h-(--size-input) w-full rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4";
+
+// Title of a new decision or plan; Werkwijzen uses it for Nieuwe feature (no kind, a detail line instead).
+export function NewDialog({ title, kind: start, detail, submit, onSubmit, onClose }: { title: string; kind?: "decision" | "plan"; detail?: (name: string) => ReactNode; submit: string; onSubmit: (name: string, kind: "decision" | "plan") => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState(start ?? "plan");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const send = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await onSubmit(name.trim(), kind);
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title={title} isOpen isBusy={busy} onClose={onClose}>
+      <form onSubmit={(e) => (e.preventDefault(), void send())} className="mt-4">
+        {start && (
+          <div className="mb-3">
+            <Segmented label="Soort" value={kind} onChange={setKind} options={[{ id: "decision", label: "Besluit" }, { id: "plan", label: "Plan" }]} />
+          </div>
+        )}
+        <label className="block">
+          <span className="mb-1 block text-(length:--text-sm) font-medium text-fg-2">{start ? "Titel" : "Naam"}</span>
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} className={field} />
+        </label>
+        {detail && name.trim() && <div className="mt-2 text-(length:--text-sm) text-fg-2">{detail(name)}</div>}
+        {error && (
+          <div role="alert" className="mt-2.5 text-(length:--text-sm) text-error-fg">
+            {error}
+          </div>
+        )}
+        <div className="mt-5 flex justify-end gap-2">
+          <Button onPress={onClose} isDisabled={busy}>
+            Annuleren
+          </Button>
+          <Button type="submit" variant="primary" isDisabled={busy || !name.trim()}>
+            {submit}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

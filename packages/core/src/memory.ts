@@ -2,7 +2,11 @@ import type { Memory, MemoryItem } from "@rigora/protocol";
 import { readdir, readFile, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { slugOf } from "./slug.ts";
 import { writeText } from "./write.ts";
+
+// A decision without its reason yet; the app and the issues list show it.
+export const UNFILLED = "[NOG INVULLEN]";
 
 export const ADVISED_BUDGET = 8 * 1024; // project document 7.2: under 8 KB; Codex cuts AGENTS.md at 32 KiB
 
@@ -101,27 +105,43 @@ export const noteOf = (text: string) => {
   return fm.description || text.replace(/^---[\s\S]*?\n---/, "").split("\n").find((l) => l.trim() && !l.startsWith("#"))?.trim() || fm.name || "";
 };
 
-// Next decision: .rigora/memory/NNNN-<slug>.md with a number one higher than the highest.
-export async function logDecision(root: string, d: { title: string; context: string; decision: string; consequences?: string }, today = new Date()): Promise<string> {
-  const dir = join(root, ".rigora", "memory");
-  const slug = d.title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "decision";
-  const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  // Two clients logging at once: the number is taken by whoever writes first, the other tries the next one.
+const dateOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+// NNNN-<slug>.md in .rigora/<folder> with a number one higher than the highest; returns the project path.
+async function writeNumbered(root: string, folder: "memory" | "plans", title: string, body: (n: string) => string): Promise<string> {
+  const dir = join(root, ".rigora", folder);
+  const slug = slugOf(title) || (folder === "memory" ? "decision" : "plan");
+  // Two writers at once: the number is taken by whoever writes first, the other tries the next one.
   for (let attempt = 0; attempt < 20; attempt++) {
-    const numbers = (await readdir(dir).catch(() => [] as string[])).map((f) => Number(/^(\d+)-/.exec(f)?.[1] ?? 0));
+    const numbers = (await readdir(dir).catch(() => [] as string[])).map((f) => Number(/^(\d+)[a-z]?-/.exec(f)?.[1] ?? 0));
     const n = String(Math.max(0, ...numbers) + 1).padStart(4, "0");
     const file = `${n}-${slug}.md`;
-    const body = [`---`, `status: accepted`, `date: ${date}`, `---`, ``, `# ${n}: ${d.title.trim()}`, ``, `**Context.** ${d.context.trim()}`, ``, `**Decision.** ${d.decision.trim()}`, ...(d.consequences?.trim() ? [``, `**Consequences.** ${d.consequences.trim()}`] : []), ``].join("\n");
     try {
-      await writeText(join(dir, file), body, true);
+      await writeText(join(dir, file), body(n), true);
       // Another writer took the same number: give way and try again after a short random wait.
-      if ((await readdir(dir)).filter((f) => f.startsWith(`${n}-`)).length === 1) return `.rigora/memory/${file}`;
+      if ((await readdir(dir)).filter((f) => f.startsWith(`${n}-`)).length === 1) return `.rigora/${folder}/${file}`;
       await rm(join(dir, file));
       await new Promise((r) => setTimeout(r, Math.random() * 30));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
   }
-  throw new Error("No free decision number found");
+  throw new Error(`No free number found in .rigora/${folder}`);
 }
 
+// Next decision, written by an AI tool through rigora_log_decision.
+export const logDecision = (root: string, d: { title: string; context: string; decision: string; consequences?: string }, today = new Date()): Promise<string> =>
+  writeNumbered(root, "memory", d.title, (n) =>
+    [`---`, `status: accepted`, `date: ${dateOf(today)}`, `---`, ``, `# ${n}: ${d.title.trim()}`, ``, `**Context.** ${d.context.trim()}`, ``, `**Decision.** ${d.decision.trim()}`, ...(d.consequences?.trim() ? [``, `**Consequences.** ${d.consequences.trim()}`] : []), ``].join("\n"),
+  );
+
+// Nieuw in Geheugen and Nieuwe feature (plan 0037): a decision or plan to fill in. The placeholders mark what is missing.
+export function newMemoryFile(root: string, kind: "decision" | "plan", title: string, branch?: string, today = new Date()): Promise<string> {
+  const name = title.replace(/\s+/g, " ").trim();
+  if (!name) throw new Error("Geef een titel");
+  return kind === "decision"
+    ? writeNumbered(root, "memory", name, (n) => [`---`, `date: ${dateOf(today)}`, `---`, ``, `# ${n} ${name}`, ``, `## Choice`, ``, UNFILLED, ``, `## Options`, ``, `- ${UNFILLED}`, ``].join("\n"))
+    : writeNumbered(root, "plans", name, (n) =>
+        [`---`, `status: draft`, `step: design`, ...(branch ? [`branch: ${branch}`] : []), `---`, ``, `# Plan ${n}: ${name}`, ``, `## Goal`, ``, UNFILLED, ``, `## Steps`, ``, `1. ${UNFILLED}`, ``, `## Done when`, ``, UNFILLED, ``].join("\n"),
+      );
+}

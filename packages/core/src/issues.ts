@@ -1,11 +1,23 @@
-import type { ComponentInfo, DomainCheck, FindIssue, GitOverview, Issue, Finding } from "@rigora/protocol";
+import type { ComponentInfo, DomainCheck, FindIssue, GitOverview, Issue, Finding, MemoryItem } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { UNFILLED } from "./memory.ts";
 import { writeJson } from "./write.ts";
 
 // Every finding as one kind of object (project document 2.5). Errors first, then newest first.
-export function buildIssues(components: ComponentInfo[] | undefined, git: GitOverview | null | undefined, domains: DomainCheck[] = [], findings: Finding[] = [], findability: FindReport[] = []): Issue[] {
+export function buildIssues(
+  components: ComponentInfo[] | undefined,
+  git: GitOverview | null | undefined,
+  domains: DomainCheck[] = [],
+  findings: Finding[] = [],
+  findability: FindReport[] = [],
+  memory?: { items: MemoryItem[]; texts: Map<string, string> },
+): Issue[] {
   const issues: Issue[] = [...findings.map(findingIssue), ...domains.flatMap(domainIssues), ...findability.flatMap((r) => findabilityIssues(r))];
+  // A decision written down without its reason (decision 0053): the team cannot tell later why.
+  for (const d of memory?.items ?? [])
+    if (d.kind === "decision" && memory!.texts.get(d.id)?.includes(UNFILLED))
+      issues.push({ key: `memory:unfilled:${d.id}`, source: "memory", severity: "warning", title: `Besluit zonder reden: ${d.title.replace(/^\d+[a-z]?:?\s+/, "")}`, place: { file: d.id }, area: "memory", at: d.date });
   for (const b of git?.branches ?? [])
     if (b.ci === "failed")
       issues.push({

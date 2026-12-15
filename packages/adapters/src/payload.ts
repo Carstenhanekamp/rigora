@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 // The project's own Payload REST API on its local dev server (plan 0023). Network goes through `http`, so tests
-// use recorded answers. Rigora never talks to a hosted Payload: only localhost.
+// use recorded answers. Only localhost, except the Content screen's production and staging over https (decision 0036).
 
 export type Http = (url: string, init?: RequestInit) => Promise<Response>;
 export interface PayloadSecret {
@@ -42,10 +42,12 @@ const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/
 const firstError = (body: any) => (Array.isArray(body?.errors) ? body.errors.map((e: any) => e?.message).filter(Boolean)[0] : undefined) as string | undefined;
 
 // fields: names the index expects in the collection; before any login is sent, the server must show that it is
-// this project's Payload (its /api/access lists the collection with those fields).
+// this project's Payload (its /api/access lists the collection with those fields, and every one of `collections`).
+// hosted: also an https origin (the Content screen's production and staging, decision 0036).
 // shortcut: logins go to the `users` collection (Payload's default admin.user); read admin.user from the config when a project uses another.
-export function payloadApi(base: string, collection: string, secret?: PayloadSecret, http: Http = fetch, fields: string[] = []) {
-  if (!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(base)) throw new PayloadError(`Not a local dev server: ${base}`, "api");
+export function payloadApi(base: string, collection: string, secret?: PayloadSecret, http: Http = fetch, fields: string[] = [], opts: { collections?: string[]; hosted?: boolean } = {}) {
+  const local = /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(base);
+  if (!local && !(opts.hosted && /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(base))) throw new PayloadError(`Not a local dev server: ${base}`, "api");
   const send = async (path: string, init: RequestInit) => {
     try {
       return await http(`${base}/api${path}`, { ...init, redirect: "manual", signal: AbortSignal.timeout(10_000) });
@@ -59,7 +61,9 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     const access = body?.collections?.[collection];
     const known = access?.fields ? Object.keys(access.fields) : undefined;
     const missing = known ? fields.filter((f) => !known.includes(f)) : [];
-    if (!r.ok || !access || missing.length) throw new PayloadError(`Op ${base} draait niet de Payload van dit project (geen collectie ${collection}${missing.length ? ` met ${missing.join(", ")}` : ""})`, "api");
+    const absent = (opts.collections ?? []).filter((c) => !body?.collections?.[c]);
+    if (!r.ok || !access || missing.length || absent.length)
+      throw new PayloadError(`Op ${base} draait niet de Payload van dit project (geen collectie ${absent.length ? absent.join(", ") : `${collection}${missing.length ? ` met ${missing.join(", ")}` : ""}`})`, "api");
   };
   const key = createHash("sha256").update(JSON.stringify([base, secret?.email, secret?.password])).digest("hex");
   let ready: Promise<Record<string, string>> | undefined;
@@ -95,17 +99,40 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     if (!r.ok || body === undefined) throw new PayloadError(firstError(body) ?? `Payload gaf ${r.status} op /api${path.split("?")[0]}`, "api");
     return body;
   };
+  // Any of the project's collections, with the same login (the Content screen).
+  const of = (slug: string) => {
+    const c = encodeURIComponent(slug);
+    return {
+      count: async (): Promise<number> => Number((await request(`/${c}?limit=1&depth=0`)).totalDocs ?? 0),
+      // One page, newest first; select (Payload 3) keeps the rows to the shown fields, older versions send whole documents.
+      page: async (q: { page: number; limit: number; select: string[]; search?: { field: string; text: string } }): Promise<{ docs: PayloadDoc[]; totalDocs: number; totalPages: number; page: number }> => {
+        const p = new URLSearchParams({ limit: String(q.limit), page: String(q.page), depth: "0", draft: "true", sort: "-updatedAt" });
+        for (const f of q.select) p.set(`select[${f}]`, "true");
+        if (q.search?.text) p.set(`where[${q.search.field}][like]`, q.search.text);
+        return request(`/${c}?${p}`);
+      },
+      get: (id: string): Promise<PayloadDoc> => request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=true`),
+      // draft: a new document that is not live (a collection with drafts); without, it is saved as is.
+      create: async (data: Record<string, unknown>, draft = true): Promise<PayloadDoc> =>
+        (await request(`/${c}?depth=0&draft=${draft}`, { method: "POST", body: JSON.stringify(draft ? { ...data, _status: "draft" } : data) })).doc,
+      // draft: saves a new draft version and leaves the published one as it is.
+      update: async (id: string, data: Record<string, unknown>, draft: boolean): Promise<PayloadDoc> =>
+        (await request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=${draft}`, { method: "PATCH", body: JSON.stringify(data) })).doc,
+    };
+  };
   const c = encodeURIComponent(collection);
+  const own = of(collection);
   return {
+    of,
+    // Which collections have drafts and which fields each shows the signed-in user, from one /api/access.
+    access: async (): Promise<Record<string, string[]>> => Object.fromEntries(Object.entries((await request("/access"))?.collections ?? {}).map(([k, v]: [string, any]) => [k, Object.keys(v?.fields ?? {})])),
     // The collection's fields as Payload itself reports them to the signed-in user; with drafts on, `_status` is one.
     fields: async (): Promise<string[]> => Object.keys((await request("/access"))?.collections?.[collection]?.fields ?? {}),
     // shortcut: the newest 200 posts, whole documents; page or use `select` (Payload 3) for blogs larger than that.
     list: async (): Promise<PayloadDoc[]> => (await request(`/${c}?limit=200&depth=0&draft=true&sort=-updatedAt`)).docs ?? [],
-    get: (id: string): Promise<PayloadDoc> => request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=true`),
+    get: own.get,
     // Always a draft: a new post never goes live from Rigora without a click on Publiceren.
-    create: async (data: Record<string, unknown>): Promise<PayloadDoc> => (await request(`/${c}?depth=0&draft=true`, { method: "POST", body: JSON.stringify({ ...data, _status: "draft" }) })).doc,
-    // draft: saves a new draft version and leaves the published one as it is.
-    update: async (id: string, data: Record<string, unknown>, draft: boolean): Promise<PayloadDoc> =>
-      (await request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=${draft}`, { method: "PATCH", body: JSON.stringify(data) })).doc,
+    create: (data: Record<string, unknown>): Promise<PayloadDoc> => own.create(data),
+    update: own.update,
   };
 }

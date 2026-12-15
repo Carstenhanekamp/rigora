@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { activeTools, readMcpConfig } from "./tools.ts";
 import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
+import { formatContent, formatRecords, readContent, readRecords } from "./content.ts";
 import { blogDraftAnswer, blogSecret, formatBlog, formatPost, formatTemplates, readBlog, readPost, readTemplates } from "./blog.ts";
 import { formatHosting, readHosting } from "./hosting.ts";
 import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts";
@@ -452,6 +453,33 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
   );
 
   register(
+    "rigora_content",
+    {
+      description:
+        "Records of the project's own Payload CMS, read through its running local dev server. Without collection: one line per collection with its record count. With collection (slug): 50 records per page, newest first, one short line each (id, title and up to three fields). Read only. Uses the login from Rigora's Content or Blog screen when there is one, else shows what Payload shows anyone.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        collection: z.string().optional().describe('Collection slug, for example "customers"'),
+        page: z.number().int().min(1).optional().describe("Page of 50, default 1"),
+        search: z.string().optional().describe("Words in the record's title field"),
+      },
+    },
+    async ({ path, collection, page, search }) => {
+      try {
+        const [project, collections] = await withIndex(cwd, path, (project, index) => [project, index.structure().collections] as const);
+        const secret = await blogSecret(project.path);
+        const content = await readContent(project.path, collections, "local", secret, undefined, true);
+        if (!collection || content.state !== "ready") return text(formatContent(content));
+        const c = content.collections.find((x) => x.slug === collection);
+        if (!c) return text(`No collection ${collection}. Known: ${content.collections.map((x) => x.slug).join(", ")}.`);
+        return text(formatRecords(c, await readRecords(project.path, collections, "local", { collection, page, search }, secret), search));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  register(
     "rigora_check_domains",
     {
       description:
@@ -700,6 +728,7 @@ function recordCall(client: string, tool: string) {
 export { connectClient, loginClaude, mcpTools, readMcpOverview } from "./clients.ts";
 export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
+export { contentTargets, readContent, readRecord, readRecords, saveRecord } from "./content.ts";
 export { createDraft, formatBlog, formatPost, readBlog, readPost, readTemplates, savePost } from "./blog.ts";
 export { applyStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";

@@ -1,0 +1,63 @@
+import type { Field } from "@rigora/protocol";
+
+// Field rules of the Content screen (plan 0034). No Node imports: the screen uses these while the user types.
+
+// Field types the form edits; every other type (rich text, relationship, upload, array, blocks, group, json…) is
+// shown read only, to edit in Payload's admin.
+const EDITABLE = ["text", "textarea", "number", "checkbox", "select", "date", "email"];
+// shortcut: a select with hasMany is read only; add a multi-select when a project needs it.
+export const editable = (f: Field) => EDITABLE.includes(f.type) && !f.list;
+
+const SIMPLE = ["text", "email", "number", "select", "date", "checkbox"];
+
+// "vatNumber" → "Vat number", "first_name" → "First name".
+export function humanize(name: string): string {
+  const s = name
+    .replace(/[_-]+/g, " ")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+// The field shown as a record's name: admin.useAsTitle, else title or name, else the first text field, else the id.
+export function titleField(fields: Field[], useAsTitle?: string): string {
+  const text = (f: Field) => (f.type === "text" || f.type === "email") && !f.list;
+  const f = fields.find((x) => x.name === useAsTitle) ?? fields.find((x) => (x.name === "title" || x.name === "name") && text(x)) ?? fields.find(text);
+  return f?.name ?? "id";
+}
+
+// Up to three more simple fields as table columns, in the collection's order.
+export const columnsOf = (fields: Field[], title: string) => fields.filter((f) => f.name !== title && SIMPLE.includes(f.type) && !f.list).slice(0, 3);
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const valid = (v: unknown): v is string => typeof v === "string" && v !== "" && !Number.isNaN(Date.parse(v));
+
+// <input type="date"> works in local days.
+export const dateInput = (iso: unknown) => {
+  if (!valid(iso)) return "";
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+// A new day keeps the old value's time of day; a first date gets noon, so no time zone moves it to another day.
+export function fromDateInput(value: string, old?: unknown): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return null;
+  const d = valid(old) ? new Date(old) : new Date(2000, 0, 1, 12);
+  d.setFullYear(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.toISOString();
+}
+
+// One short line per value, for the table and the read-only fields.
+export function cellText(f: Field | undefined, v: unknown): string {
+  if (v === null || v === undefined || v === "") return "";
+  if (f?.type === "checkbox" || typeof v === "boolean") return v ? "Ja" : "Nee";
+  if (f?.type === "date" && valid(v)) return new Date(v).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" });
+  if (f?.type === "relationship" || f?.type === "upload") {
+    const id = (x: unknown) => (x && typeof x === "object" ? ((x as { value?: unknown; id?: unknown }).value ?? (x as { id?: unknown }).id) : x); // depth 0: an id, or { relationTo, value }
+    return Array.isArray(v) ? v.map((x) => `#${String(id(x))}`).join(", ") : `#${String(id(v))}`;
+  }
+  if (Array.isArray(v)) return v.length === 1 ? "1 item" : `${v.length} items`;
+  if (typeof v === "object") return f?.type === "richText" ? "Opgemaakte tekst" : "Samengesteld veld";
+  return String(v);
+}

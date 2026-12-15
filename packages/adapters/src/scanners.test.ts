@@ -49,6 +49,12 @@ describe("scanners", () => {
     expect(found[1]).toMatchObject({ severity: "low", package: "left@1.0.0" });
   });
 
+  it("keys two copies of a package in one lockfile apart", () => {
+    const pkg = (version: string) => ({ package: { name: "brace-expansion", version }, vulnerabilities: [{ id: "GHSA-q2hr" }] });
+    const keys = parseOsv(JSON.stringify({ results: [{ source: { path: "/repo/package-lock.json" }, packages: [pkg("1.1.11"), pkg("2.0.1")] }] }), "/repo").map((f) => f.key);
+    expect(keys).toEqual(["osv:GHSA-q2hr:brace-expansion:package-lock.json", "osv:GHSA-q2hr:brace-expansion:package-lock.json:2"]);
+  });
+
   it("keys Semgrep findings without line numbers, so an edit above keeps them", () => {
     const at = (lines: number[]) => parseSemgrep(JSON.stringify({ results: lines.map((line) => ({ check_id: "r", path: "a.ts", start: { line }, extra: { message: "m", severity: "HIGH" } })) }), "/repo");
     expect(at([10, 20]).map((f) => f.key)).toEqual(at([14, 24]).map((f) => f.key));
@@ -66,7 +72,7 @@ describe("scanners", () => {
     expect(await runScanner("osv", "/repo", exec([{ code: 2 }, { code: 0, stdout: "{}" }]), "/bin/osv-scanner")).toEqual([]);
     expect(calls[1]).toEqual(["-r", "--format", "json", "."]);
     await expect(runScanner("semgrep", "/repo", exec([{ code: 2 }]), "/bin/semgrep")).rejects.toThrow("Semgrep stopte met code 2: unknown command");
-    await expect(runScanner("gitleaks", "/repo", exec([]), undefined)).rejects.toThrow("niet geïnstalleerd");
+    await expect(runScanner("gitleaks", "/repo", exec([]), "")).rejects.toThrow("niet geïnstalleerd"); // "" and not undefined: the default would find an installed one
   });
 });
 

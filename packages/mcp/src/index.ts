@@ -743,6 +743,7 @@ export { createDraft, formatBlog, formatPost, listMedia, readBlog, readChoices, 
 export { applyStaging, deployToStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";
 export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, readHosts, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";
+export { ciYaml, readCi, writeCi } from "./ci.ts";
 export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, startFeature, STEPS, stepLabel, syncAgents } from "./workflow.ts";
 export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, readVisitors } from "./visitors.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";

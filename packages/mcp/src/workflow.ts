@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { readCi } from "./ci.ts";
 import { skillOrder } from "./skills.ts";
 
 // Werkwijzen (plan 0012): features from the plans, their step and checklist, the skills and the AGENTS.md block.
@@ -102,7 +103,7 @@ function checksOf(f: { step: StepId; status?: string; branch?: string }, git: Gi
 }
 
 export async function readWorkflow(root: string, git: GitOverview | null | undefined): Promise<WorkflowOverview> {
-  const [memory, skills, scripts, results, agents] = await Promise.all([readMemory(root), readSkills(root), scriptsOf(root), readResults(root), readFile(join(root, "AGENTS.md"), "utf8").catch(() => undefined)]);
+  const [memory, skills, scripts, results, agents, ci] = await Promise.all([readMemory(root), readSkills(root), scriptsOf(root), readResults(root), readFile(join(root, "AGENTS.md"), "utf8").catch(() => undefined), readCi(root, git?.defaultBranch)]);
   const features = memory.items
     .filter((i) => i.kind === "plan")
     .map((i) => ({ i, step: (STEPS.includes(i.step as StepId) ? i.step : "design") as StepId }))
@@ -129,7 +130,7 @@ export async function readWorkflow(root: string, git: GitOverview | null | undef
         checkedOut: !!b?.current,
       };
     });
-  return { features, skills, agents: agentsState(agents, skills) };
+  return { features, skills, agents: agentsState(agents, skills), ci };
 }
 
 // Nieuwe feature (plan 0037, decision 0052): branch feature/<slug> from the default branch, switched to, then its plan.
@@ -187,7 +188,8 @@ export function formatWorkflow(o: WorkflowOverview, feature?: string, template?:
     ].join("\n");
   }
   const agents = { synced: "in sync", outdated: "out of date", missing: "missing" }[o.agents];
+  const ci = { synced: "in sync", differs: "differs", missing: "missing", foreign: "differs, not made by Rigora" }[o.ci.state];
   const lines = o.features.slice(0, 10).map((f) => `${f.title}  ${f.branch ?? "-"}  step ${STEPS.indexOf(f.step) + 1} ${stepLabel[f.step]}${f.checks.some((c) => c.state === "error") ? `  ${f.checks.filter((c) => c.state === "error").length} failing` : ""}`);
   const more = o.features.length > 10 ? [`+${o.features.length - 10} more; ask for one by name.`] : [];
-  return [`${o.features.length} running features. Skills: ${o.skills.map((s) => s.name).join(", ") || "none"}${template ? ` (template: ${template})` : ""}; AGENTS.md block ${agents}.`, ...lines, ...more].join("\n");
+  return [`${o.features.length} running features. Skills: ${o.skills.map((s) => s.name).join(", ") || "none"}${template ? ` (template: ${template})` : ""}; AGENTS.md block ${agents}; ci: ${ci}.`, ...lines, ...more].join("\n");
 }

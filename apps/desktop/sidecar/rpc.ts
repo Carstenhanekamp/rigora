@@ -8,7 +8,7 @@ import { readBing, readFindability, readFindabilityReports, refreshFindability, 
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { addTask, killTask, onTaskEnd, pickUpTasks, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
-import { claudeState, connectClient, isStale, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
+import { claudeState, connectClient, isStale, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, writeCi, runChecksOnce, saveSteps, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
@@ -358,6 +358,13 @@ const methods: Record<string, Handler> = {
     const dir = projectRoot();
     await syncAgents(dir);
     return readWorkflow(dir, await readGitOverview(dir, gh).catch(() => undefined));
+  },
+  // CI-bestand (plan 0047): writes .github/workflows/rigora.yml, only the YAML the dialog showed; no commit.
+  "workflow.saveCi": async (params) => {
+    const dir = projectRoot();
+    const git = await readGitOverview(dir, gh).catch(() => undefined);
+    await writeCi(dir, git?.defaultBranch ?? "main", String(params?.yaml ?? ""));
+    return readWorkflow(dir, git);
   },
   "workflow.steps": async () => (root ? readSteps(root) : null),
   // Opslaan (plan 0013): the changed SKILL.md files, the order and the AGENTS.md block; no commit (decision 0016).

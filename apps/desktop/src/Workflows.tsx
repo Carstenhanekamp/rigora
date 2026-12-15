@@ -1,5 +1,5 @@
 import type { CheckItem, Feature, Project, StepId, WorkflowOverview } from "@rigora/protocol";
-import { Badge, Button, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
+import { Badge, Button, Dialog, ErrorLine, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
 import { slugOf } from "@rigora/core/slug";
 import { useEffect, useState } from "react";
 import { NewDialog } from "./Memory.tsx";
@@ -11,6 +11,7 @@ const card = "rounded-(--radius-md) border border-line bg-bg";
 const mono = "font-(family-name:--font-mono)";
 const stepLabel: Record<StepId, string> = { design: "Ontwerpen", build: "Bouwen", check: "Checken", test: "Testen", ship: "Uitrollen" };
 const agentsLabel = { synced: "Gesynchroniseerd", outdated: "Verouderd", missing: "Ontbreekt" } as const;
+const ciLabel = { synced: "Gesynchroniseerd", differs: "Verschilt", missing: "Ontbreekt", foreign: "Niet van Rigora" } as const;
 
 function CheckMark({ state }: { state: CheckItem["state"] }) {
   const label = { ok: "geslaagd", error: "mislukt", running: "bezig", none: "niet gedraaid" }[state];
@@ -41,6 +42,9 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
   const [failed, setFailed] = useState<string>();
   const [copied, setCopied] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [ciOpen, setCiOpen] = useState(false);
+  const [ciBusy, setCiBusy] = useState(false);
+  const [ciError, setCiError] = useState<string>();
 
   const fetch = () =>
     call<WorkflowOverview | null>("workflow.get").then(
@@ -111,8 +115,32 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
           </span>
         )}
       </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5">
+        <span className="whitespace-nowrap">CI-bestand</span>
+        <span className="flex items-center gap-2">
+          <Badge tone={d.ci.state === "synced" ? "live" : d.ci.state === "foreign" ? "neutral" : "warning"}>{ciLabel[d.ci.state]}</Badge>
+          {d.ci.yaml && d.ci.state !== "synced" && (
+            <Button isDisabled={busy !== undefined} onPress={() => (setCiError(undefined), setCiOpen(true))}>
+              {d.ci.state === "missing" ? "CI-bestand maken" : d.ci.state === "differs" ? "CI-bestand bijwerken" : "Bekijken"}
+            </Button>
+          )}
+        </span>
+      </div>
     </section>
   );
+  const saveCi = async (yaml: string) => {
+    setCiBusy(true);
+    setCiError(undefined);
+    try {
+      setLoad({ state: "ready", data: await call<WorkflowOverview>("workflow.saveCi", { yaml }) });
+      setCiOpen(false);
+      onChange(); // a new file: Git reads again
+    } catch (e) {
+      setCiError((e as Error).message);
+    } finally {
+      setCiBusy(false);
+    }
+  };
 
   return (
     <>
@@ -140,6 +168,24 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
           }}
           onClose={() => setAdding(false)}
         />
+      )}
+      {d?.ci.yaml && (
+        <Dialog title={d.ci.state === "missing" ? "CI-bestand maken" : d.ci.state === "differs" ? "CI-bestand bijwerken" : "CI-bestand"} isOpen={ciOpen} isBusy={ciBusy} onClose={() => setCiOpen(false)}>
+          <p className={`mt-2 mb-0 text-(length:--text-sm) text-fg-2 ${mono}`}>.github/workflows/rigora.yml</p>
+          <pre className={`m-0 mt-2 max-h-[50vh] overflow-auto rounded-(--radius-sm) bg-surface p-2 text-(length:--text-xs) ${mono}`}>{d.ci.yaml}</pre>
+          {d.ci.state === "foreign" && <p className="mt-2 mb-0 text-fg-2">Dit bestand is niet door Rigora gemaakt. Rigora overschrijft het niet.</p>}
+          {ciError && <ErrorLine className="mt-2">{ciError}</ErrorLine>}
+          <div className="mt-5 flex justify-end gap-2">
+            <Button isDisabled={ciBusy} onPress={() => setCiOpen(false)}>
+              {d.ci.state === "foreign" ? "Sluiten" : "Annuleren"}
+            </Button>
+            {d.ci.state !== "foreign" && (
+              <Button variant="primary" isDisabled={ciBusy} onPress={() => saveCi(d.ci.yaml!)}>
+                {ciBusy ? "Opslaan…" : "Opslaan"}
+              </Button>
+            )}
+          </div>
+        </Dialog>
       )}
       {load.state === "loading" ? (
         <Panel title="Werkwijzen">

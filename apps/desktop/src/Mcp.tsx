@@ -1,5 +1,5 @@
 import type { McpClient, McpOverview, McpProfile, Project } from "@rigora/protocol";
-import { Badge, Button, Panel, PanelSkeleton, PanelState, Segmented, Switch, TopBar } from "@rigora/ui";
+import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, Switch, TopBar } from "@rigora/ui";
 import { useEffect, useState } from "react";
 import { ago } from "./Git.tsx";
 import { call } from "./sidecar.ts";
@@ -9,14 +9,15 @@ type Load = { state: "loading" } | { state: "ready"; mcp: McpOverview } | { stat
 const card = "rounded-(--radius-md) border border-line bg-bg";
 const mono = "font-(family-name:--font-mono)";
 export const profileLabel: Record<McpProfile, string> = { design: "Ontwerpen", build: "Bouwen", ship: "Uitrollen" };
-const clientLine = (c: McpClient) => (c.state === "missing" ? "Niet gevonden" : c.state === "off" ? "Niet verbonden" : c.lastCall ? `Laatste aanroep ${ago(c.lastCall)}` : "Nog geen aanroep");
+const clientLine = (c: McpClient) =>
+  c.state === "missing" ? "Niet gevonden" : c.state === "off" ? "Niet verbonden" : c.lastCall ? `Laatste aanroep ${ago(c.lastCall)}` : "Nog geen aanroep";
 
 // MCP board (Koppelingen): which tools an AI tool gets in this project, and which AI tools are connected.
 export function McpPage({ project }: { project: Project }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [busy, setBusy] = useState<string>();
   const [failed, setFailed] = useState<string>();
-  const [copied, setCopied] = useState(false);
+  const [other, setOther] = useState(false);
 
   const fetch = () => call<McpOverview | null>("mcp.get").then((mcp) => mcp && setLoad({ state: "ready", mcp }), (e) => setLoad({ state: "error", message: (e as Error).message }));
   useEffect(() => void fetch(), []);
@@ -38,14 +39,10 @@ export function McpPage({ project }: { project: Project }) {
     <>
       <TopBar crumbs={[project.name, "MCP en AI-tools"]} detail={mcp && `lokale MCP-server · stdio · profiel ${profileLabel[mcp.profile]} · ${active} van max. ${mcp.advisedMax} tools actief`}>
         {mcp && (
-          <Button
-            variant="primary"
-            onPress={() => navigator.clipboard.writeText(mcp.config).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}
-          >
-            {copied ? "Gekopieerd" : "Kopieer MCP-config"}
-          </Button>
+          <Button onPress={() => setOther(true)}>Andere AI-tool</Button>
         )}
       </TopBar>
+      {other && mcp && <OtherTool config={mcp.config} onClose={() => setOther(false)} />}
       {load.state === "loading" ? (
         <Panel title="MCP en AI-tools">
           <PanelSkeleton />
@@ -78,6 +75,15 @@ export function McpPage({ project }: { project: Project }) {
                     ) : null}
                   </div>
                   <div className="mt-1.5 text-fg-2">{clientLine(c)}</div>
+                  {c.signedIn === false && (
+                    // Naar Claude starts Claude Code itself, which needs its own login (plan 0033); separate from the MCP connection.
+                    <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-line pt-2.5">
+                      <span className="text-error-fg">Niet ingelogd</span>
+                      <Button isDisabled={busy === "login"} onPress={() => act("login", "mcp.login", {})}>
+                        {busy === "login" ? "Wacht op browser…" : "Inloggen"}
+                      </Button>
+                    </div>
+                  )}
                 </section>
               ))}
             </div>
@@ -143,5 +149,24 @@ export function McpPage({ project }: { project: Project }) {
         </div>
       )}
     </>
+  );
+}
+
+// For an AI tool without a Verbinden button: the server entry to paste into its own MCP settings.
+function OtherTool({ config, onClose }: { config: string; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Dialog title="Andere AI-tool verbinden" isOpen onClose={onClose}>
+      <p className="mt-2 mb-0 text-fg-2">
+        Zet dit in de MCP-instellingen van de AI-tool, onder <span className={mono}>mcpServers</span>. In Claude Desktop is dat Instellingen › Developer › Edit Config; herstart de tool daarna.
+      </p>
+      <pre className={`${mono} mt-3 max-h-64 overflow-auto rounded-(--radius-sm) border border-line bg-surface p-3 text-(length:--text-sm) select-all`}>{config}</pre>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button onPress={onClose}>Sluiten</Button>
+        <Button variant="primary" onPress={() => navigator.clipboard.writeText(config).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}>
+          {copied ? "Gekopieerd" : "Kopiëren"}
+        </Button>
+      </div>
+    </Dialog>
   );
 }

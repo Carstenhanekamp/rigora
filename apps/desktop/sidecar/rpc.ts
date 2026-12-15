@@ -7,7 +7,7 @@ import { readBing, readFindability, readFindabilityReports, refreshFindability, 
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { addTask, killTask, pickUpTasks, readTasks, startTask, stopTask } from "@rigora/mcp";
-import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
+import { connectClient, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
@@ -369,6 +369,12 @@ const methods: Record<string, Handler> = {
     if (!root) throw new Error("No project open");
     if (!["claude", "codex", "cursor"].includes(params?.client)) throw new Error(`Unknown client: ${params?.client}`);
     await connectClient(params.client, root);
+    return readMcpOverview(root);
+  },
+  // Claude Code's browser sign-in, on the user's click (plan 0033: Naar Claude needs it).
+  "mcp.login": async () => {
+    if (!root) throw new Error("No project open");
+    await loginClaude(root);
     return readMcpOverview(root);
   },
 };

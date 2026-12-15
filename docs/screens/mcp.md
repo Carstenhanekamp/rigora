@@ -4,11 +4,11 @@ Which `rigora_` tools an AI tool gets in this project, and which AI tools are co
 
 ## The screen
 
-- **Claude Code, Codex, Cursor**: *Verbonden* with the last tool call, *Verbinden* when the tool is installed but not connected, *Niet gevonden* when it is not installed.
+- **Claude Code, Codex, Cursor**: *Verbonden* with the last tool call, *Verbinden* when the tool is installed but not connected, *Niet gevonden* when it is not installed. Claude Code also shows *Niet ingelogd* with *Inloggen* when its own login is missing (`claude auth status`): *Naar Claude* starts Claude Code and needs it. *Inloggen* runs `claude auth login`, which opens the sign-in in your browser and waits up to 5 minutes.
 - **Tools**: every tool with its screen and the size of its answer. The profile switch (*Ontwerpen*, *Bouwen*, *Uitrollen*) picks the default set; a switch per tool changes it for that profile.
 - **Contextbudget**: active tools against the advised maximum of 15. More tools make an agent worse, not better.
 - **Diensten**: GitHub through the `gh` CLI.
-- **Kopieer MCP-config**: the launch config as JSON, for any other MCP client.
+- **Andere AI-tool**: for a tool without a *Verbinden* button (Claude Desktop, for example). Shows the server entry as JSON to put under `mcpServers` in that tool's MCP settings, with *Kopiëren*.
 
 ## Profiles
 

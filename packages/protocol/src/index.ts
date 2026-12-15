@@ -222,6 +222,7 @@ export interface McpClient {
   name: string;
   state: "connected" | "off" | "missing"; // missing: the client is not installed
   lastCall?: number; // last tool call from this client, ms
+  signedIn?: boolean; // Claude Code only: its own login, needed when Naar Claude starts it
 }
 
 export interface McpTool {

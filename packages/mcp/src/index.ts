@@ -697,7 +697,7 @@ function recordCall(client: string, tool: string) {
   writing = writing.then(async () => writeJson(callsFile(), { ...(await readCalls()), [client]: { tool, at: Date.now() } })).catch(() => {});
 }
 
-export { connectClient, mcpTools, readMcpOverview } from "./clients.ts";
+export { connectClient, loginClaude, mcpTools, readMcpOverview } from "./clients.ts";
 export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { createDraft, formatBlog, formatPost, readBlog, readPost, readTemplates, savePost } from "./blog.ts";

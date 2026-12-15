@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createMcpServer, memoryInstructions, readCalls, startMcpServer } from "./index.ts";
-import { connectClient } from "./clients.ts";
+import { connectClient, parseAuthStatus } from "./clients.ts";
 import { activeTools, readMcpConfig, setTool, TOOLS, updateMcpConfig, writeMcpConfig } from "./tools.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-mcp-"));
@@ -97,4 +97,10 @@ describe("profiles", () => {
       [process.env.HOME, process.env.USERPROFILE] = saved;
     }
   });
+});
+
+it("reads Claude Code's login from auth status", () => {
+  expect(parseAuthStatus('{"loggedIn": false, "authMethod": "none"}')).toBe(false);
+  expect(parseAuthStatus('{"loggedIn": true}')).toBe(true);
+  expect(parseAuthStatus("Not logged in")).toBeUndefined(); // an older Claude Code without JSON: unknown, no button
 });

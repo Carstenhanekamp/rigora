@@ -1,6 +1,6 @@
 import { cellText, dateInput, editable, fromDateInput, humanize } from "@rigora/mcp/content-fields";
 import type { Content, ContentCollection, ContentDoc, ContentPage, ContentTarget, Field, IndexStatus, Project } from "@rigora/protocol";
-import { Button, Panel, PanelSkeleton, PanelState, Segmented, Switch, TopBar } from "@rigora/ui";
+import { Button, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, Switch, TopBar } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { Login, type Secret } from "./Blog.tsx";
@@ -369,11 +369,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                   {col.fields.map((f) => (
                     <FieldInput key={f.name} field={f} value={value(f)} old={doc?.[f.name]} onChange={(v) => edit(f.name, v)} />
                   ))}
-                  {(failed ?? keychain) && (
-                    <div role="alert" className="text-(length:--text-sm) text-error-fg">
-                      {failed ?? keychain}
-                    </div>
-                  )}
+                  {(failed ?? keychain) && <ErrorLine>{failed ?? keychain}</ErrorLine>}
                   <div className="flex flex-wrap gap-2">
                     <Button variant="primary" isDisabled={!dirty || busy} onPress={save}>
                       Opslaan{on}

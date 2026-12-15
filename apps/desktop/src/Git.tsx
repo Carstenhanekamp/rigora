@@ -1,9 +1,10 @@
 import type { Ci, CiLog, Deployment, EnvKind, GitBranch, GitCommit, GitFile, GitOverview, HostingOverview, HostTarget, Issue, Project, Who } from "@rigora/protocol";
-import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { Badge, Button, Dialog, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useRef, useState } from "react";
 import { openUrl } from "./editor.ts";
 import { CiLogView, issuesPrompt, type LogLoad } from "./Issues.tsx";
 import { call } from "./sidecar.ts";
+import { isOffline, staleText } from "./states.ts";
 import { TaskChip, taskOf, useTasks } from "./Tasks.tsx";
 
 type Tasks = ReturnType<typeof useTasks>;
@@ -59,9 +60,13 @@ const PERIODS = [
 const origin = (b: GitBranch) => (b.remote === "only" ? "alleen op GitHub" : b.remote === "newer" ? "versie van GitHub" : "");
 const merged = (b: GitBranch, git: GitOverview) => (b.name === git.defaultBranch || b.ahead > 0 ? "" : b.behind > 0 ? "gemerged" : `gelijk aan ${git.defaultBranch}`);
 
+// When Ophalen last reached the remote, per project, in this session (Verouderd).
+const fetchedAt = new Map<string, number>();
+
 // Git board: environments, the branch graph per day, the selected commit and the branches table.
 export function GitPage({ project, load, onRetry, onFetch }: { project: Project; load: GitLoad; onRetry: () => void; onFetch: () => Promise<void> }) {
   const [fetching, setFetching] = useState(false);
+  const [stale, setStale] = useState<string>(); // Ophalen failed; the local state stays
   const [creating, setCreating] = useState(false);
   const tasks = useTasks(project);
   // The graph's period; App keeps the 14-day overview the other screens use, a longer one is read here.
@@ -82,7 +87,7 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
   const main = git?.branches.find((b) => b.name === git.defaultBranch);
   // One card, for the newest failure; Issues lists every failed branch.
   const failing = git?.branches.filter((b) => b.ci === "failed").sort((a, b) => b.date - a.date)[0];
-  const detail = git && [git.remote, git.protected ? `${git.defaultBranch} is beschermd` : undefined, git.github.state === "off" ? git.github.reason : undefined].filter(Boolean).join(" · ");
+  const detail = git && [stale && staleText(stale, fetchedAt.get(project.path)), git.remote, git.protected ? `${git.defaultBranch} is beschermd` : undefined, git.github.state === "off" ? git.github.reason : undefined].filter(Boolean).join(" · ");
 
   return (
     <>
@@ -92,10 +97,14 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
             isDisabled={fetching}
             onPress={async () => {
               setFetching(true);
-              await onFetch().finally(() => setFetching(false));
+              await onFetch().then(
+                () => (fetchedAt.set(project.path, Date.now()), setStale(undefined)),
+                (e: Error) => setStale(e.message),
+              );
+              setFetching(false);
             }}
           >
-            {fetching ? "Ophalen…" : "Ophalen"}
+            {fetching ? "Ophalen…" : stale ? "Opnieuw" : "Ophalen"}
           </Button>
         )}
         {git && (
@@ -107,7 +116,7 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
       {creating && git && <NewBranch from={git.defaultBranch} onClose={() => setCreating(false)} onDone={onRetry} />}
       {load.state === "loading" ? (
         <Panel title="Branchgraaf">
-          <PanelSkeleton />
+          <PanelSkeleton slow="Git en GitHub worden gelezen…" />
         </Panel>
       ) : load.state === "error" ? (
         <Panel title="Branchgraaf">
@@ -121,6 +130,7 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
         </Panel>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+          {stale && !isOffline(stale) && <ErrorLine>Ophalen mislukt: {stale}</ErrorLine>}
           <Environments git={git} main={main} />
           <Graph store={`rigora:git-hidden:${project.path}`} git={longer?.git ?? git} period={longer?.git ? period : "14"} onPeriod={setPeriod} picked={period} busy={!!longer?.busy} failed={longer?.error} project={project.name} tasks={tasks} />
           <Branches git={git} />
@@ -313,7 +323,7 @@ function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed, pro
           <h2 className="m-0 text-(length:--text-ui) font-semibold">Branchgraaf</h2>
           <Segmented label="Periode" options={PERIODS} value={chosen} onChange={onPeriod} />
           {busy && <span className="text-(length:--text-sm) text-fg-2">Laden…</span>}
-          {failed && <span role="alert" className="text-(length:--text-sm) text-error-fg">{failed}</span>}
+          {failed && <ErrorLine>{failed}</ErrorLine>}
         </div>
         <div className="flex flex-wrap items-center gap-3.5 text-(length:--text-sm) text-fg-2">
           <span className="inline-flex items-center gap-1.5">
@@ -536,11 +546,7 @@ function Selected({ c, ci, project, tasks }: { c: GitCommit; ci?: Ci; project: s
               </Button>
             )}
           </div>
-          {sendFailed && (
-            <div role="alert" className="mt-2 text-(length:--text-sm) text-error-fg">
-              {sendFailed}
-            </div>
-          )}
+          {sendFailed && <ErrorLine className="mt-2">{sendFailed}</ErrorLine>}
         </div>
       </aside>
       {diff && <Diff diff={diff} />}
@@ -553,11 +559,7 @@ function Diff({ diff }: { diff: { text: string; cut: number } | "loading" | { er
   const small = "mx-4 mb-4 text-(length:--text-sm)";
   if (diff === "loading") return <div className={`${small} text-fg-2`}>Diff laden…</div>;
   if ("error" in diff)
-    return (
-      <div role="alert" className={`${small} text-error-fg`}>
-        {diff.error}
-      </div>
-    );
+    return <ErrorLine className="mx-4 mb-4">{diff.error}</ErrorLine>;
   const tone = (l: string) => (l.startsWith("+") && !l.startsWith("+++") ? "text-live-fg" : l.startsWith("-") && !l.startsWith("---") ? "text-error-fg" : l.startsWith("@@") ? "text-fg-2" : undefined);
   return (
     <div className="mx-4 mb-4">
@@ -605,11 +607,7 @@ function BuildFailed({ b, project, tasks }: { b: GitBranch; project: string; tas
           </Button>
         )}
       </div>
-      {sendFailed && (
-        <div role="alert" className="text-(length:--text-sm) text-error-fg">
-          {sendFailed}
-        </div>
-      )}
+      {sendFailed && <ErrorLine>{sendFailed}</ErrorLine>}
       <CiLogView log={log} className="min-w-0" />
     </section>
   );
@@ -641,11 +639,7 @@ function NewBranch({ from, onClose, onDone }: { from: string; onClose: () => voi
         <div className="mt-2 text-(length:--text-sm) text-fg-2">
           Vanaf <span className={mono}>{from}</span>
         </div>
-        {error && (
-          <div role="alert" className="mt-2.5 text-(length:--text-sm) text-error-fg">
-            {error}
-          </div>
-        )}
+        {error && <ErrorLine className="mt-2.5">{error}</ErrorLine>}
         <div className="mt-5 flex justify-end gap-2">
           <Button onPress={onClose} isDisabled={busy}>
             Annuleren

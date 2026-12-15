@@ -1,5 +1,5 @@
 import type { AiProvider, BingStats, FindabilityOverview, FindabilityReport, FindCategory, FindIssue, FindPage, FindRule, Project } from "@rigora/protocol";
-import { Badge, Button, Dialog, MenuButton, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { Badge, Button, Dialog, ErrorLine, MenuButton, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AI_PROVIDERS, AiQuestions, aiTile, readAiKeys } from "./AiTest.tsx";
 import { Mark } from "./Domains.tsx";
@@ -7,6 +7,7 @@ import { openFile } from "./editor.ts";
 import { readKey } from "./keys.ts";
 import { ago } from "./Git.tsx";
 import { call, on } from "./sidecar.ts";
+import { isOffline, staleText } from "./states.ts";
 
 // Boards Vindbaarheid, VindPaginas, VindTechniek and VindAI (plan 0020): four tabs over one crawl of the live site.
 
@@ -145,7 +146,7 @@ const bingSource = (b: BingLoad): [string, boolean] =>
 
 function Search({ bing, retry, onNavigate }: { bing: BingLoad; retry: () => void; onNavigate: (page: string) => void }) {
   const num = (n: number) => n.toLocaleString("nl-NL");
-  if (bing.state === "loading") return <PanelSkeleton rows={4} />;
+  if (bing.state === "loading") return <PanelSkeleton rows={4} slow="Wachten op Bing Webmaster Tools…" />;
   if (bing.state === "nokey")
     return (
       <PanelState title="Bing Webmaster Tools niet ingesteld" text="Zet je API-sleutel van Bing Webmaster Tools in Instellingen. Google Search Console is niet gekoppeld.">
@@ -444,11 +445,7 @@ function PageDetail({ p, host, project, onOpen, onKeyword }: { p: FindPage; host
                 className="h-(--size-button) w-full rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4 disabled:bg-surface"
               />
             </label>
-            {problem && (
-              <div role="alert" className="mt-1.5 text-(length:--text-sm) text-error-fg">
-                {problem}
-              </div>
-            )}
+            {problem && <ErrorLine className="mt-1.5">{problem}</ErrorLine>}
             {groups.map(([g, label]) => {
               const rules = p.rules.filter((x) => x.group === g);
               return rules.length ? (
@@ -718,11 +715,7 @@ function SitesDialog({ isOpen, initial, onClose, onSaved }: { isOpen: boolean; i
       <div className="mt-1.5 text-(length:--text-sm) text-fg-2 tabular-nums">
         {sites.length} van {MAX_SITES}
       </div>
-      {problem && (
-        <div role="alert" className="mt-2 text-(length:--text-sm) text-error-fg">
-          {problem}
-        </div>
-      )}
+      {problem && <ErrorLine className="mt-2">{problem}</ErrorLine>}
       <div className="mt-4 flex justify-end gap-2 border-t border-line pt-3.5">
         <Button isDisabled={busy} onPress={onClose}>
           Annuleren
@@ -738,7 +731,8 @@ function SitesDialog({ isOpen, initial, onClose, onSaved }: { isOpen: boolean; i
 export function FindabilityPage({ project, onChange, onNavigate }: { project: Project; onChange: () => void; onNavigate: (page: string) => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [crawling, setCrawling] = useState<ReadonlySet<string>>(new Set()); // sites being crawled
-  const [failed, setFailed] = useState<string>(); // shown in the top bar, or in the state when there is no report
+  const [failed, setFailed] = useState<string>(); // the last crawl failed: Verouderd in the top bar, or the state when there is no report
+  const [problem, setProblem] = useState<string>(); // opening a file failed
   const [tab, setTab] = useState<Tab>("overview");
   const [editing, setEditing] = useState(false);
   const shown = useRef<string | undefined>(undefined); // answers for a site that is no longer shown are dropped
@@ -757,6 +751,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
     running.current.add(site);
     setCrawling(new Set(running.current));
     setFailed(undefined);
+    setProblem(undefined);
     try {
       const data = await call<FindabilityOverview>("findability.check", { speed, ...(d.custom ? { site } : {}), ...(speed ? await readKey("pagespeed").then((key) => (key ? { key } : {}), () => ({})) : {}) });
       if (shown.current === site && (d.custom || !custom.current)) {
@@ -765,7 +760,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
       }
       onChange(); // the issue list and its badge
     } catch (e) {
-      if (shown.current === site && (d.custom || !custom.current)) setFailed(`Crawlen mislukt: ${(e as Error).message}`);
+      if (shown.current === site && (d.custom || !custom.current)) setFailed((e as Error).message);
     } finally {
       running.current.delete(site);
       setCrawling(new Set(running.current));
@@ -796,7 +791,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
   const r = d?.report && d.report.site === d.site ? d.report : undefined;
   const host = d?.site ? hostOf(d.site) : "";
   const busy = !!d?.site && crawling.has(d.site);
-  const onOpen = (file: string) => void openFile(project.path, file).catch((e) => setFailed(String(e)));
+  const onOpen = (file: string) => void openFile(project.path, file).catch((e) => setProblem(String(e)));
   const prompt = (i: FindIssue) =>
     [
       `Los dit vindbaarheidsprobleem op in ${project.name} (${host}): ${i.title}.`,
@@ -832,7 +827,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Vindbaarheid"]} detail={r ? (failed ?? `${pagesText(r.pages.length)} · gecrawld ${ago(r.checkedAt)}`) : undefined}>
+      <TopBar crumbs={[project.name, "Vindbaarheid"]} detail={r ? `${pagesText(r.pages.length)} · ${failed ? staleText(failed, r.checkedAt) : `gecrawld ${ago(r.checkedAt)}`}` : undefined}>
         {r && (
           <div className="hidden xl:block">
             <Segmented label="Weergave" value={tab} onChange={setTab} options={tabs} />
@@ -915,9 +910,9 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
       ) : !r ? (
         <Panel title="Vindbaarheid">
           {busy ? (
-            <PanelSkeleton />
+            <PanelSkeleton slow={`${host} wordt gecrawld…`} />
           ) : (
-            <PanelState error={!!failed} title={failed ? "Crawlen mislukt" : "Nog niet gecrawld"} text={failed?.replace(/^Crawlen mislukt: /, "")}>
+            <PanelState error={!!failed} title={failed ? "Crawlen mislukt" : "Nog niet gecrawld"} text={failed}>
               <Button variant="primary" onPress={() => crawl(d, true)}>
                 {failed ? "Opnieuw" : "Crawlen"}
               </Button>
@@ -926,6 +921,8 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
         </Panel>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+          {problem && <ErrorLine>{problem}</ErrorLine>}
+          {failed && !isOffline(failed) && <ErrorLine>Crawlen mislukt: {failed}</ErrorLine>}
           {/* Narrow windows: the tabs leave the top bar, which has no room for them. */}
           <div className="shrink-0 xl:hidden">
             <Segmented label="Weergave" value={tab} onChange={setTab} options={tabs} />

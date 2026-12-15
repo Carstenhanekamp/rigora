@@ -1,5 +1,5 @@
 import type { EnvKind, GitOverview, HostingEnv, HostingOverview, HostTarget, Project, ReadyItem } from "@rigora/protocol";
-import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { Badge, Button, Dialog, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { type FormEvent, useEffect, useState } from "react";
 import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
@@ -101,7 +101,7 @@ function DeployDialog({ staging, onClose, onDone }: { staging?: string; onClose:
         <p className="m-0 text-fg-2">
           Wordt samengevoegd in <span className={mono}>{staging}</span> op GitHub; de host rolt daarna uit.
         </p>
-        {result && <p className={`m-0 ${result.ok ? "text-live-fg" : "text-error-fg"}`}>{result.text}</p>}
+        {result && (result.ok ? <p className="m-0 text-live-fg">{result.text}</p> : <ErrorLine>{result.text}</ErrorLine>)}
         <div className="flex justify-end gap-2">
           <Button onPress={onClose} isDisabled={busy}>
             {result?.ok ? "Sluiten" : "Annuleren"}
@@ -209,7 +209,7 @@ export function HostingPage({ project, requested }: { project: Project; requeste
       <DeployDialog staging={deploying ? stagingBranch : undefined} onClose={() => setDeploying(false)} onDone={() => void fetch()} />
       {load.state === "loading" ? (
         <Panel title="Hosting">
-          <PanelSkeleton />
+          <PanelSkeleton slow="Uitrollen worden gelezen uit GitHub…" />
         </Panel>
       ) : load.state === "error" || !d ? (
         <Panel title="Hosting">
@@ -219,11 +219,7 @@ export function HostingPage({ project, requested }: { project: Project; requeste
         </Panel>
       ) : !current ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-          {problem && (
-            <div role="alert" className="text-(length:--text-sm) text-error-fg">
-              {problem}
-            </div>
-          )}
+          {problem && <ErrorLine>{problem}</ErrorLine>}
           {adding ? (
             addForm
           ) : (
@@ -242,11 +238,7 @@ export function HostingPage({ project, requested }: { project: Project; requeste
       ) : (
         <div className="flex min-h-0 flex-1 flex-wrap content-start items-start gap-3 overflow-y-auto">
           <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-3">
-            {problem && (
-              <div role="alert" className="text-(length:--text-sm) text-error-fg">
-                {problem}
-              </div>
-            )}
+            {problem && <ErrorLine>{problem}</ErrorLine>}
             <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
               {d.environments.map((e) => {
                 const s = status(e);

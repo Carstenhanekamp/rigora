@@ -13,7 +13,8 @@ const SCRIPTS = [...CHECK_SCRIPTS, "test", "test:unit", "build"];
 const LOCKS = ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "package-lock.json"];
 
 export type Pkg = typeof runPackage;
-export type Proof = { checks: TaskCheck[]; open: string[] }; // open: why the PR stays a draft, in the user's words
+export type Review = (dir: string, commit: string, checks: TaskCheck[]) => Promise<{ open: string[]; deploy: string[]; ok: boolean }>;
+export type Proof = { checks: TaskCheck[]; open: string[]; deploy: string[] }; // open: why the PR stays a draft, in the user's words
 
 export const git = (cwd: string, args: string[]) => promisify(execFile)("git", args, { cwd, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
 const out = (cwd: string, args: string[]) => git(cwd, args).then((r) => r.stdout.trim(), () => undefined);
@@ -29,8 +30,9 @@ const lastLine = (s: string) => s.trim().split("\n").pop()?.trim().slice(0, 160)
 
 // The checks run on the commit in a clean folder of their own, so they never touch the task's folder and prove exactly that commit.
 // prefix: where the project is inside its repository.
-export async function verifyTask(dir: string, on: { base: string; branch: string; pr: boolean; prefix: string }, say: (line: string, now?: string) => Promise<void>, pkg: Pkg = runPackage, signal?: AbortSignal): Promise<Proof> {
+export async function verifyTask(dir: string, on: { base: string; branch: string; pr: boolean; prefix: string }, say: (line: string, now?: string) => Promise<void>, pkg: Pkg = runPackage, signal?: AbortSignal, review?: Review): Promise<Proof> {
   const open: string[] = [];
+  const deploy: string[] = [];
   if (on.pr && (await isClean(dir))) {
     // Work pushed from another computer comes in; only forward, so nothing here is lost.
     await git(dir, ["fetch", "origin", on.branch]).then(() => git(dir, ["merge", "--ff-only", "FETCH_HEAD"])).catch(() => {});
@@ -56,12 +58,20 @@ export async function verifyTask(dir: string, on: { base: string; branch: string
   try {
     await git(dir, ["worktree", "add", "--detach", at, commit]);
     const checks = await runAll(open);
+    if (review && !signal?.aborted && !open.length) {
+      await git(at, ["checkout", "--force", "--detach", commit]); // the comparison may have left the old one
+      await say("Rigora: tweede review", "tweede review");
+      const r = await review(at, commit, checks);
+      checks.push({ name: "tweede review", ok: r.ok });
+      open.push(...r.open);
+      deploy.push(...r.deploy);
+    }
     if (!signal?.aborted && !open.length) {
       // Worked on while the checks ran: the proof is for another commit.
       const moved = (await out(dir, ["rev-parse", "HEAD"])) !== commit || (on.pr && (await onGitHub()));
       if (moved) open.push("er kwam werk bij tijdens de checks; controleer opnieuw");
     }
-    return { checks, open };
+    return { checks, open, deploy };
   } finally {
     await clear();
   }

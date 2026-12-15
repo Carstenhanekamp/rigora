@@ -15,7 +15,7 @@ fn main() {
             menu::mac::install(_app.handle())?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![editor::open_in_editor, editor::open_url, menu::menu_state, secret::secret_get, secret::secret_set, secret::secret_delete])
+        .invoke_handler(tauri::generate_handler![editor::open_in_editor, editor::open_url, editor::open_claude, menu::menu_state, secret::secret_get, secret::secret_set, secret::secret_delete])
         .run(tauri::generate_context!())
         .expect("error while running Rigora");
 }

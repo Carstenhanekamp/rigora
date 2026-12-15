@@ -10,6 +10,8 @@ import type { Pkg } from "./verifyTask.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-verify-"));
 
+setRunOptions({ review: false }); // the second review has its own tests
+
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd }).toString().trim();
 const PKG = JSON.stringify({ scripts: { lint: "eslint", typecheck: "tsc", test: "vitest", build: "next build", "test:e2e": "playwright test", deploy: "x" } });
 
@@ -158,8 +160,8 @@ it("stops with Stoppen, and starts the checks again after the app was closed", a
 it("passes only listed models and efforts to Claude Code", () => {
   setRunOptions({ model: "sonnet", effort: "max" });
   expect(claudeArgs("/p", "rigora/tabc123").slice(1, 5)).toEqual(["--model", "sonnet", "--effort", "max"]);
-  setRunOptions(null);
-  expect(runOptionsOf({ model: "--dangerously-skip-permissions", effort: "x" })).toEqual({ model: "opus", effort: "high" });
+  setRunOptions({ review: false });
+  expect(runOptionsOf({ model: "--dangerously-skip-permissions", effort: "x", review: 1 })).toEqual({ model: "opus", effort: "high", review: true });
 });
 
 it("lets no client change the branch or skip the checks of a run Rigora started", async () => {

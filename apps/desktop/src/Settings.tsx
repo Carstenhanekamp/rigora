@@ -1,4 +1,4 @@
-import { EFFORTS, MODELS, type RunOptions } from "@rigora/mcp/task-prompt";
+import { EFFORTS, MODELS, RESUME, type Resume, type RunOptions } from "@rigora/mcp/task-prompt";
 import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, Switch, TopBar } from "@rigora/ui";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
@@ -286,6 +286,7 @@ function Appearance({ settings, update }: SectionProps) {
 
 const MODEL_LABEL: Record<RunOptions["model"], string> = { opus: "Opus", sonnet: "Sonnet", haiku: "Haiku", fable: "Fable" };
 const EFFORT_LABEL: Record<RunOptions["effort"], string> = { low: "Laag", medium: "Middel", high: "Hoog", xhigh: "Extra hoog", max: "Maximaal" };
+const RESUME_LABEL: Record<Resume, string> = { desktop: "Claude-app", cli: "Terminal", copy: "Alleen kopiëren" };
 
 function AiTools(props: SectionProps & { onOpenMcp?: () => void }) {
   return (
@@ -319,6 +320,18 @@ function ToClaude({ settings, update }: SectionProps) {
           {EFFORTS.map((m) => (
             <option key={m} value={m}>
               {EFFORT_LABEL[m]}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Tweede review" detail="Een nieuwe Claude leest het werk na voordat de PR klaar is">
+        <Switch label="Tweede review" isSelected={settings.review} onChange={(review) => set({ review })} />
+      </Row>
+      <Row label="Verder in Claude Code" detail="Waar de knop bij een taak heen gaat">
+        <select aria-label="Verder in Claude Code" value={settings.resume} onChange={(e) => update({ resume: e.target.value as Resume })} className={select}>
+          {RESUME.map((r) => (
+            <option key={r} value={r}>
+              {RESUME_LABEL[r]}
             </option>
           ))}
         </select>

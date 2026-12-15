@@ -91,7 +91,7 @@ export const retryTask = (root: string, id: string): Promise<ClaudeTask> =>
     const task = tasks.find((t) => t.id === id);
     if (!task) throw new Error(`Geen taak ${id}`);
     if (task.state !== "failed" && task.state !== "stopped") throw new Error("Alleen een mislukte of gestopte taak kan opnieuw");
-    for (const k of ["note", "steps", "done", "pr", "checks", "branch", "own"] as const) delete task[k];
+    for (const k of ["note", "steps", "done", "pr", "checks", "branch", "own", "deploy"] as const) delete task[k];
     Object.assign(task, { state: "queue", updated: Date.now() });
     await save(root, tasks);
     return task;
@@ -120,7 +120,7 @@ export const recheckTask = (root: string, id: string): Promise<ClaudeTask> =>
   });
 
 // What Rigora's own checks found, and which one runs now. Only while it checks, so a stopped task stays stopped.
-export const updateCheck = (root: string, id: string, change: Partial<Pick<ClaudeTask, "state" | "note" | "checks" | "pr">>): Promise<ClaudeTask | undefined> =>
+export const updateCheck = (root: string, id: string, change: Partial<Pick<ClaudeTask, "state" | "note" | "checks" | "pr" | "deploy">>): Promise<ClaudeTask | undefined> =>
   serial(root, async () => {
     const tasks = await readTasks(root);
     const task = tasks.find((t) => t.id === id);
@@ -131,7 +131,7 @@ export const updateCheck = (root: string, id: string, change: Partial<Pick<Claud
   });
 
 // own: only Rigora sets it; rigora_task has no such field.
-export type TaskReport = { own?: boolean; start?: boolean; steps?: string[]; step?: number; done?: boolean; pr?: string; branch?: string; failed?: string };
+export type TaskReport = { own?: boolean; start?: boolean; steps?: string[]; step?: number; done?: boolean; pr?: string; branch?: string; failed?: string; deploy?: string[] };
 
 // What a client tells about a task. A stopped or finished task does not change: the answer says so.
 export const reportTask = (root: string, id: string, report: TaskReport, client?: string): Promise<{ task: ClaudeTask; closed?: "stopped" | "finished" }> =>
@@ -149,6 +149,7 @@ async function reportOne(root: string, id: string, report: TaskReport, client?: 
   if (typeof report.step === "number") Object.assign(task, { state: "run", done: Math.max(0, Math.min(report.step, task.steps?.length ?? report.step)) });
   if (report.branch && !task.own) task.branch = oneLine(report.branch);
   if (report.own) task.own = true;
+  if (report.deploy) task.deploy = report.deploy.map(oneLine).slice(0, 8);
   // In a run Rigora started, done means Rigora checks it first (plan 0048).
   if (report.done) Object.assign(task, { state: task.own ? "check" : report.pr ? "pr" : "done", done: task.steps?.length ?? task.done, ...(report.pr ? { pr: oneLine(report.pr) } : {}) });
   if (report.failed) Object.assign(task, { state: "failed", note: oneLine(report.failed) });

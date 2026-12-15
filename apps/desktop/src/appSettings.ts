@@ -1,4 +1,4 @@
-import { RUN_DEFAULTS, runOptionsOf, type RunOptions } from "@rigora/mcp/task-prompt";
+import { RESUME, RUN_DEFAULTS, runOptionsOf, type Resume, type RunOptions } from "@rigora/mcp/task-prompt";
 import type { McpProfile } from "@rigora/protocol";
 
 // Settings of the app on this computer (plan 0035), in the webview's storage like the recent projects.
@@ -10,11 +10,12 @@ export interface AppSettings extends RunOptions {
   reduceMotion?: boolean; // unset: follow the OS
   projectsDir?: string; // where Project openen starts
   openLast: boolean; // open the last project at start
+  resume: Resume; // where Verder in Claude Code goes
   profile: McpProfile; // for projects without a profile of their own
 }
 
 const key = "rigora.settings";
-export const DEFAULTS: AppSettings = { theme: "light", openLast: true, profile: "build", ...RUN_DEFAULTS };
+export const DEFAULTS: AppSettings = { theme: "light", openLast: true, profile: "build", resume: "desktop", ...RUN_DEFAULTS };
 
 export function parseSettings(raw: string | null): AppSettings {
   let v: Record<string, unknown> = {};
@@ -28,6 +29,7 @@ export function parseSettings(raw: string | null): AppSettings {
     ...(typeof v.projectsDir === "string" && v.projectsDir && { projectsDir: v.projectsDir }),
     openLast: typeof v.openLast === "boolean" ? v.openLast : DEFAULTS.openLast,
     profile: ["design", "build", "ship"].includes(v.profile as string) ? (v.profile as McpProfile) : DEFAULTS.profile,
+    resume: RESUME.find((r) => r === v.resume) ?? DEFAULTS.resume,
     ...runOptionsOf(v),
   };
 }

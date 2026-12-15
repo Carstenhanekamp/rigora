@@ -8,9 +8,10 @@ import { appendFile, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { parseAuthStatus, rigoraCommand } from "./clients.ts";
-import { branchOf, RUN_DEFAULTS, runOptionsOf, TASK_ID, taskPrompt, type RunOptions } from "./taskPrompt.ts";
+import { parseReview, reviewArgs, reviewPrompt } from "./reviewTask.ts";
+import { branchOf, isPackageTask, RUN_DEFAULTS, runOptionsOf, TASK_ID, taskPrompt, type RunOptions } from "./taskPrompt.ts";
 import { readTasks, recheckTask, reportTask, retryTask, updateCheck, waitNote } from "./tasks.ts";
-import { git, isClean, verifyTask, type Pkg } from "./verifyTask.ts";
+import { git, isClean, verifyTask, type Pkg, type Review } from "./verifyTask.ts";
 
 // Naar Claude starts Claude Code (plan 0033, decision 0035): `claude -p` in its own worktree, with a fixed list of allowed tools.
 
@@ -35,6 +36,7 @@ export function logLines(line: string): string[] {
     if (c.type !== "tool_use") return [];
     const i = c.input ?? {};
     const name = String(c.name).replace(/^mcp__rigora__/, "");
+    if (name === "StructuredOutput") return []; // the answer of the second review, shown as what is open
     if (name === "rigora_task") return i.step ? [`Stap ${i.step}`] : i.steps ? [`Plan: ${short(i.steps.join(" · "))}`] : [];
     const what = i.command ?? i.file_path ?? i.path ?? i.pattern ?? i.description;
     return [what ? `${name}: ${short(what, 160)}` : name];
@@ -61,7 +63,15 @@ export async function sweepWorktrees(root: string): Promise<void> {
 
 // Nobody is there to answer a question, so everything outside this list is refused. It guards against mistakes, not against a
 // hostile prompt: Claude may edit a script and then run it through `npm run` (decision 0035).
-export const allowedTools = (branch: string) => [
+// packages: a task about leaks in packages may also look up and change versions (plan 0049).
+const PACKAGE_COMMANDS = [
+  ...["view", "outdated", "audit", "explain", "ls", "update", "install", "uninstall"].map((c) => `npm ${c}`),
+  ...["view", "outdated", "audit", "why", "list", "update", "add", "remove", "install"].map((c) => `pnpm ${c}`),
+  ...["info", "outdated", "audit", "why", "upgrade", "up", "add", "remove", "npm info", "npm audit"].map((c) => `yarn ${c}`),
+  ...["outdated", "audit", "why", "update", "add", "remove"].map((c) => `bun ${c}`),
+];
+export const allowedTools = (branch: string, packages = false) => [
+  ...(packages ? PACKAGE_COMMANDS.map((c) => `Bash(${c}:*)`) : []),
   "mcp__rigora",
   ...["status", "diff", "log", "show", "add", "commit", "restore"].map((c) => `Bash(git ${c}:*)`),
   `Bash(git push -u origin ${branch})`,
@@ -75,7 +85,7 @@ export const allowedTools = (branch: string) => [
 // merge, force-push or deploy for Claude (AGENTS.md section 9). Rigora tools that write into the user's working copy are off too.
 export const DENIED = [
   ...["merge", "rebase", "reset", "checkout", "switch", "push --force", "push -f", "push --mirror", "push --all", "push --delete"].map((c) => `Bash(git ${c}:*)`),
-  ...["gh pr merge", "gh pr ready", "gh api", "gh release", "gh repo", "vercel", "netlify", "curl", "wget"].map((c) => `Bash(${c}:*)`),
+  ...["gh pr merge", "gh pr ready", "gh api", "gh release", "gh repo", "vercel", "netlify", "curl", "wget", "npm publish", "pnpm publish", "yarn publish", "yarn npm publish", "bun publish", "npm install -g", "npm install --global"].map((c) => `Bash(${c}:*)`),
   "mcp__rigora__rigora_log_decision",
   "mcp__rigora__rigora_blog_draft",
 ];
@@ -84,14 +94,14 @@ export const DENIED = [
 let options: RunOptions = RUN_DEFAULTS;
 export const setRunOptions = (v: Parameters<typeof runOptionsOf>[0]) => void (options = runOptionsOf(v));
 
-export function claudeArgs(root: string, branch: string, { model, effort } = options): string[] {
+export function claudeArgs(root: string, branch: string, packages = false, { model, effort } = options): string[] {
   const [command, ...args] = rigoraCommand();
   const mcp = JSON.stringify({ mcpServers: { rigora: { command, args: [...args, "mcp", root] } } });
   // Only the project's settings: allow rules in the user's own settings do not reach a run nobody watches.
-  return ["-p", "--model", model, "--effort", effort, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--setting-sources", "project", "--strict-mcp-config", "--mcp-config", mcp, "--disallowedTools", ...DENIED, "--allowedTools", ...allowedTools(branch)];
+  return ["-p", "--model", model, "--effort", effort, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--setting-sources", "project", "--strict-mcp-config", "--mcp-config", mcp, "--disallowedTools", ...DENIED, "--allowedTools", ...allowedTools(branch, packages)];
 }
 
-export const runPrompt = (task: { id: string; prompt: string }) => {
+export const runPrompt = (task: { id: string; prompt: string; issues?: string[] }) => {
   const branch = branchOf(task.id);
   return `${taskPrompt(task)}
 
@@ -99,30 +109,34 @@ Rigora heeft je zelf gestart; er kijkt niemand mee, dus vraag niets en kies zelf
 
 Zo werk je:
 - Installeer eerst de dependencies volgens de lockfile (bijvoorbeeld \`npm ci\` of \`pnpm install\`).
-- Toegestaan zijn: bestanden lezen en bewerken, \`git status/diff/log/show/add/commit/restore\`, installeren, en de scripts uit package.json. Elk ander commando wordt geweigerd, ook als deel van een samengesteld commando. Probeer het dan niet op een andere manier.
+- Toegestaan zijn: bestanden lezen en bewerken, \`git status/diff/log/show/add/commit/restore\`, installeren, ${isPackageTask({ issues: task.issues ?? [] }) ? "pakketten opzoeken en bijwerken (\`npm view/outdated/audit/update/install\` of hetzelfde met pnpm, yarn of bun), " : ""}en de scripts uit package.json. Elk ander commando wordt geweigerd, ook als deel van een samengesteld commando. Probeer het dan niet op een andere manier.
 - Draai daarna lint, typecheck, tests en build, voor zover het project ze heeft, en los op wat jouw wijziging stukmaakt.
 - Laat niets ongecommit achter: zet bestanden die een build of installatie heeft veranderd terug met \`git restore\`.
 - Commit je werk, push met \`git push -u origin ${branch}\` en open de pull request als concept met \`gh pr create --draft\`. Kent de repository geen concepten, open dan een gewone. Merge niet en zet de PR niet zelf op klaar: dat doet Rigora na de eigen checks.
 - Gebruik in de PR-tekst geen regels die met # beginnen: Claude Code weigert het commando dan.
 - Zet in de PR-tekst per punt uit de opdracht: opgelost, niet opgelost (waarom) of bewust zo gelaten (waarom). Schrijf niet dat een check slaagt als je hem niet hebt gedraaid.
+- Moet iemand iets doen voordat dit live gaat (een migratie, rechten op een map, een nieuwe variabele)? Zet het in de PR-tekst én geef het bij done mee in deploy.
 - Lukt pushen of de PR niet, meld dan done met branch ${branch} zonder pr.`;
 };
 
 // output: the last log lines, readable; status: only the result and lines that are not Claude's events (errors of Claude Code
-// itself), so a sign-in error is not read from Claude's own words; log gets each line as it comes.
-export type Spawn = (bin: string, args: string[], cwd: string, input: string, log?: (line: string) => void) => { done: Promise<{ code: number | null; output: string; status?: string }>; kill: () => void };
+// itself), so a sign-in error is not read from Claude's own words; result: the answer to --json-schema; log gets each line as it comes.
+export type Spawn = (bin: string, args: string[], cwd: string, input: string, log?: (line: string) => void) => { done: Promise<{ code: number | null; output: string; status?: string; result?: unknown }>; kill: () => void };
 
 const liveSpawn: Spawn = (bin, args, cwd, input, log = () => {}) => {
   const child = spawn(bin, args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true });
   child.stdin.on("error", () => {}); // Claude may exit before it read the prompt
   let output = "";
   let status = "";
+  let result: unknown;
   const lines = (stream: NodeJS.ReadableStream) => {
     let rest = "";
     const take = (line: string) => {
       let own = true;
       try {
-        own = JSON.parse(line)?.type === "result";
+        const e = JSON.parse(line);
+        own = e?.type === "result";
+        if (own) result = e.structured_output;
       } catch {}
       logLines(line).forEach((l) => {
         output = `${output}${l}\n`.slice(-4000);
@@ -142,9 +156,9 @@ const liveSpawn: Spawn = (bin, args, cwd, input, log = () => {}) => {
   lines(child.stderr);
   child.stdin.end(input); // -p reads the prompt from stdin: no length or quoting limits of the command line
   const timer = setTimeout(() => killTree(child.pid), 60 * 60_000);
-  const done = new Promise<{ code: number | null; output: string; status: string }>((resolve) => {
+  const done = new Promise<{ code: number | null; output: string; status: string; result?: unknown }>((resolve) => {
     child.on("error", (e) => (clearTimeout(timer), resolve({ code: -1, output: e.message, status: e.message })));
-    child.on("close", (code) => (clearTimeout(timer), resolve({ code, output, status })));
+    child.on("close", (code) => (clearTimeout(timer), resolve({ code, output, status, result })));
   });
   return { done, kill: () => killTree(child.pid) };
 };
@@ -248,6 +262,12 @@ async function folderOf(root: string, id: string, base: string): Promise<string>
   return dir;
 }
 
+// Verder in Claude Code: the folder to open, made again when it was removed after Klaar voor review.
+export async function taskFolder(root: string, id: string): Promise<string> {
+  if (!(await readTasks(root)).some((t) => t.id === id)) throw new Error(`Geen taak ${id}`);
+  return folderOf(root, id, await baseOf(root));
+}
+
 // Lines go into the log one after another, in order.
 function logger(root: string, id: string) {
   const file = logOf(root, id);
@@ -265,7 +285,7 @@ async function runTaskOnce(root: string, id: string, bin: string, deps: Deps): P
   if ((await reportTask(root, id, { start: true, branch, own: true }, "claude-code")).closed) return;
   const log = logger(root, id);
   void log(`— ${new Date().toLocaleString("nl-NL")} gestart`);
-  const child = (deps.spawn ?? liveSpawn)(bin, claudeArgs(root, branch), dir, runPrompt(task), log);
+  const child = (deps.spawn ?? liveSpawn)(bin, claudeArgs(root, branch, isPackageTask(task)), dir, runPrompt(task), log);
   running.set(id, child.kill);
   const { code, output, status } = await child.done.finally(() => running.delete(id));
   await log("— Claude Code is gestopt");
@@ -329,9 +349,28 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
       task.pr = found.trim() || undefined;
       if (task.pr) await updateCheck(root, id, { pr: task.pr });
     }
-    const { checks, open } = await verifyTask(dir, { base, branch, pr: !!task.pr, prefix }, say, deps.pkg, stop.signal);
+    // A fresh Claude that only reads, on the commit the checks just passed on.
+    const review: Review = async (at, _commit, checks) => {
+      const none = (why: string) => ({ ok: false, deploy: [], open: [`de tweede review lukte niet: ${why}`] });
+      const bin = deps.bin ?? findBin("claude");
+      if (!bin) return none("Claude Code niet gevonden");
+      const from = (await git(at, ["merge-base", base, "HEAD"])).stdout.trim();
+      const body = task.pr ? await gh(["pr", "view", branch, "--json", "body", "--jq", ".body"], at).catch(() => "") : "";
+      const child = (deps.spawn ?? liveSpawn)(bin, reviewArgs(options, DENIED), at, reviewPrompt(task, from, checks, body), log);
+      stop.signal.addEventListener("abort", child.kill, { once: true });
+      if (stop.signal.aborted) child.kill();
+      const { output, status, result } = await child.done;
+      const found = parseReview(result);
+      if (!found) return none(isSignedOut(status ?? output) ? "log eerst in bij Claude Code" : lastLine((status ?? output).replace(/^Klaar$/gm, "")) || "geen antwoord");
+      return { ok: !found.blocking.length, open: found.blocking, deploy: found.deploy };
+    };
+    const { checks, open, deploy } = await verifyTask(dir, { base, branch, pr: !!task.pr, prefix }, say, deps.pkg, stop.signal, options.review ? review : undefined);
     if (stop.signal.aborted) return undefined;
     if (unsure) open.push(unsure);
+    // Read again: a check on a click keeps what was found before, without doubles.
+    const before = (await readTasks(root)).find((t) => t.id === id)?.deploy ?? [];
+    const all = [...new Set([...before, ...deploy])].slice(0, 12);
+    if (all.length) await updateCheck(root, id, { deploy: all });
     if (!open.length && task.pr) await mark().catch((e: Error) => open.push(`de checks zijn groen, maar de PR op klaar zetten lukte niet: ${lastLine(e.message)}`));
     else if (task.pr) await mark("--undo").catch(() => {}); // a repository without drafts; the task says it is not ready
     return await end(open.length ? "draft" : task.pr ? "pr" : "done", open.length ? open.join(" · ") : undefined, checks);

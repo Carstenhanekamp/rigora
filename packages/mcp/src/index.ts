@@ -697,7 +697,7 @@ function recordCall(client: string, tool: string) {
   writing = writing.then(async () => writeJson(callsFile(), { ...(await readCalls()), [client]: { tool, at: Date.now() } })).catch(() => {});
 }
 
-export { connectClient, mcpTools, readMcpOverview } from "./clients.ts";
+export { connectClient, loginClaude, mcpTools, readMcpOverview } from "./clients.ts";
 export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { createDraft, formatBlog, formatPost, readBlog, readPost, readTemplates, savePost } from "./blog.ts";
@@ -709,6 +709,6 @@ export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, rea
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
 export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability, isFindStale, MAX_QUESTIONS, MAX_SITES, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sitesOf, sourcesOf, testAi } from "./findability.ts";
 export { formatPackages, installRecipe, readPackages, RECIPES, retryExec } from "./packages.ts";
-export { addTask, formatTasks, readTasks, reportTask, stopTask, taskPrompt } from "./tasks.ts";
+export { addTask, formatTasks, readTasks, reportTask, retryTask, stopTask, taskPrompt } from "./tasks.ts";
 export { killAllTasks, killTask, pickUpTasks, startTask } from "./runTask.ts";
 export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

@@ -6,8 +6,8 @@ import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigor
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { addTask, killTask, pickUpTasks, readTasks, startTask, stopTask } from "@rigora/mcp";
-import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
+import { addTask, killTask, pickUpTasks, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
+import { connectClient, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
@@ -161,6 +161,12 @@ const methods: Record<string, Handler> = {
     const issues = Array.isArray(params?.issues) ? params.issues.map(String) : [];
     const task = await addTask(dir, params?.title, params?.prompt, issues, typeof params?.id === "string" ? params.id : undefined);
     void startTask(dir, task.id).catch(() => {}); // without Claude Code or Git the task waits, as before
+    return task;
+  },
+  "tasks.retry": async (params) => {
+    const dir = projectRoot();
+    const task = await retryTask(dir, String(params?.id ?? ""));
+    void startTask(dir, task.id).catch(() => {});
     return task;
   },
   "tasks.stop": async (params) => {
@@ -369,6 +375,13 @@ const methods: Record<string, Handler> = {
     if (!root) throw new Error("No project open");
     if (!["claude", "codex", "cursor"].includes(params?.client)) throw new Error(`Unknown client: ${params?.client}`);
     await connectClient(params.client, root);
+    return readMcpOverview(root);
+  },
+  // Claude Code's browser sign-in, on the user's click (plan 0033: Naar Claude needs it).
+  "mcp.login": async () => {
+    if (!root) throw new Error("No project open");
+    await loginClaude(root);
+    void pickUpTasks(root).catch(() => {}); // tasks that waited for the login start now
     return readMcpOverview(root);
   },
 };

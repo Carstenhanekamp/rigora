@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { allowedTools, claudeArgs, DENIED, pickUpTasks, runPrompt, startTask, type Spawn } from "./runTask.ts";
-import { addTask, readTasks, reportTask } from "./tasks.ts";
+import { addTask, readTasks, reportTask, retryTask } from "./tasks.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-run-"));
 
+const signedIn = async () => true;
 const repo = () => {
   const root = mkdtempSync(join(tmpdir(), "rigora-run-root-"));
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: root });
@@ -54,7 +55,7 @@ it("runs Claude in a worktree on rigora/<id>, keeps the branch and removes the f
     })();
     return { done, kill: () => {} };
   };
-  expect(await startTask(root, task.id, { bin: "claude", spawn })).toBe(true);
+  expect(await startTask(root, task.id, { bin: "claude", spawn, signedIn })).toBe(true);
   const t = await settled(root, task.id);
   expect([t.state, t.branch, t.client]).toEqual(["done", "rigora/" + task.id, "claude-code"]);
   expect(seen?.input).toContain(`Rigora-taak ${task.id}`);
@@ -77,7 +78,7 @@ it("marks a run that ends without a report as failed and keeps its folder; runs 
     const done = new Promise<{ code: number; output: string }>((r) => setTimeout(() => (busy--, r({ code: 1, output: "Working…\nAPI fout: limiet bereikt\n" })), 30));
     return { done, kill: () => {} };
   };
-  await pickUpTasks(root, { bin: "claude", spawn });
+  await pickUpTasks(root, { bin: "claude", spawn, signedIn });
   const [ta, tb] = [await settled(root, a.id), await settled(root, b.id)];
   expect([ta.state, ta.note, tb.state]).toEqual(["failed", "API fout: limiet bereikt", "failed"]);
   expect(most).toBe(1);
@@ -91,6 +92,23 @@ it("marks a run cut off by closing the app as failed when the project opens agai
   await pickUpTasks(root, { bin: "" });
   const [after] = await readTasks(root);
   expect([after.state, after.note]).toEqual(["failed", expect.stringMatching(/^Onderbroken/)]);
+});
+
+it("waits with a note while Claude Code is signed out, and Opnieuw goes on on the same branch", async () => {
+  const { root, git } = repo();
+  const t = await addTask(root, "X", "Doe X.");
+  expect(await startTask(root, t.id, { bin: "claude", signedIn: async () => false })).toBe(false);
+  expect((await readTasks(root))[0]).toMatchObject({ state: "queue", note: expect.stringMatching(/inlogt/) });
+
+  const fail: Spawn = () => ({ done: Promise.resolve({ code: 1, output: "kapot" }), kill: () => {} });
+  await startTask(root, t.id, { bin: "claude", spawn: fail, signedIn });
+  expect((await settled(root, t.id)).state).toBe("failed");
+  await retryTask(root, t.id);
+  expect((await readTasks(root))[0]).toMatchObject({ state: "queue" });
+  expect((await readTasks(root))[0].note).toBeUndefined();
+  await startTask(root, t.id, { bin: "claude", spawn: fail, signedIn });
+  expect((await settled(root, t.id)).note).toBe("kapot"); // the kept folder and branch were reused, no "Geen worktree"
+  expect(git("branch", "--list", `rigora/${t.id}`).toString()).toContain(t.id);
 });
 
 it("leaves the task waiting without Claude Code or Git", async () => {

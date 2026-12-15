@@ -49,6 +49,35 @@ async function stateOf(id: McpClientId, root: string): Promise<McpClient["state"
   );
 }
 
+// Claude Code's own login, which Naar Claude needs to start it (plan 0033). `auth status` prints JSON and exits 1 when signed out.
+export const parseAuthStatus = (stdout: string): boolean | undefined => {
+  try {
+    const loggedIn = JSON.parse(stdout).loggedIn;
+    return typeof loggedIn === "boolean" ? loggedIn : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const claudeSignedIn = async (root: string): Promise<boolean | undefined> => {
+  const bin = findBin("claude");
+  if (!bin) return undefined;
+  return run(bin, ["auth", "status"], root).then(
+    ({ stdout }) => parseAuthStatus(stdout),
+    (e: { stdout?: string }) => parseAuthStatus(String(e.stdout ?? "")),
+  );
+};
+
+// Opens the browser sign-in of Claude Code and waits until it is done; only on the user's click.
+export async function loginClaude(root: string): Promise<void> {
+  const bin = findBin("claude");
+  if (!bin) throw new Error("Claude Code is niet gevonden");
+  const p = promisify(execFile)(bin, ["auth", "login"], { cwd: root, timeout: 5 * 60_000 });
+  p.child.stdin?.end(); // no code can be pasted here: the browser sign-in finishes it
+  await p.catch(() => {
+    throw new Error("Inloggen bij Claude Code lukte niet of duurde langer dan 5 minuten. Probeer het opnieuw.");
+  });
+}
+
 // The client names its own MCP connection; match on the product.
 const clientOf = (name: string): McpClientId | undefined => (["claude", "codex", "cursor"] as const).find((id) => name.toLowerCase().includes(id));
 
@@ -66,15 +95,16 @@ export async function readMcpOverview(root: string): Promise<McpOverview> {
     if (id && call.at > (last.get(id) ?? 0)) last.set(id, call.at);
   }
   const ids: McpClientId[] = ["claude", "codex", "cursor"];
-  const [states, github] = await Promise.all([
+  const [states, github, signedIn] = await Promise.all([
     Promise.all(ids.map((id) => stateOf(id, root))),
     ghRun(["auth", "status"], root).then(() => "ok" as const, (e) => (e instanceof GhMissing ? ("missing" as const) : ("login" as const))),
+    claudeSignedIn(root),
   ]);
   const [command, ...args] = rigoraCommand();
   return {
     ...mcpTools(config),
     advisedMax: ADVISED_MAX,
-    clients: ids.map((id, i) => ({ id, name: NAMES[id], state: states[i], lastCall: last.get(id) })),
+    clients: ids.map((id, i) => ({ id, name: NAMES[id], state: states[i], lastCall: last.get(id), ...(id === "claude" && signedIn !== undefined ? { signedIn } : {}) })),
     github,
     config: JSON.stringify({ mcpServers: { rigora: { command, args: [...args, "mcp", root] } } }, null, 2),
   };

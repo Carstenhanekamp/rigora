@@ -16,7 +16,7 @@ Every finding has the same shape, so this page, the sidebar counts and the MCP s
 
 | Field | Values |
 |---|---|
-| Source | `git`, `index` (more come with scans, the crawler and the memory) |
+| Source | `git`, `index`, `domain`, `scanner`, `findability`, `memory` (a decision that still says `[NOG INVULLEN]`) |
 | Severity | error or warning |
 | Place | a file and line, a branch, a URL |
 | Area | the screen it belongs to |

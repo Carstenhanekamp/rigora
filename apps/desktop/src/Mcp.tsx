@@ -1,6 +1,7 @@
 import type { McpClient, McpOverview, McpProfile, Project } from "@rigora/protocol";
 import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, Switch, TopBar } from "@rigora/ui";
 import { useEffect, useState } from "react";
+import { loadSettings } from "./appSettings.ts";
 import { ago } from "./Git.tsx";
 import { call } from "./sidecar.ts";
 
@@ -75,7 +76,7 @@ export function McpPage({ project }: { project: Project }) {
                     {c.state === "connected" ? (
                       <Badge tone="live">Verbonden</Badge>
                     ) : c.state === "off" ? (
-                      <Button isDisabled={busy === c.id} onPress={() => act(c.id, "mcp.connect", { client: c.id })}>
+                      <Button isDisabled={busy === c.id} onPress={() => act(c.id, "mcp.connect", { client: c.id, profile: loadSettings().profile })}>
                         {busy === c.id ? "Verbinden…" : "Verbinden"}
                       </Button>
                     ) : null}

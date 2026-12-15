@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createMcpServer, memoryInstructions, readCalls, startMcpServer } from "./index.ts";
 import { connectClient, parseAuthStatus } from "./clients.ts";
-import { activeTools, readMcpConfig, setTool, TOOLS, updateMcpConfig, writeMcpConfig } from "./tools.ts";
+import { activeTools, readMcpConfig, setDefaultProfile, setTool, TOOLS, updateMcpConfig, writeMcpConfig } from "./tools.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-mcp-"));
 
@@ -103,4 +103,11 @@ it("reads Claude Code's login from auth status", () => {
   expect(parseAuthStatus('{"loggedIn": false, "authMethod": "none"}')).toBe(false);
   expect(parseAuthStatus('{"loggedIn": true}')).toBe(true);
   expect(parseAuthStatus("Not logged in")).toBeUndefined(); // an older Claude Code without JSON: unknown, no button
+});
+
+it("writes the default profile only into a project without one", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rigora-default-profile-"));
+  await setDefaultProfile(root, "ship");
+  await setDefaultProfile(root, "design");
+  expect((await readMcpConfig(root)).profile).toBe("ship");
 });

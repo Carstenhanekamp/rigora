@@ -40,6 +40,15 @@ describe("issues", () => {
     expect(buildIssues(undefined, null)).toEqual([]);
   });
 
+  it("lists decisions that still miss their reason", () => {
+    const item = (id: string, title: string, kind: "decision" | "plan" = "decision") => ({ id, kind, title, path: id, load: "request" as const, size: 1, date: 5 });
+    const items = [item(".rigora/memory/0004-rybbit.md", "0004 Rybbit voor bezoekers"), item(".rigora/memory/0005-done.md", "0005: Done"), item(".rigora/plans/0001-x.md", "Plan 0001: X", "plan")];
+    const texts = new Map(items.map((i) => [i.id, i.id.includes("done") ? "## Choice\nPayload" : "## Choice\n[NOG INVULLEN]"]));
+    expect(buildIssues(undefined, null, [], [], [], { items, texts })).toEqual([
+      { key: "memory:unfilled:.rigora/memory/0004-rybbit.md", source: "memory", severity: "warning", title: "Besluit zonder reden: Rybbit voor bezoekers", place: { file: ".rigora/memory/0004-rybbit.md" }, area: "memory", at: 5 },
+    ]);
+  });
+
   it("keeps ignores in the repo and survives a broken file", async () => {
     const root = mkdtempSync(join(tmpdir(), "rigora-issues-"));
     expect(await readIgnored(root)).toEqual([]);

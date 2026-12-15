@@ -9,7 +9,8 @@ import { join } from "node:path";
 import { activeTools, readMcpConfig } from "./tools.ts";
 import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
-import { blogDraftAnswer, blogSecret, formatBlog, formatPost, formatTemplates, readBlog, readPost, readTemplates } from "./blog.ts";
+import { formatContent, formatRecords, readContent, readRecords } from "./content.ts";
+import { blogDraftAnswer, blogSecret, line, formatBlog, formatPost, formatTemplates, readBlog, readPost, readTemplates } from "./blog.ts";
 import { formatHosting, readHosting } from "./hosting.ts";
 import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts";
 import { formatPackages, readPackages } from "./packages.ts";
@@ -199,7 +200,7 @@ export function formatGit(o: GitOverview, branch?: string, now = Date.now()): st
   return lines.join("\n");
 }
 
-const areaText: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", git: "Git", domains: "Domeinen", security: "Beveiliging", findability: "Vindbaarheid" };
+const areaText: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", git: "Git", domains: "Domeinen", security: "Beveiliging", findability: "Vindbaarheid", memory: "Geheugen" };
 
 // Counts, then one line per issue: severity, title, place, the screen it belongs to.
 export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored = false): string {
@@ -287,7 +288,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_list_issues",
     {
       description:
-        "Everything in the project that needs attention, in one list: failing CI, components that copy another, domain problems, and more as checks are added. Errors first. Ignored issues are left out unless asked for.",
+        "Everything in the project that needs attention, in one list: failing CI, components that copy another, domain problems, decisions without a reason, and more as checks are added. Errors first. Ignored issues are left out unless asked for.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         severity: z.enum(["error", "warning"]).optional().describe("Only errors or only warnings"),
@@ -301,7 +302,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         const domains = (await readDomains(project.path)).checks;
         const findings = (await readSecurity(project.path)).runs.flatMap((r) => r.findings);
         const findability = await readFindabilityReports(project.path);
-        return text(formatIssues(withIgnored(buildIssues(components, overview, domains, findings, findability), await readIgnored(project.path)), severity, ignored));
+        return text(formatIssues(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(project.path)), await readIgnored(project.path)), severity, ignored));
       } catch (error) {
         return failure(error);
       }
@@ -448,6 +449,34 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         return text(await blogDraftAnswer(project.path, collections, input, await blogSecret(project.path)));
       } catch (error) {
         return failure(error);
+      }
+    },
+  );
+
+  register(
+    "rigora_content",
+    {
+      description:
+        "Records of the project's own Payload CMS, read through its running local dev server. Without collection: one line per collection with its record count. With collection (slug): 50 records per page, newest first, one short line each (id, title and up to three fields). Read only. Uses the login from Rigora's Content or Blog screen when there is one, else shows what Payload shows anyone.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        collection: z.string().optional().describe('Collection slug, for example "customers"'),
+        page: z.number().int().min(1).optional().describe("Page of 50, default 1"),
+        search: z.string().optional().describe("Words in the record's title field"),
+      },
+    },
+    async ({ path, collection, page, search }) => {
+      try {
+        const [project, all] = await withIndex(cwd, path, (project, index) => [project, index.structure().collections] as const);
+        const collections = all.filter((c) => !c.auth && c.slug !== "users"); // no accounts through MCP
+        const secret = await blogSecret(project.path);
+        const content = await readContent(project.path, collections, "local", secret, undefined, true);
+        if (!collection || content.state !== "ready") return text(formatContent(content));
+        const c = content.collections.find((x) => x.slug === collection);
+        if (!c) return text(`No collection ${collection}. Known: ${content.collections.map((x) => x.slug).join(", ")}.`);
+        return text(formatRecords(c, await readRecords(project.path, collections, "local", { collection, page, search }, secret), search));
+      } catch (error) {
+        return failure(new Error(line((error as Error).message, 400))); // Payload's error text is untrusted
       }
     },
   );
@@ -698,18 +727,19 @@ function recordCall(client: string, tool: string) {
   writing = writing.then(async () => writeJson(callsFile(), { ...(await readCalls()), [client]: { tool, at: Date.now() } })).catch(() => {});
 }
 
-export { connectClient, loginClaude, mcpTools, readMcpOverview } from "./clients.ts";
+export { claudeState, connectClient, loginClaude, mcpTools, readMcpOverview, readMcpTools } from "./clients.ts";
 export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
+export { contentTargets, readContent, readRecord, readRecords, saveRecord } from "./content.ts";
 export { createDraft, formatBlog, formatPost, readBlog, readPost, readTemplates, savePost } from "./blog.ts";
 export { applyStaging, deployToStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";
-export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";
-export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, STEPS, stepLabel, syncAgents } from "./workflow.ts";
+export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, readHosts, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";
+export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, startFeature, STEPS, stepLabel, syncAgents } from "./workflow.ts";
 export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, readVisitors } from "./visitors.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
 export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability, isFindStale, MAX_QUESTIONS, MAX_SITES, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sitesOf, sourcesOf, testAi } from "./findability.ts";
 export { formatPackages, installRecipe, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { addTask, formatTasks, readTasks, reportTask, retryTask, stopTask, taskPrompt } from "./tasks.ts";
 export { killAllTasks, killTask, pickUpTasks, startTask } from "./runTask.ts";
-export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";
+export { readMcpConfig, setDefaultProfile, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

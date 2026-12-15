@@ -33,9 +33,19 @@ fn run(program: &str, args: &[&std::ffi::OsStr], wait: bool) -> bool {
     }
 }
 
+// An empty `file` is the project folder itself (Open in editor on Overzicht, plan 0037).
+fn folder(root: &str) -> Result<PathBuf, String> {
+    let path = Path::new(root).canonicalize().map_err(|e| e.to_string())?;
+    if !path.is_dir() {
+        return Err(format!("Not a folder: {root}"));
+    }
+    Ok(path)
+}
+
 #[tauri::command]
 pub async fn open_in_editor(root: String, file: String) -> Result<(), String> {
-    let path = resolve(&root, &file)?;
+    let is_folder = file.is_empty();
+    let path = if is_folder { folder(&root)? } else { resolve(&root, &file)? };
     // canonicalize gives `\\?\C:\...` on Windows, which editors do not all accept.
     #[cfg(target_os = "windows")]
     let path = {
@@ -47,12 +57,14 @@ pub async fn open_in_editor(root: String, file: String) -> Result<(), String> {
         })
     };
     let p = path.as_os_str();
+    // A folder has no text-editor fallback: without VS Code it is shown in the file manager.
     #[cfg(target_os = "macos")]
-    let opened = run("open", &["-b".as_ref(), "com.microsoft.VSCode".as_ref(), p], true) || run("open", &["-t".as_ref(), p], true);
+    let opened = run("open", &["-b".as_ref(), "com.microsoft.VSCode".as_ref(), p], true) || (!is_folder && run("open", &["-t".as_ref(), p], true));
+    // -g is for file:line; a folder is opened as it is.
     #[cfg(target_os = "windows")]
-    let opened = run("code.cmd", &["-g".as_ref(), p], true) || run("notepad.exe", &[p], false);
+    let opened = if is_folder { run("code.cmd", &[p], true) } else { run("code.cmd", &["-g".as_ref(), p], true) || run("notepad.exe", &[p], false) };
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let opened = run("code", &["-g".as_ref(), p], true);
+    let opened = if is_folder { run("code", &[p], true) } else { run("code", &["-g".as_ref(), p], true) };
     if opened {
         return Ok(());
     }
@@ -61,7 +73,7 @@ pub async fn open_in_editor(root: String, file: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::resolve;
+    use super::{folder, resolve};
 
     #[test]
     fn refuses_paths_outside_the_project() {
@@ -73,14 +85,53 @@ mod tests {
         assert!(resolve(root, "").is_err());
         assert!(resolve(root, "src").is_err()); // a folder
     }
+
+    #[test]
+    fn opens_only_an_existing_folder_as_the_project() {
+        let root = env!("CARGO_MANIFEST_DIR");
+        assert!(folder(root).is_ok());
+        assert!(folder(&format!("{root}/Cargo.toml")).is_err());
+        assert!(folder(&format!("{root}/missing")).is_err());
+    }
 }
 
-// Opens a web page (a DNS provider's dashboard, a pull request) in the default browser. Only https, so a
-// value from a project file can never start a program or open a local file.
+// Opens a web page (a DNS provider's dashboard, a pull request, Payload's admin) in the default browser. Only https,
+// or http on localhost with a port (the project's dev server), so a value from a project file can never start a
+// program or open a local file.
 #[tauri::command]
 pub async fn open_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://") || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if !web_address(&url) {
         return Err(format!("Not a web address: {url}"));
     }
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+fn web_address(url: &str) -> bool {
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    if url.starts_with("https://") {
+        return true;
+    }
+    let rest = ["http://localhost:", "http://127.0.0.1:"].iter().find_map(|p| url.strip_prefix(p));
+    rest.is_some_and(|r| {
+        let port = r.split('/').next().unwrap_or("");
+        !port.is_empty() && port.chars().all(|c| c.is_ascii_digit())
+    })
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::web_address;
+
+    #[test]
+    fn opens_only_web_pages() {
+        assert!(web_address("https://example.com/a"));
+        assert!(web_address("http://localhost:3000/admin/collections/posts/1"));
+        assert!(web_address("http://127.0.0.1:3000"));
+        assert!(!web_address("http://localhost:3000@evil.example"));
+        assert!(!web_address("http://example.com"));
+        assert!(!web_address("file:///etc/hosts"));
+        assert!(!web_address("https://a b"));
+    }
 }

@@ -1,12 +1,16 @@
 import type { ComponentInfo, GitOverview, IndexStatus, Issue, Memory, Project } from "@rigora/protocol";
-import { Button, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
+import { Button, Palette, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { groupNav } from "./nav.ts";
 import { addRecent, loadRecent } from "./recent.ts";
+import { filterPalette, paletteItems } from "./palette.ts";
+import { loadSettings } from "./appSettings.ts";
+import { matchShortcut, shortcutLabel } from "./shortcuts.ts";
 import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { BlogPage } from "./Blog.tsx";
+import { ContentPage } from "./Content.tsx";
 import { DatabasePage } from "./Database.tsx";
 import { DomainsPage } from "./Domains.tsx";
 import { FindabilityPage } from "./Findability.tsx";
@@ -172,6 +176,16 @@ const navItems: NavItem[] = [
     ),
   },
   {
+    id: "content",
+    label: "Content",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="3.5" width="14" height="13" rx="2" />
+        <path d="M3 8h14M8 8v8.5" />
+      </svg>
+    ),
+  },
+  {
     id: "visitors",
     label: "Bezoekers",
     icon: (
@@ -237,6 +251,9 @@ export function App() {
   const [drafts, setDrafts] = useState<Drafts>({}); // unsaved edits survive a page or project switch
   const [workflowDrafts, setWorkflowDrafts] = useState<Record<string, WorkflowDraft>>({});
   const [focus, setFocus] = useState<{ route: string; component: string }>();
+  const [memoryFocus, setMemoryFocus] = useState<string>(); // Aanvullen on Overzicht opens that decision
+  const [palette, setPalette] = useState<"all" | "projects">(); // ⌘K, or ⌘P for projects only (plan 0035)
+  const [query, setQuery] = useState("");
 
   async function openProject(path: string) {
     const ticket = ++opening.current;
@@ -253,7 +270,7 @@ export function App() {
   }
 
   async function pickFolder() {
-    const path = await open({ directory: true, title: "Project openen" });
+    const path = await open({ directory: true, title: "Project openen", defaultPath: loadSettings().projectsDir });
     if (typeof path === "string") await openProject(path);
   }
 
@@ -265,7 +282,7 @@ export function App() {
   useEffect(() => on<IndexStatus>("index.changed", (status) => (setIndex(status), setNow(Date.now()))), []);
 
   useEffect(() => {
-    if (recent[0]) openProject(recent[0].path);
+    if (recent[0] && loadSettings().openLast) openProject(recent[0].path);
     call<{ name?: string }>("user.get").then((u) => setUser(u.name), () => {});
   }, []);
 
@@ -339,7 +356,45 @@ export function App() {
     memory: { count: memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "inbox").length : 0 },
   };
   const nav = groupNav(navItems.map((item) => ({ ...item, ...counts[item.id] })));
-  const navigate = (id: string) => (setFocus(undefined), setPage(id));
+  const navigate = (id: string) => (setFocus(undefined), setMemoryFocus(undefined), setPage(id));
+  const projects = [...(project ? [{ path: project.path, name: project.name, current: true }] : []), ...recent.filter((r) => r.path !== project?.path)];
+
+  // Shortcuts work everywhere in the window; Naar Claude presses the current screen's own top-bar button.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const id = matchShortcut(e);
+      if (!id) return;
+      e.preventDefault();
+      if (id === "search" || id === "project") (setQuery(""), setPalette(id === "search" ? "all" : "projects"));
+      else if (id === "settings") (setFocus(undefined), setPage("settings"));
+      else if (!document.querySelector('[role="dialog"]')) [...document.querySelectorAll<HTMLButtonElement>("main header button")].find((b) => !b.disabled && /naar claude$/i.test(b.textContent?.trim() ?? ""))?.click();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  const pickResult = (id: string) => {
+    setPalette(undefined);
+    const [kind, rest] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
+    if (kind === "action") void pickFolder(); // the only action: Project openen…
+    else if (kind === "screen") navigate(rest);
+    else if (kind === "project") rest !== project?.path && openProject(rest);
+    else if (kind === "route") (setFocus({ route: rest, component: "" }), setPage("structure"));
+    else if (kind === "issue") navigate("issues");
+    else if (kind === "component") {
+      const c = components.state === "ready" ? components.components.find((x) => `${x.file}#${x.name}` === rest) : undefined;
+      if (c?.usedIn[0]) (setFocus({ route: c.usedIn[0], component: rest }), setPage("structure"));
+      else navigate("components");
+    }
+  };
+  const sources = palette === "all" && {
+    screens: [...(project ? navItems : []), { id: "settings", label: "Instellingen" }],
+    components: components.state === "ready" ? components.components : [],
+    issues: issues.state === "ready" ? issues.issues : [],
+  };
+  const results = palette
+    ? filterPalette([...paletteItems({ screens: [], ...sources, projects }), { id: "action:open", group: "Projecten", label: "Project openen…" }], query, palette === "all" ? 6 : 20)
+    : [];
 
   if (onboarding)
     return <Onboarding start={onboarding} state={state} index={index} onOpen={openProject} onDone={() => (localStorage.setItem("rigora.onboarded", "1"), setOnboarding(undefined), navigate("overview"))} />;
@@ -348,7 +403,7 @@ export function App() {
     <div className="flex h-full gap-4 overflow-hidden p-3">
       <Sidebar
         project={project && { name: project.name, detail: stack(project) }}
-        recent={[...(project ? [{ path: project.path, name: project.name, current: true }] : []), ...recent.filter((r) => r.path !== project?.path)]}
+        recent={projects}
         onOpenProject={() => setOnboarding(2)}
         onSwitchProject={openProject}
         nav={nav}
@@ -357,13 +412,23 @@ export function App() {
         user={user}
         onSettings={() => navigate("settings")}
         status={project ? indexLine(index, now) : undefined}
+        search={{ onPress: () => (setQuery(""), setPalette("all")), shortcut: shortcutLabel("search") }}
+      />
+      <Palette
+        isOpen={!!palette}
+        onClose={() => setPalette(undefined)}
+        label={palette === "projects" ? "Zoek een project" : "Zoeken"}
+        query={query}
+        onQueryChange={setQuery}
+        items={results}
+        onPick={(item) => pickResult(item.id)}
       />
       {/* Only the work area scrolls; relative keeps absolute (sr-only) text inside it, so the window itself never scrolls the sidebar away. */}
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-2 pb-2">
         {page === "settings" ? (
-          <SettingsPage />
+          <SettingsPage onOpenMcp={project && (() => navigate("mcp"))} />
         ) : project && page === "structure" ? (
-          <StructurePage key={project.path} project={project} index={index} focus={focus} />
+          <StructurePage key={`${project.path}|${focus?.route}|${focus?.component}`} project={project} index={index} focus={focus} />
         ) : project && page === "git" ? (
           <GitPage
             key={project.path}
@@ -388,11 +453,11 @@ export function App() {
             onOpenArea={navigate}
           />
         ) : project && page === "memory" ? (
-          <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} onRetry={fetchMemory} onChange={(m) => setMemory({ state: "ready", memory: m })} />
+          <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} focus={memoryFocus} onRetry={fetchMemory} onChange={(m) => (setMemory({ state: "ready", memory: m }), fetchIssues())} />
         ) : project && page === "database" ? (
           <DatabasePage key={project.path} project={project} index={index} git={git} />
         ) : project && page === "workflows" ? (
-          <WorkflowsPage key={project.path} project={project} onEdit={() => setPage("workflow-edit")} />
+          <WorkflowsPage key={project.path} project={project} onEdit={() => setPage("workflow-edit")} onChange={() => (fetchGit(true), fetchMemory())} />
         ) : project && page === "workflow-edit" ? (
           <WorkflowEditPage
             key={project.path}
@@ -409,6 +474,8 @@ export function App() {
           <DomainsPage key={project.path} project={project} onChange={fetchIssues} />
         ) : project && page === "blog" ? (
           <BlogPage key={project.path} project={project} index={index} />
+        ) : project && page === "content" ? (
+          <ContentPage key={project.path} project={project} index={index} />
         ) : project && page === "findability" ? (
           <FindabilityPage key={project.path} project={project} onChange={fetchIssues} onNavigate={navigate} />
         ) : project && page === "visitors" ? (
@@ -418,7 +485,7 @@ export function App() {
         ) : project && page === "mcp" ? (
           <McpPage key={project.path} project={project} />
         ) : project && page === "overview" ? (
-          <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "decision").length : undefined} onOpenIssues={() => navigate("issues")} />
+          <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "decision") : undefined} onOpenIssues={() => navigate("issues")} onOpenMemory={(id) => (navigate("memory"), setMemoryFocus(id))} />
         ) : project && page === "components" ? (
           <ComponentsPage
             key={project.path}

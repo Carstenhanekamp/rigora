@@ -25,6 +25,7 @@ export interface SidebarProps {
   onNavigate: (id: string) => void;
   user?: string;
   onSettings?: () => void; // the gear on the account card (board Instellingen)
+  search?: { onPress: () => void; shortcut: string }; // the Zoeken field, opens the search palette
   status?: { tone: "busy" | "ok" | "error"; text: string; detail?: string; title?: string };
 }
 
@@ -65,7 +66,7 @@ export function Sidebar(props: SidebarProps) {
             <path d="m6 8 4-4 4 4M6 12l4 4 4-4" />
           </svg>
         </Button>
-        <Popover placement="bottom start" offset={6} className="w-(--trigger-width) rounded-[14px] bg-bg p-1.5 shadow-[0_12px_32px_rgba(0,0,0,.12),0_0_0_1px_rgba(0,0,0,.06)]">
+        <Popover placement="bottom start" offset={6} className="w-(--trigger-width) rounded-[14px] bg-bg p-1.5 shadow-[0_12px_32px_rgba(0,0,0,.12),0_0_0_1px_var(--line)]">
           <Menu
             className="flex flex-col gap-0.5 text-(length:--text-ui) outline-none"
             onAction={(key) => (key === "open" ? props.onOpenProject() : key !== current && props.onSwitchProject(String(key)))}
@@ -101,6 +102,21 @@ export function Sidebar(props: SidebarProps) {
           </Menu>
         </Popover>
       </MenuTrigger>
+
+      {props.search && (
+        <button
+          type="button"
+          onClick={props.search.onPress}
+          className="flex items-center gap-2 rounded-full bg-surface-hover px-2.5 py-2 text-left text-fg-2 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent-4"
+        >
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="9" cy="9" r="5.5" />
+            <path d="m13.2 13.2 4 4" />
+          </svg>
+          <span className="text-(length:--text-md)">Zoeken</span>
+          <kbd className="ml-auto rounded-(--radius-sm) bg-tile px-1.5 py-px font-sans text-(length:--text-xs) text-fg-2 shadow-[0_1px_1px_rgb(0_0_0/.05)]">{props.search.shortcut}</kbd>
+        </button>
+      )}
 
       {/* Scrolls on short windows, without a bar: WebKit draws it over the active item. */}
       <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

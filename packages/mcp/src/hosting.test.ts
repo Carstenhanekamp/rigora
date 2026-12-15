@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { addEnvironment, formatHosting, readHosting, removeEnvironment } from "./hosting.ts";
+import { addEnvironment, formatHosting, readHosting, readHosts, removeEnvironment } from "./hosting.ts";
 
 const project = () => {
   const root = mkdtempSync(join(tmpdir(), "rigora-host-"));
@@ -93,4 +93,14 @@ it("reads env names, example files, health routes and environment names", () => 
   expect(exampleNames("# c\nA=1\n  export B=\nnot a line")).toEqual(["A", "B"]);
   expect(["app/api/health/route.ts", "src/app/(site)/api/healthz/route.js", "pages/api/status.ts", "src/pages/api/health/index.ts", "app/api/healthy/route.ts"].map((f) => HEALTH.exec(f)?.[1])).toEqual(["health", "healthz", "status", "health", undefined]);
   expect(["Production", "Preview – site", "staging", "pr-12", "qa", "preprod"].map(kindOf)).toEqual(["production", "preview", "staging", "preview", undefined, undefined]);
+});
+
+it("reads the hosts without GitHub: the config, else production from the files", async () => {
+  const root = project();
+  expect(await readHosts(root)).toEqual([]);
+  writeFileSync(join(root, "vercel.json"), "{}");
+  expect(await readHosts(root)).toEqual([{ kind: "production", target: "vercel" }]);
+  await addEnvironment(root, { kind: "staging", target: "homeserver" });
+  await addEnvironment(root, { kind: "production", target: "vps" });
+  expect((await readHosts(root)).map((e) => `${e.kind}:${e.target}`)).toEqual(["staging:homeserver", "production:vps"]);
 });

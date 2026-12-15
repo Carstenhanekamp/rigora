@@ -45,7 +45,7 @@ describe("ProjectIndex", () => {
       { slug: "products", file: "collections/Products.ts", fields: [{ name: "title", type: "text", required: true }, { name: "price", type: "number" }] },
       { slug: "settings", file: "globals/Settings.ts", fields: [{ name: "shopName", type: "text" }], global: true },
     ]);
-    expect(index.summary()).toMatchObject({ files: 15, routes: 5, components: 9, collections: 2 });
+    expect(index.summary()).toMatchObject({ files: 15, routes: 5, pages: 3, api: 1, components: 9, collections: 2 });
   });
 
   it("parses only changed files when a project is opened again", async () => {
@@ -208,6 +208,20 @@ describe("structure", () => {
 });
 
 describe("parseFile", () => {
+  it("marks read-only and hidden Payload fields and auth collections", () => {
+    const file = parseFile(
+      "collections/Users.ts",
+      'export const Users: CollectionConfig = { slug: "users", auth: true, fields: [{ name: "role", type: "text", admin: { readOnly: true } }, { name: "secret", type: "text", hidden: true }, { name: "note", type: "text", admin: { hidden: true } }, { name: "bio", type: "textarea" }] };',
+    );
+    expect(file.collections[0]).toMatchObject({ slug: "users", auth: true });
+    expect(file.collections[0].fields).toEqual([
+      { name: "role", type: "text", readOnly: true },
+      { name: "secret", type: "text", hidden: true },
+      { name: "note", type: "text", hidden: true },
+      { name: "bio", type: "textarea" },
+    ]);
+    expect(parseFile("c.ts", 'export const C: CollectionConfig = { slug: "c", auth: false, fields: [] };').collections[0].auth).toBeUndefined();
+  });
   it("reads props from destructuring and named exports", () => {
     const file = parseFile("x.tsx", "function Card({ title, body: text }) { return <p />; }\nexport { Card as Tile };\nconst helper = () => 1;");
     expect(file.exports).toEqual(["Tile"]);

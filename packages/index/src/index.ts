@@ -16,7 +16,7 @@ export { buildComponents } from "./components.ts";
 export { diffTables, parsePrisma, payloadTables, payloadTablesOf } from "./datamodel.ts";
 
 // Bump when parseFile's output changes, so old cache rows are thrown away.
-const SCHEMA = 8;
+const SCHEMA = 9;
 const sourceFile = /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/;
 const skipDirs = new Set(["node_modules", "dist", "build", "out", "coverage", "target"]);
 // Hidden folders (.git, .next, .claude/worktrees, ...) and the folders above are never app source.
@@ -256,7 +256,9 @@ export class ProjectIndex {
 
   summary(): IndexSummary {
     const collections = this.collections.filter((c) => !c.global).length;
-    return { files: this.files.size, routes: this.routes.length, components: this.components.length, collections, indexedAt: this.indexedAt };
+    const routes = this.routes;
+    const count = (kind: Route["kind"]) => routes.filter((r) => r.kind === kind).length;
+    return { files: this.files.size, routes: routes.length, pages: count("page"), api: count("api"), components: this.components.length, collections, indexedAt: this.indexedAt };
   }
 
   close(): void {

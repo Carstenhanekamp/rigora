@@ -1,16 +1,14 @@
-import { payloadKeyName } from "@rigora/mcp/blog-key";
 import { cellText, dateInput, editable, fromDateInput, humanize } from "@rigora/mcp/content-fields";
 import type { Content, ContentCollection, ContentDoc, ContentPage, ContentTarget, Field, IndexStatus, Project } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, Switch, TopBar } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { Login, type Secret } from "./Blog.tsx";
+import { keyName, placeOf, remember, storedLogin, type Target, targetLabel, trust, trusted } from "./payloadPlace.ts";
 import { call } from "./sidecar.ts";
 
-type Target = { id: ContentTarget; url: string };
 type Load<T> = { state: "loading" } | { state: "ready"; value: T } | { state: "error"; message: string };
 
-const targetLabel: Record<ContentTarget, string> = { local: "Lokaal", production: "Productie", staging: "Staging" };
 // Unsaved edits per project, environment, collection and record survive a page switch (not a restart), with the
 // record's updatedAt when the edit started: a save after someone else's change is refused, also after a reread.
 const edits = new Map<string, { values: Record<string, unknown>; base?: string }>();
@@ -21,23 +19,11 @@ const label = "mb-1 flex justify-between text-(length:--text-sm) text-fg-2";
 const count = (n?: number) => (n === undefined ? "–" : n.toLocaleString("nl-NL"));
 const day = (iso: unknown) => (typeof iso === "string" && iso ? new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short" }) : "");
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
-// The dev server shares the Blog screen's login. A hosted Payload has its own per address, so a changed address never gets an old login.
-const keyName = (project: Project, t: Target) => payloadKeyName(t.id === "local" ? project.path : `${project.path}\n${t.url}`);
-// A hosted address comes from a file in the repo, so the user confirms it once on this computer before a login is asked or sent.
-const TRUST = "rigora.payloadHosts";
-const trusted = (url: string) => {
-  try {
-    return (JSON.parse(localStorage.getItem(TRUST) ?? "[]") as string[]).includes(url);
-  } catch {
-    return false;
-  }
-};
-const trust = (url: string) => localStorage.setItem(TRUST, JSON.stringify([...(JSON.parse(localStorage.getItem(TRUST) ?? "[]") as string[]).filter((u) => u !== url), url]));
 
 // Board Content: the records of the project's own Payload, on the dev server, production or staging (plan 0034).
 export function ContentPage({ project, index }: { project: Project; index?: IndexStatus }) {
   const [targets, setTargets] = useState<Target[]>();
-  const [target, setTarget] = useState<ContentTarget>("local");
+  const [target, setTarget] = useState<ContentTarget>(placeOf(project));
   const [load, setLoad] = useState<Load<Content>>({ state: "loading" });
   const [login, setLogin] = useState<{ url: string; value: Secret }>(); // a login only goes to the address it was given for
   const [keychain, setKeychain] = useState<string>();
@@ -62,17 +48,8 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
     const mine = ++tickets.current.content;
     setLoad({ state: "loading" });
     try {
-      const stored =
-        t.id !== "local" && !trusted(t.url)
-          ? null
-          : await invoke<string | null>("secret_get", { name: await keyName(project, t) }).then(
-              (v) => (setKeychain(undefined), v),
-              (e) => (setKeychain(`Sleutelhanger niet bereikbaar: ${String(e)}`), null),
-            );
-      let s: Secret | undefined;
-      try {
-        s = stored ? (JSON.parse(stored) as Secret) : undefined;
-      } catch {} // not ours: sign in again
+      const { secret: s, keychain } = await storedLogin(project, t);
+      setKeychain(keychain);
       const content = await call<Content | null>("content.get", { target: t.id, url: t.url, secret: s });
       if (mine !== tickets.current.content || !content) return; // null: the index is not ready yet; it is asked again then
       setLogin(s && { url: t.url, value: s });
@@ -87,7 +64,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
       (list) => {
         setTargets(list);
         const t = list.find((x) => x.id === target) ?? list[0];
-        setTarget(t.id);
+        setTarget(remember(project, t.id));
         fetchContent(t);
       },
       (e) => setLoad({ state: "error", message: (e as Error).message }),
@@ -176,7 +153,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   const choose = (t: ContentTarget) => {
     const next = targets?.find((x) => x.id === t);
     if (!next) return;
-    setTarget(t);
+    setTarget(remember(project, t));
     setSlug(undefined);
     setSelected(undefined);
     setPage(1);

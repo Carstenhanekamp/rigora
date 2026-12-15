@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { cleanValue, contentTargets, formatContent, formatRecords, readContent, readRecord, readRecords, saveRecord } from "./content.ts";
+import { cleanValue, contentTargets, formatContent, formatRecords, readContent, readRecord, readRecords, readSample, saveRecord } from "./content.ts";
 import { cellText, columnsOf, dateInput, editable, fromDateInput, humanize, titleField } from "./contentFields.ts";
 
 const collections: Collection[] = [
@@ -131,6 +131,24 @@ it("reads one page of 50 with only the shown fields, and searches the title fiel
   // A whole record: only the fields from the index, never others Payload sends (here a hash).
   expect(await readRecord(root, collections, "local", { collection: "customers", id: "7" }, secret, http)).not.toHaveProperty("hash");
   await expect(readRecords(root, collections, "local", { collection: "settings" }, secret, http)).rejects.toThrow("Geen collectie settings");
+});
+
+it("reads five sample rows without hidden fields, never of an auth collection, only at the login's address", async () => {
+  const root = project([{ kind: "production", target: "vercel", url: "https://www.example.com" }]);
+  const { http, calls } = fakePayload();
+  // A hidden field before the others would otherwise be a column.
+  const own: Collection[] = [{ ...collections[0], fields: [collections[0].fields[0], { name: "token", type: "text", hidden: true }, ...collections[0].fields.slice(1)] }, collections[1], { slug: "users", file: "src/collections/Users.ts", fields: [{ name: "email", type: "email" }], auth: true }];
+  const sample = await readSample(root, own, { id: "local", url: "http://localhost:3005" }, "customers", secret, http);
+  expect(sample.docs).toEqual([{ id: 7, updatedAt: "2026-12-01T10:00:00.000Z", _status: "published", email: "info@bakkerij.example", name: "Bakkerij", invoices: 14 }]);
+  expect(sample.total).toBe(312);
+  const q = new URL(calls.at(-1)!.url).searchParams;
+  expect(q.get("limit")).toBe("5");
+  expect([...q.keys()].filter((k) => k.startsWith("select["))).toEqual(["select[email]", "select[name]", "select[invoices]", "select[kind]", "select[updatedAt]"]);
+  const before = calls.length;
+  await expect(readSample(root, own, "local", "users", secret, http)).rejects.toThrow("login-collectie");
+  await expect(readSample(root, [{ slug: "users", file: "u.ts", fields: [] }], "local", "users", secret, http)).rejects.toThrow("login-collectie");
+  await expect(readSample(root, own, { id: "production", url: "https://old.example.com" }, "customers", secret, http)).rejects.toThrow("adres van Payload is gewijzigd");
+  expect(calls.length).toBe(before); // nothing was asked, no login was sent
 });
 
 it("saves only changed, editable fields, and nothing after someone else saved", async () => {

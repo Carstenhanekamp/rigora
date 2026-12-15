@@ -3,7 +3,7 @@ import { addNote, buildIssues, fileOf, inboxKey, newMemoryFile, noteOf, readConf
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, planStaging, readHosting, readHosts, removeEnvironment } from "@rigora/mcp";
 import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigora/mcp";
-import { contentTargets, readContent, readRecord, readRecords, saveRecord } from "@rigora/mcp";
+import { contentTargets, readContent, readRecord, readRecords, readSample, saveRecord } from "@rigora/mcp";
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
@@ -274,6 +274,8 @@ const methods: Record<string, Handler> = {
   "content.get": async (params) => (root && index ? readContent(root, index.structure().collections, targetOf(params), secretOf(params?.secret)) : null),
   "content.list": async (params) =>
     readRecords(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), page: Number(params?.page) || 1, search: typeof params?.search === "string" ? params.search : undefined }, secretOf(params?.secret)),
+  // Database (plan 0041): five rows for a table's detail; counts come from content.get.
+  "content.sample": async (params) => readSample(projectRoot(), blogCollections(), targetOf(params), String(params?.collection ?? ""), secretOf(params?.secret)),
   "content.record": async (params) => readRecord(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), id: String(params?.id ?? "") }, secretOf(params?.secret)),
   // Only from a click on Opslaan; never a delete.
   "content.save": async (params) =>

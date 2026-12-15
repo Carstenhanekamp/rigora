@@ -87,17 +87,25 @@ async function collectionOf(root: string, collections: Collection[], where: Cont
 }
 
 // One page of 50, newest first, with only the shown fields. search: the title field contains the words.
-export async function readRecords(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; page?: number; search?: string }, secret?: PayloadSecret, http?: Http): Promise<ContentPage> {
+export async function readRecords(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; page?: number; search?: string; limit?: number }, secret?: PayloadSecret, http?: Http): Promise<ContentPage> {
   const { c, api } = await collectionOf(root, collections, where, q.collection, secret, http);
   const shown = [{ name: c.title }, ...c.columns];
   const text = q.search?.trim().slice(0, 100);
   const r = await api.page({
     page: Math.max(1, Math.floor(Number(q.page) || 1)),
-    limit: PAGE_SIZE,
+    limit: Math.min(PAGE_SIZE, q.limit ?? PAGE_SIZE),
     select: [...shown.map((f) => f.name).filter((n) => n !== "id"), "updatedAt"],
     search: text && c.title !== "id" ? { field: c.title, text } : undefined,
   });
   return { docs: (r.docs ?? []).map((d) => pick(d, shown)), total: Number(r.totalDocs ?? 0), page: Number(r.page ?? 1), pages: Number(r.totalPages ?? 1) };
+}
+
+// Database (plan 0041): the newest five rows for the table's detail, with the Content screen's fields and login.
+// Never of an auth collection: its rows are accounts (the count still shows).
+export async function readSample(root: string, collections: Collection[], where: ContentWhere, slug: string, secret?: PayloadSecret, http?: Http): Promise<ContentPage> {
+  const c = collections.find((x) => x.slug === slug);
+  if (c?.auth || slug === "users") throw new Error("Geen voorbeeldrijen van een login-collectie");
+  return readRecords(root, collections, where, { collection: slug, limit: 5 }, secret, http);
 }
 
 export async function readRecord(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; id: string }, secret?: PayloadSecret, http?: Http): Promise<ContentDoc> {

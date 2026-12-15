@@ -457,7 +457,7 @@ export function App() {
         ) : project && page === "memory" ? (
           <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} focus={memoryFocus} onRetry={fetchMemory} onChange={(m) => (setMemory({ state: "ready", memory: m }), fetchIssues())} />
         ) : project && page === "database" ? (
-          <DatabasePage key={project.path} project={project} index={index} git={git} />
+          <DatabasePage key={project.path} project={project} index={index} git={git} onLogin={() => navigate("content")} />
         ) : project && page === "workflows" ? (
           <WorkflowsPage key={project.path} project={project} onEdit={() => setPage("workflow-edit")} onChange={() => (fetchGit(true), fetchMemory())} />
         ) : project && page === "workflow-edit" ? (

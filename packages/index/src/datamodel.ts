@@ -4,7 +4,7 @@ import { parseFile } from "./parse.ts";
 // Database (plan 0010): Payload collections from the index plus Prisma models, and the difference with another branch.
 
 export const payloadTables = (collections: Collection[]): DataTable[] =>
-  collections.map((c) => ({ name: c.slug, kind: c.global ? "global" : "collection", source: "payload", file: c.file, fields: c.fields }));
+  collections.map((c) => ({ name: c.slug, kind: c.global ? "global" : "collection", source: "payload", file: c.file, fields: c.fields, ...(c.auth ? { auth: true } : {}) }));
 
 // Collections in files read from another branch (git show), parsed like the index does.
 export const payloadTablesOf = (files: { path: string; text: string }[]): DataTable[] => payloadTables(files.flatMap((f) => parseFile(f.path, f.text).collections));

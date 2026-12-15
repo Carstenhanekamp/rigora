@@ -4,7 +4,7 @@ import type { NavItem, NavSection } from "@rigora/ui";
 const sections: { label: string; ids: string[] }[] = [
   { label: "Project", ids: ["overview", "issues", "structure", "components", "database", "memory"] },
   { label: "Bouwen en uitrollen", ids: ["workflows", "git", "hosting", "domains", "security"] },
-  { label: "Groei en content", ids: ["findability", "visitors", "blog", "packages"] }, // Vindbaarheid, Bezoekers, Blog, Content, Pakketten
+  { label: "Groei en content", ids: ["findability", "visitors", "blog", "content", "packages"] }, // Vindbaarheid, Bezoekers, Blog, Content, Pakketten
   { label: "AI en koppelingen", ids: ["mcp"] },
 ];
 

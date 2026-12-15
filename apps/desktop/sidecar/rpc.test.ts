@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
@@ -85,4 +85,11 @@ it("reads a page's focus keyword, also before the page is crawled", async () => 
   await rpc("findability.keyword", { path: "/blog/a", keyword: " facturen  sturen " });
   expect((await rpc("findability.keywordOf", { path: "/blog/a" })).result).toEqual({ site: "https://example.com", keyword: "facturen sturen" });
   expect((await rpc("findability.keywordOf", { path: "/blog/b" })).result.keyword).toBe("");
+});
+
+it("opening a project writes nothing into it", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rigora-rpc-profile-"));
+  await handleLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "project.open", params: { path: root } }), () => {});
+  expect(existsSync(join(root, ".rigora"))).toBe(false);
+  closeIndex();
 });

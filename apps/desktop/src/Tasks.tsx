@@ -18,7 +18,11 @@ export function useTasks(project: Project) {
   const refresh = useCallback(
     () =>
       call<ClaudeTask[]>("tasks.get").then(
-        (tasks) => setLoad({ state: "ready", tasks: tasks.filter((t) => t.state !== "stopped").sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.updated - a.updated) }),
+        (tasks) => {
+          const next = tasks.filter((t) => t.state !== "stopped").sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.updated - a.updated);
+          // Same tasks: keep the old object, so the 3 s poll does not re-render the screen.
+          setLoad((prev) => (prev.state === "ready" && JSON.stringify(prev.tasks) === JSON.stringify(next) ? prev : { state: "ready", tasks: next }));
+        },
         (error: Error) => setLoad({ state: "error", message: error.message }),
       ),
     [],

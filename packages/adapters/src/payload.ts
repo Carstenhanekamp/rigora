@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 // The project's own Payload REST API on its local dev server (plan 0023). Network goes through `http`, so tests
-// use recorded answers. Rigora never talks to a hosted Payload: only localhost.
+// use recorded answers. Only localhost, except the Content screen's production and staging over https (decision 0036).
 
 export type Http = (url: string, init?: RequestInit) => Promise<Response>;
 export interface PayloadSecret {
@@ -38,19 +38,31 @@ export const secretOf = (value: unknown): PayloadSecret | undefined => {
 };
 
 const tokens = new Map<string, string>(); // a login's JWT per server, kept while the process runs; keyed by a hash
+// A server that passed the trust check (and an API key that passed /users/me), per hash of address, collections and login,
+// so each call does not repeat them. Kept a few minutes: a different server on the same port is checked again then.
+// Per http function, so tests with their own recorded server never share one.
+const sessionsOf = new WeakMap<Http, Map<string, { at: number; headers: Promise<Record<string, string>> }>>();
+const SESSION_MS = 5 * 60_000;
+
+// A hosted Payload (decision 0036) is a public name: no IP literal, localhost or local-network name, because the
+// address comes from a file in the repo that anyone can commit.
+export const publicHost = (host: string) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host) && !/^[\d.]+$/.test(host) && !/(^|\.)(localhost|local|internal|lan|home|arpa)$/i.test(host);
 const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/json" };
 const firstError = (body: any) => (Array.isArray(body?.errors) ? body.errors.map((e: any) => e?.message).filter(Boolean)[0] : undefined) as string | undefined;
 
 // fields: names the index expects in the collection; before any login is sent, the server must show that it is
-// this project's Payload (its /api/access lists the collection with those fields).
+// this project's Payload (its /api/access lists the collection with those fields, and every one of `collections`).
+// hosted: also an https origin (the Content screen's production and staging, decision 0036).
 // shortcut: logins go to the `users` collection (Payload's default admin.user); read admin.user from the config when a project uses another.
-export function payloadApi(base: string, collection: string, secret?: PayloadSecret, http: Http = fetch, fields: string[] = []) {
-  if (!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(base)) throw new PayloadError(`Not a local dev server: ${base}`, "api");
+export function payloadApi(base: string, collection: string, secret?: PayloadSecret, http: Http = fetch, fields: string[] = [], opts: { collections?: string[]; hosted?: boolean } = {}) {
+  const local = /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(base);
+  const host = /^https:\/\/([^/:]+)(:\d+)?$/.exec(base)?.[1];
+  if (!local && !(opts.hosted && host && publicHost(host))) throw new PayloadError(`Not a local dev server: ${base}`, "api");
   const send = async (path: string, init: RequestInit) => {
     try {
       return await http(`${base}/api${path}`, { ...init, redirect: "manual", signal: AbortSignal.timeout(10_000) });
     } catch {
-      throw new PayloadError(`Geen dev-server op ${base}`, "offline");
+      throw new PayloadError(local ? `Geen dev-server op ${base}` : `${base} antwoordt niet`, "offline");
     }
   };
   const verify = async () => {
@@ -59,13 +71,19 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     const access = body?.collections?.[collection];
     const known = access?.fields ? Object.keys(access.fields) : undefined;
     const missing = known ? fields.filter((f) => !known.includes(f)) : [];
-    if (!r.ok || !access || missing.length) throw new PayloadError(`Op ${base} draait niet de Payload van dit project (geen collectie ${collection}${missing.length ? ` met ${missing.join(", ")}` : ""})`, "api");
+    const absent = (opts.collections ?? []).filter((c) => !body?.collections?.[c]);
+    if (!r.ok || !access || missing.length || absent.length)
+      throw new PayloadError(`Op ${base} draait niet de Payload van dit project (geen collectie ${absent.length ? absent.join(", ") : `${collection}${missing.length ? ` met ${missing.join(", ")}` : ""}`})`, "api");
   };
   const key = createHash("sha256").update(JSON.stringify([base, secret?.email, secret?.password])).digest("hex");
-  let ready: Promise<Record<string, string>> | undefined;
+  if (!sessionsOf.has(http)) sessionsOf.set(http, new Map());
+  const sessions = sessionsOf.get(http)!;
+  const sessionKey = createHash("sha256").update(JSON.stringify([base, collection, fields, opts.collections, secret])).digest("hex");
   const auth = (): Promise<Record<string, string>> => {
     if (!secret) return Promise.resolve({});
-    return (ready ??= (async () => {
+    const known = sessions.get(sessionKey);
+    if (known && Date.now() - known.at < SESSION_MS) return known.headers;
+    const headers = (async () => {
       await verify();
       if (secret.apiKey) {
         const header = { Authorization: `users API-Key ${secret.apiKey}` };
@@ -81,13 +99,15 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
         tokens.set(key, body.token);
       }
       return { Authorization: `JWT ${tokens.get(key)}` };
-    })().catch((e) => ((ready = undefined), Promise.reject(e))));
+    })().catch((e) => (sessions.delete(sessionKey), Promise.reject(e)));
+    sessions.set(sessionKey, { at: Date.now(), headers });
+    return headers;
   };
   const request = async (path: string, init: RequestInit = {}, retry = true): Promise<any> => {
     const r = await send(path, { ...init, headers: { ...JSON_HEADERS, ...(await auth()) } });
     if (r.status === 401 && retry && secret?.email) {
       tokens.delete(key); // the JWT expired: log in again once
-      ready = undefined;
+      sessions.delete(sessionKey);
       return request(path, init, false);
     }
     const body: any = await r.json().catch(() => undefined);
@@ -95,17 +115,40 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     if (!r.ok || body === undefined) throw new PayloadError(firstError(body) ?? `Payload gaf ${r.status} op /api${path.split("?")[0]}`, "api");
     return body;
   };
+  // Any of the project's collections, with the same login (the Content screen).
+  const of = (slug: string) => {
+    const c = encodeURIComponent(slug);
+    return {
+      count: async (): Promise<number> => Number((await request(`/${c}?limit=1&depth=0`)).totalDocs ?? 0),
+      // One page, newest first; select (Payload 3) keeps the rows to the shown fields, older versions send whole documents.
+      page: async (q: { page: number; limit: number; select: string[]; search?: { field: string; text: string } }): Promise<{ docs: PayloadDoc[]; totalDocs: number; totalPages: number; page: number }> => {
+        const p = new URLSearchParams({ limit: String(q.limit), page: String(q.page), depth: "0", draft: "true", sort: "-updatedAt" });
+        for (const f of q.select) p.set(`select[${f}]`, "true");
+        if (q.search?.text) p.set(`where[${q.search.field}][like]`, q.search.text);
+        return request(`/${c}?${p}`);
+      },
+      get: (id: string): Promise<PayloadDoc> => request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=true`),
+      // draft: a new document that is not live (a collection with drafts); without, it is saved as is.
+      create: async (data: Record<string, unknown>, draft = true): Promise<PayloadDoc> =>
+        (await request(`/${c}?depth=0&draft=${draft}`, { method: "POST", body: JSON.stringify(draft ? { ...data, _status: "draft" } : data) })).doc,
+      // draft: saves a new draft version and leaves the published one as it is.
+      update: async (id: string, data: Record<string, unknown>, draft: boolean): Promise<PayloadDoc> =>
+        (await request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=${draft}`, { method: "PATCH", body: JSON.stringify(data) })).doc,
+    };
+  };
   const c = encodeURIComponent(collection);
+  const own = of(collection);
   return {
+    of,
+    // Which collections have drafts and which fields each shows the signed-in user, from one /api/access.
+    access: async (): Promise<Record<string, string[]>> => Object.fromEntries(Object.entries((await request("/access"))?.collections ?? {}).map(([k, v]: [string, any]) => [k, Object.keys(v?.fields ?? {})])),
     // The collection's fields as Payload itself reports them to the signed-in user; with drafts on, `_status` is one.
     fields: async (): Promise<string[]> => Object.keys((await request("/access"))?.collections?.[collection]?.fields ?? {}),
     // shortcut: the newest 200 posts, whole documents; page or use `select` (Payload 3) for blogs larger than that.
     list: async (): Promise<PayloadDoc[]> => (await request(`/${c}?limit=200&depth=0&draft=true&sort=-updatedAt`)).docs ?? [],
-    get: (id: string): Promise<PayloadDoc> => request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=true`),
+    get: own.get,
     // Always a draft: a new post never goes live from Rigora without a click on Publiceren.
-    create: async (data: Record<string, unknown>): Promise<PayloadDoc> => (await request(`/${c}?depth=0&draft=true`, { method: "POST", body: JSON.stringify({ ...data, _status: "draft" }) })).doc,
-    // draft: saves a new draft version and leaves the published one as it is.
-    update: async (id: string, data: Record<string, unknown>, draft: boolean): Promise<PayloadDoc> =>
-      (await request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=${draft}`, { method: "PATCH", body: JSON.stringify(data) })).doc,
+    create: (data: Record<string, unknown>): Promise<PayloadDoc> => own.create(data),
+    update: own.update,
   };
 }

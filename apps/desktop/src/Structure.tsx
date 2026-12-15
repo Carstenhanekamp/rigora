@@ -20,6 +20,8 @@ const counts = (s: Structure, pages: number, apis: number) => {
   ].join(" · ");
 };
 const listed = (s: Structure) => s.routes.filter((r) => r.kind !== "layout");
+// Alleen gewijzigd: the route's own file, a layout around it or a component it imports changed.
+export const touched = (r: StructureRoute, changed: Set<string>) => [r.file, ...r.layouts, ...r.components.map((k) => k.split("#")[0])].some((f) => changed.has(f));
 
 // Structuur board: routes, a graph of one route, and details of the selected node.
 export function StructurePage({ project, index, focus }: { project: Project; index: IndexStatus | undefined; focus?: { route: string; component: string } }) {
@@ -28,6 +30,9 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
   const [route, setRoute] = useState(focus && `page:${focus.route}`);
   const [node, setNode] = useState(focus && `c:${focus.component}`);
   const [copied, setCopied] = useState<"top" | "details">();
+  const [changed, setChanged] = useState<Set<string>>(); // set while Alleen gewijzigd is on
+  const toggleChanged = () =>
+    changed ? setChanged(undefined) : call<string[]>("structure.changed").then((files) => setChanged(new Set(files)), (e) => setLoad({ state: "error", message: (e as Error).message }));
 
   async function fetchStructure() {
     try {
@@ -46,12 +51,13 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
 
   // Again after every index update, so a saved file shows up by itself.
   useEffect(() => {
-    if (index?.state === "ready") fetchStructure();
+    if (index?.state === "ready") (fetchStructure(), changed && call<string[]>("structure.changed").then((files) => setChanged(new Set(files)), console.error));
     if (index?.state === "error") setLoad({ state: "error", message: index.message });
   }, [index]);
 
   const structure = load.state === "ready" ? load.structure : undefined;
-  const routes = structure ? listed(structure) : [];
+  const all = structure ? listed(structure) : [];
+  const routes = changed ? all.filter((r) => touched(r, changed)) : all;
   const selected = routes.find((r) => routeKey(r) === route) ?? routes.find((r) => r.path === "/" && r.kind === "page") ?? routes[0];
   // A node that no longer exists (renamed or deleted after a save) falls back to the route.
   const exists = (key: string) =>
@@ -61,7 +67,7 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
         ? !!structure?.routes.some((r) => r.kind === "api" && `api:${r.path}` === key)
         : true;
   const current = node && exists(node) ? node : selected && routeKey(selected);
-  const pages = routes.filter((r) => r.kind === "page").length;
+  const pages = all.filter((r) => r.kind === "page").length;
 
   const ask = (where: "top" | "details") =>
     navigator.clipboard.writeText(promptFor(project.name, describe(structure!, selected!, current!))).then(() => (setCopied(where), setTimeout(() => setCopied(undefined), 1500)), console.error);
@@ -75,7 +81,7 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
     <>
       <TopBar
         crumbs={[project.name, "Structuur"]}
-        detail={structure && counts(structure, pages, routes.length - pages)}
+        detail={structure && counts(structure, pages, all.length - pages)}
       >
         {routes.length > 0 && (
           <Segmented
@@ -87,6 +93,11 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
               { id: "list", label: "Lijst" },
             ]}
           />
+        )}
+        {all.length > 0 && (
+          <Button aria-pressed={!!changed} className={changed ? "bg-surface" : ""} onPress={toggleChanged}>
+            Alleen gewijzigd
+          </Button>
         )}
         {selected && (
           <Button variant="primary" onPress={() => ask("top")}>
@@ -103,7 +114,14 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
               <Button onPress={fetchStructure}>Opnieuw</Button>
             </PanelState>
           )}
-          {load.state === "ready" && <PanelState title="Geen routes gevonden" text="Rigora leest de Next.js app router in app/ of src/app/." />}
+          {load.state === "ready" &&
+            (changed && all.length ? (
+              <PanelState title="Geen gewijzigde routes" text="Op deze branch en in je werkmap is geen route, layout of component veranderd.">
+                <Button onPress={toggleChanged}>Alle routes</Button>
+              </PanelState>
+            ) : (
+              <PanelState title="Geen routes gevonden" text="Rigora leest de Next.js app router in app/ of src/app/." />
+            ))}
         </Panel>
       ) : view === "list" ? (
         <RouteTable routes={routes} onSelect={(r) => (select(r), setView("graph"))} />

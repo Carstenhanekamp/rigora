@@ -42,6 +42,8 @@ export interface Field {
   required?: boolean;
   unique?: boolean;
   list?: boolean; // hasMany, or a Prisma list
+  readOnly?: boolean; // Payload admin.readOnly
+  hidden?: boolean; // Payload hidden or admin.hidden
 }
 
 export interface Collection {
@@ -49,6 +51,7 @@ export interface Collection {
   file: string;
   fields: Field[];
   global?: boolean; // a Payload global (GlobalConfig), not a collection
+  auth?: boolean; // a Payload auth collection (users and the like)
 }
 
 export interface IndexedFile {
@@ -167,6 +170,7 @@ export interface GitBranch {
   remote?: "only" | "newer"; // the row shows origin's copy: no local branch, or the local one is behind it
   pr?: PullRequest;
   ci?: Ci;
+  preview?: string; // address of its newest preview deployment (GitHub deployments)
 }
 
 export interface GitOverview {
@@ -481,6 +485,36 @@ export type Blog =
   | { state: "offline"; url: string; collection: string } // no dev server answers
   | { state: "login"; url: string; collection: string; message?: string } // Payload wants a login, or the stored one failed
   | { state: "ready"; url: string; collection: string; file: string; mapping: BlogMapping; signedIn: boolean; drafts: boolean; posts: BlogPost[] };
+
+// Content (plan 0034): the records of the project's own Payload, on the dev server or a hosted environment.
+export type ContentTarget = "local" | "production" | "staging";
+
+export interface ContentCollection {
+  slug: string;
+  file: string;
+  label: string; // labels.plural, else the slug
+  singular: string; // labels.singular, else the label
+  title: string; // the field shown as a record's name (admin.useAsTitle, else the first text field), or "id"
+  columns: Field[]; // up to three more simple fields for the table
+  fields: Field[]; // every field from the index
+  count?: number; // undefined: Payload did not answer (no read access)
+  drafts: boolean;
+}
+
+export type Content =
+  | { state: "none" } // no Payload collections in the index
+  | { state: "offline"; url: string }
+  | { state: "login"; url: string; message?: string }
+  | { state: "ready"; url: string; signedIn: boolean; collections: ContentCollection[] };
+
+export type ContentDoc = Record<string, unknown> & { id: string | number; updatedAt?: string; _status?: string };
+
+export interface ContentPage {
+  docs: ContentDoc[];
+  total: number;
+  page: number;
+  pages: number;
+}
 
 // A template for a new post (plan 0024): built in, or `.rigora/templates/blog/<name>.md` in the project.
 export interface BlogTemplate {

@@ -6,7 +6,7 @@ import { ago } from "./Git.tsx";
 import { call } from "./sidecar.ts";
 import { TaskChip, TasksSection, taskOf, useTasks } from "./Tasks.tsx";
 
-type LogLoad = { key: string } & ({ state: "loading" } | { state: "ready"; log: CiLog | null } | { state: "error"; message: string });
+export type LogLoad = { key: string } & ({ state: "loading" } | { state: "ready"; log: CiLog | null } | { state: "error"; message: string });
 
 export type IssuesLoad = { state: "loading" } | { state: "ready"; issues: Issue[] } | { state: "error"; message: string };
 
@@ -211,10 +211,11 @@ export function IssuesPage({
   );
 }
 
-function CiLogView({ log }: { log: LogLoad }) {
+// Also on the Git screen's Build mislukt card, where it fills the card (className).
+export function CiLogView({ log, className = "min-w-0 basis-full pl-7.5" }: { log: LogLoad; className?: string }) {
   const small = "text-(length:--text-sm) text-fg-2";
   return (
-    <div className="min-w-0 basis-full pl-7.5">
+    <div className={className}>
       {log.state === "loading" ? (
         <div className={small}>Log ophalen…</div>
       ) : log.state === "error" ? (

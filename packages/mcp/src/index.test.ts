@@ -127,6 +127,7 @@ it("formats rigora_git as one line per branch, and a branch with its commits", (
         ahead: 2,
         behind: 1,
         ci: "failed",
+        preview: "https://shop-git-feature-blog.vercel.app",
         pr: { number: 18, title: "Blog overview", url: "https://github.com/example/shop/pull/18", draft: false, base: "main", ci: "failed", ready: false },
       },
     ],
@@ -136,11 +137,11 @@ it("formats rigora_git as one line per branch, and a branch with its commits", (
     [
       "github.com/example/shop · main (protected) · 2 branches · 1 open PR · 1 failing",
       "main  Release (2 d, you)  CI passed",
-      "feature/blog  Blog filters (18 min, Claude Code)  CI failed  PR #18",
+      "feature/blog  Blog filters (18 min, Claude Code)  CI failed  PR #18  preview https://shop-git-feature-blog.vercel.app",
     ].join("\n"),
   );
   expect(formatGit(o, "feature/blog", now)).toBe(
-    ["feature/blog · 2 ahead, 1 behind main · CI failed", "PR #18 Blog overview  https://github.com/example/shop/pull/18", "c2d9b17  Blog filters  Claude Code  18 min"].join("\n"),
+    ["feature/blog · 2 ahead, 1 behind main · CI failed", "PR #18 Blog overview  https://github.com/example/shop/pull/18", "Preview https://shop-git-feature-blog.vercel.app", "c2d9b17  Blog filters  Claude Code  18 min"].join("\n"),
   );
   expect(() => formatGit(o, "nope")).toThrow('No branch "nope"');
 });

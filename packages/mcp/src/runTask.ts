@@ -1,4 +1,5 @@
 import { findBin, readGit } from "@rigora/adapters";
+import type { ClaudeTask } from "@rigora/protocol";
 import { cacheDir } from "@rigora/index";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -116,6 +117,10 @@ export async function pickUpTasks(root: string, deps?: Deps): Promise<void> {
   }
 }
 
+// Meldingen (plan 0036): the app hears once when a run it started ends in pr, done or failed.
+let ended: (root: string, task: ClaudeTask) => void = () => {};
+export const onTaskEnd = (listener: typeof ended) => void (ended = listener);
+
 export const killTask = (id: string) => running.get(id)?.();
 // shortcut: a sidecar that is killed hard leaves Claude running; it only stops on a normal quit. Add a guard process like devserver's if that shows up.
 export const killAllTasks = () => [...running.values()].forEach((kill) => kill());
@@ -145,8 +150,9 @@ async function runTaskOnce(root: string, id: string, bin: string, run: Spawn): P
   const child = run(bin, claudeArgs(root, branch), dir, runPrompt(task));
   running.set(id, child.kill);
   const { code, output } = await child.done.finally(() => running.delete(id));
-  const after = (await readTasks(root)).find((t) => t.id === id);
-  if (after && (after.state === "queue" || after.state === "run")) await reportTask(root, id, { failed: lastLine(output) || `Claude Code stopte zonder te melden (code ${code})` });
+  let after = (await readTasks(root)).find((t) => t.id === id);
+  if (after && (after.state === "queue" || after.state === "run")) after = (await reportTask(root, id, { failed: lastLine(output) || `Claude Code stopte zonder te melden (code ${code})` })).task;
+  if (after && after.state !== "stopped") ended(root, after);
   // The branch keeps the work; the folder only goes when the task finished with nothing uncommitted, so no edit is lost.
   // Delete and prune rather than `worktree remove`: on Windows git may not match a short (8.3) temp path to the worktree.
   // shortcut: folders of failed and stopped runs stay in the cache folder; add Opruimen when they pile up.

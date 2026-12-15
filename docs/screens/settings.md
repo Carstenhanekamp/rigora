@@ -1,8 +1,9 @@
 # Instellingen
 
-Opened with the gear on the account card at the bottom of the sidebar; it works without an open project. A list on the left switches between two sections; the top bar says *Instellingen › Koppelingen* or *Instellingen › Over*.
+Opened with the gear on the account card at the bottom of the sidebar; it works without an open project. A list on the left switches between the sections; the top bar says *Instellingen › <section>*.
 
 - **Koppelingen** holds your own API keys for the services Rigora can use. Rigora has no keys of its own and runs no service in between: requests go from your computer straight to the service, on your own account.
+- **Meldingen** chooses what the computer tells you about; see [Meldingen](#meldingen) below.
 - **Over** shows the app version, the licence (AGPL-3.0), the source code on GitHub and *Issue openen*, which opens a new issue there in your browser.
 
 ## Where the keys live
@@ -42,3 +43,22 @@ Per computer, not per project: in the OS keychain (macOS Keychain, Windows Crede
 ## MCP
 
 There is no MCP tool for keys: they are set only by you, in the app. `rigora mcp` reads them itself (on macOS with `security`, on Linux with `secret-tool`; on Windows it cannot and works without them). `rigora_findability` with `fresh` uses the PageSpeed key when set.
+
+## Meldingen
+
+Notifications of the operating system (macOS Notification Center, Windows, the Linux desktop), shown while Rigora is open. They are worked out on this computer and nothing is sent anywhere. E-mail is not in this app.
+
+*Meld het als*:
+
+| Switch | When | How Rigora notices |
+|---|---|---|
+| Een build mislukt | the CI of a branch turns *failed* (a new failing head, or it passed before) | while a project is open, GitHub through `gh` every 5 minutes; the first look after opening is the baseline, so old failures are not repeated |
+| Claude klaar is met een taak | a task Rigora started with *Naar Claude* ends in *Klaar voor review*, *Klaar* or *Mislukt* | when the Claude Code run exits; no polling |
+| Er een beveiligingsissue met ernst hoog is | a scan finds a new finding of severity high or critical that is not ignored | compared with the findings before the scan |
+| Een domein of certificaat bijna verloopt | the Domeinen warning: registration within 30 days, certificate within 14 (most certificates renew themselves at 30) | the cached check, read hourly and refreshed once a day; each expiry date is told once |
+
+*Waar*: **Meldingen van de computer** is off until you switch it on; the first time, the OS asks for permission. When it refuses, the switch stays off and one line says to allow it in the system settings. The build and domain checks only run while their switch and this one are on.
+
+The switches are kept per computer (in the app's local storage). *Melding bij problemen* on Domeinen is the same domain switch.
+
+Not covered: tasks a client you started yourself reports (you are watching it), scans the MCP server runs, and clicking a notification to open the screen (the desktop plugin has no click callback).

@@ -6,6 +6,7 @@
     "core:default",
     "core:window:allow-start-dragging",
     "dialog:allow-open",
+    "notification:default",
     { "identifier": "shell:allow-spawn", "allow": [{ "name": "binaries/rigora", "sidecar": true }] },
     "shell:allow-stdin-write"
   ]

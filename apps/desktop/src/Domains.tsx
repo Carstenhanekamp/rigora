@@ -3,6 +3,7 @@ import { Badge, Button, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
+import { readNotices, saveNotices } from "./notifications.ts";
 import { call } from "./sidecar.ts";
 
 type Load = { state: "loading" } | { state: "ready"; domains: DomainsOverview } | { state: "error"; message: string };
@@ -43,6 +44,9 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
   const [input, setInput] = useState("");
   const [selected, setSelected] = useState<string>();
   const [copied, setCopied] = useState<string>();
+  const [notice, setNotice] = useState(() => readNotices().os && readNotices().domain);
+  // The same switch as Instellingen › Meldingen (plan 0036); switching it on also switches on computer notifications.
+  const toggleNotice = (on: boolean) => saveNotices(on ? { os: true, domain: true } : { domain: false }).then((s) => setNotice(s.os && s.domain), (e: Error) => setFailed(e.message));
 
   const act = async (kind: "check" | "add" | "remove", method: string, params?: object) => {
     setBusy(kind);
@@ -309,6 +313,10 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
                     {x.text && <div className="text-fg-2">{x.text}</div>}
                   </div>
                 ))}
+              <label className="flex items-center justify-between gap-2 border-t border-line pt-3">
+                Melding bij problemen
+                <input type="checkbox" checked={notice} onChange={(e) => void toggleNotice(e.target.checked)} className="size-4 accent-fg" />
+              </label>
               <div className="border-t border-line pt-3">
                 <Button variant="ghost" isDisabled={busy !== undefined} onPress={() => act("remove", "domains.remove", { name: current.name }).then(() => setSelected(undefined))}>
                   {busy === "remove" ? "Verwijderen…" : "Verwijderen"}

@@ -4,10 +4,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { type FormEvent, useEffect, useState } from "react";
 import { openUrl } from "./editor.ts";
 import { KEY_SERVICES, readKey, type KeyId, type KeyService } from "./keys.ts";
+import { NotificationSettings } from "./NotificationSettings.tsx";
 import { call } from "./sidecar.ts";
 
 // Board Instellingen: Koppelingen (plan 0027), the user's own API keys per computer in the OS keychain, and Over.
-// Account, team, notifications and e-mail are not in this repository.
+// Account, team and e-mail notifications are not in this repository; the computer's own notifications are (plan 0036).
 
 type Load = { state: "loading" } | { state: "ready"; set: Record<string, boolean> } | { state: "error"; message: string };
 
@@ -16,6 +17,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e)); //
 const REPO = "https://github.com/Carstenhanekamp/rigora";
 const SECTIONS = [
   { id: "keys", label: "Koppelingen", icon: <path d="M7.5 3v4M12.5 3v4M5.5 7h9v3a4.5 4.5 0 0 1-9 0zM10 14.5v3" /> },
+  { id: "notifications", label: "Meldingen", icon: <path d="M5.5 13.5V9a4.5 4.5 0 0 1 9 0v4.5l1.5 1.5H4zM8.5 17.5h3" /> },
   {
     id: "about",
     label: "Over",
@@ -133,7 +135,7 @@ export function SettingsPage() {
             </button>
           ))}
         </nav>
-        <div className="flex max-w-[720px] min-w-0 flex-1 flex-col">{section === "keys" ? <Keys /> : <About />}</div>
+        <div className="flex max-w-[720px] min-w-0 flex-1 flex-col">{section === "keys" ? <Keys /> : section === "notifications" ? <NotificationSettings /> : <About />}</div>
       </div>
     </>
   );

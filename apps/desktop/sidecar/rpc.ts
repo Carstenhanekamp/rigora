@@ -6,11 +6,12 @@ import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigor
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { addTask, killTask, pickUpTasks, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
-import { connectClient, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
+import { addTask, killTask, onTaskEnd, pickUpTasks, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
+import { connectClient, isStale, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
+import { securityNotices, taskNotice, watchNotices } from "./notices.ts";
 import { join } from "node:path";
 import { buildPreview, clean, clearPreviews, record } from "./preview/index.ts";
 
@@ -47,6 +48,20 @@ function startIndex(path: string, notify: Notify) {
     ready();
     current!.watch(ready, failed);
   }, failed);
+}
+
+// Meldingen (plan 0036): the UI says which of the costly checks to run; they follow the open project.
+let noticeOn = { build: false, domain: false };
+let stopNotices = () => {};
+function restartNotices(notify: Notify) {
+  stopNotices();
+  const dir = root;
+  if (!dir) return;
+  const domains = async () => {
+    const o = await readDomains(dir);
+    return (isStale(o) ? await refreshDomains(dir).catch(() => o) : o).checks;
+  };
+  stopNotices = watchNotices(noticeOn, { overview: () => readGitOverview(dir, gh), domains, send: (n) => notify("notice", n) });
 }
 
 export function closeIndex() {
@@ -105,6 +120,8 @@ const methods: Record<string, Handler> = {
       stopDevServers(project.path);
       clearPreviews();
       startIndex(project.path, notify);
+      onTaskEnd((_root, task) => notify("notice", taskNotice(task)));
+      restartNotices(notify);
       void pickUpTasks(project.path).catch(() => {}); // tasks sent before the app was closed (plan 0033)
     } // else a newer open won the race
     return project;
@@ -320,9 +337,17 @@ const methods: Record<string, Handler> = {
     const dir = projectRoot();
     return { ...(await readSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
   },
-  "security.scan": async () => {
+  "security.scan": async (_params, notify) => {
     const dir = projectRoot();
-    return { ...(await scanSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
+    const before = await readSecurity(dir);
+    const after = { ...(await scanSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
+    securityNotices(before, after, after.ignored).forEach((n) => notify("notice", n));
+    return after;
+  },
+  "notices.set": async (params, notify) => {
+    noticeOn = { build: params?.build === true, domain: params?.domain === true };
+    restartNotices(notify);
+    return true;
   },
   // Staging wizard: plan reads only; apply changes GitHub (branch, protection) and runs only on the user's click.
   "staging.plan": async () => {

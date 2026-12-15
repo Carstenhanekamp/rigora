@@ -69,7 +69,7 @@ export const RECIPES: Recipe[] = [sitemapRobots, llmsTxt, playwright, rybbit].ma
 export type Refused = PackagesOverview["refused"][number];
 const builtIn = (id: string, name: string) => RECIPES.find((b) => b.id === id || b.name.toLowerCase() === name.trim().toLowerCase());
 
-// Recipes of the project itself (decision 0066): anyone who can push can add one, so no exec or scripts, and Rigora's own win.
+// Recipes of the project itself (decision 0067): anyone who can push can add one, so no exec or scripts, and Rigora's own win.
 export async function projectRecipes(root: string): Promise<{ recipes: Recipe[]; refused: Refused[] }> {
   const names = await readdir(join(root, ".rigora", "recipes")).catch((e) => (e.code === "ENOENT" || e.code === "ENOTDIR" ? [] : Promise.reject(e)));
   const recipes: Recipe[] = [];

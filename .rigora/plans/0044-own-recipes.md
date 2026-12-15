@@ -15,7 +15,7 @@ Pakketten also lists the project's own recipes from `.rigora/recipes/*.json`, ca
 ## Data
 
 - `projectRecipes(root)` in `packages/mcp/src/packages.ts` reads `.rigora/recipes/*.json` with the same `checkRecipe` as Rigora's own recipes. `checkRecipe` now also checks paths (files, append, detect) when it loads a recipe, and names the field that is wrong.
-- Refused, one line each with the reason (`PackagesOverview.refused`), the rest still shows: a file that is not valid JSON or not a valid recipe, a file through a link outside the project, a recipe with `exec` or `scripts` (decision 0066), a recipe with the id or name of one of Rigora's (Rigora's wins), a second file with the same id.
+- Refused, one line each with the reason (`PackagesOverview.refused`), the rest still shows: a file that is not valid JSON or not a valid recipe, a file through a link outside the project, a recipe with `exec` or `scripts` (decision 0067), a recipe with the id or name of one of Rigora's (Rigora's wins), a second file with the same id.
 - `RecipeStatus.file` marks a project recipe; `RecipeStatus.detail` has what the recipe does (its `steps` in words, files with their text, lines it adds, packages, commands, by hand) for *Bekijk recept*, for installed recipes too.
 - New optional recipe field `steps`: what the recipe does in words.
 - `addRecipe(root, { name, category, steps })` writes a starter `.rigora/recipes/<slug>.json` exclusively (never over a file), refuses a name of one of Rigora's recipes; sidecar call `packages.add`.

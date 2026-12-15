@@ -13,7 +13,7 @@ The quick installer: recipes that add a common piece to a Next.js (+ Payload) pr
 
 ## Recipes of the project
 
-Put a recipe in `.rigora/recipes/<id>.json` of the project, in the format below. Anyone who can push to the repository can add or change one, so (decision 0066):
+Put a recipe in `.rigora/recipes/<id>.json` of the project, in the format below. Anyone who can push to the repository can add or change one, so (decision 0067):
 
 - `exec` and `scripts` are not allowed: a project recipe only creates files, adds lines and installs packages. A file with either is refused.
 - *Installeer* first shows a dialog with every change, every package as `name@latest` and the package manager command, and says that the recipe comes from the project, not from Rigora. Nothing happens before *Installeren*.

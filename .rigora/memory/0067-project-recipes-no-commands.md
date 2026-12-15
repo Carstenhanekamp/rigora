@@ -1,4 +1,4 @@
-# 0066 Project recipes: files and packages only, shown in full before install
+# 0067 Project recipes: files and packages only, shown in full before install
 
 Date: 2026-12-15
 

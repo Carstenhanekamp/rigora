@@ -102,7 +102,7 @@ function RecipeDialog({ r, project, onClose }: { r?: RecipeStatus; project: Proj
   );
 }
 
-// A project recipe comes from the repository, which anyone who can push can change (decision 0066): show every change first.
+// A project recipe comes from the repository, which anyone who can push can change (decision 0067): show every change first.
 function ConfirmDialog({ r, onClose, onConfirm }: { r?: RecipeStatus; onClose: () => void; onConfirm: (r: RecipeStatus) => void }) {
   // install commands are [pm, add|install, ...flags, ...names]; names are bare, so the package manager takes the latest version
   const packages = r?.changes.flatMap((c) => (c.kind === "install" ? c.command.slice(2).filter((a) => !a.startsWith("-")) : [])) ?? [];

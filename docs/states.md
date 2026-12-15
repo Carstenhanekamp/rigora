@@ -14,7 +14,7 @@ Every screen and card shows one of these states (board Toestanden). The shared p
 
 ## Verouderd per screen
 
-Only data that already exists is shown; there is no extra cache for it (decision 0064).
+Only data that already exists is shown; there is no extra cache for it (decision 0065).
 
 - **Vindbaarheid**: the last crawl (cached by the sidecar per site), with its time.
 - **Domeinen**: the last check (cached by the sidecar), with its time.

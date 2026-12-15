@@ -1,4 +1,4 @@
-# 0064 Verouderd shows only data that already exists; offline is told by the error
+# 0065 Verouderd shows only data that already exists; offline is told by the error
 
 Date: 2026-12-15
 

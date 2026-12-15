@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { parseAuthStatus, rigoraCommand } from "./clients.ts";
 import { taskPrompt } from "./taskPrompt.ts";
-import { readTasks, reportTask, waitNote } from "./tasks.ts";
+import { readTasks, reportTask, retryTask, waitNote } from "./tasks.ts";
 
 // Naar Claude starts Claude Code (plan 0033, decision 0035): `claude -p` in its own worktree, with a fixed list of allowed tools.
 
@@ -109,11 +109,15 @@ type Deps = { bin?: string; spawn?: Spawn; signedIn?: (bin: string) => Promise<b
 
 // Queues a task for Claude. Returns false when Claude Code or Git is missing, or Claude Code is signed out: the task then
 // waits (with a note when signed out) and starts after Inloggen, or a client the user starts takes it.
+const SIGNED_OUT = "Wacht tot je inlogt bij Claude Code (MCP en AI-tools)";
+// `claude auth status` can say signed in while the login has expired; the run then stops with one of these.
+export const isSignedOut = (output: string) => /failed to authenticate|not logged in|claude (auth )?login|invalid api key|oauth token (has )?expired/i.test(output);
+
 export async function startTask(root: string, id: string, deps: Deps = {}): Promise<boolean> {
   const bin = deps.bin ?? findBin("claude");
   if (!bin || !(await readGit(root))) return false;
   if ((await (deps.signedIn ?? liveSignedIn)(bin)) === false) {
-    await waitNote(root, id, "Wacht tot je inlogt bij Claude Code (MCP en AI-tools)");
+    await waitNote(root, id, SIGNED_OUT);
     return false;
   }
   if (scheduled.has(id)) return true;
@@ -180,6 +184,12 @@ async function runTaskOnce(root: string, id: string, bin: string, run: Spawn): P
   const { code, output } = await child.done.finally(() => running.delete(id));
   let after = (await readTasks(root)).find((t) => t.id === id);
   if (after && (after.state === "queue" || after.state === "run")) after = (await reportTask(root, id, { failed: lastLine(output) || `Claude Code stopte zonder te melden (code ${code})` })).task;
+  // Signed out: not the task's fault. It waits again and starts after Inloggen, like a task sent while signed out.
+  if (after?.state === "failed" && code !== 0 && isSignedOut(output)) {
+    await retryTask(root, id);
+    await waitNote(root, id, SIGNED_OUT);
+    return;
+  }
   tellEnd(root, after);
   // The branch keeps the work; the folder only goes when the task finished with nothing uncommitted, so no edit is lost.
   // Delete and prune rather than `worktree remove`: on Windows git may not match a short (8.3) temp path to the worktree.

@@ -33,6 +33,11 @@ it("queues a task, runs it with steps, ends with a PR, and keeps a stopped task 
   expect(answer.closed).toBe("stopped");
   expect((await readTasks(root)).find((x) => x.id === b.id)?.state).toBe("stopped");
 
+  const c = await addTask(root, "Mislukt", "x");
+  await reportTask(root, c.id, { failed: "kapot" });
+  await stopTask(root, c.id); // Weghalen
+  expect((await readTasks(root)).find((x) => x.id === c.id)?.state).toBe("stopped");
+
   const late = await reportTask(root, a.id, { step: 1 });
   expect([late.closed, late.task.state]).toEqual(["finished", "pr"]); // a finished task is not restarted
 

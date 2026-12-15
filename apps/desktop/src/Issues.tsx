@@ -7,6 +7,7 @@ import { call } from "./sidecar.ts";
 import { TaskChip, TasksSection, taskOf, useTasks } from "./Tasks.tsx";
 import { promptData } from "@rigora/mcp/task-prompt";
 
+const BATCH = 20;
 export type LogLoad = { key: string } & ({ state: "loading" } | { state: "ready"; log: CiLog | null } | { state: "error"; message: string });
 
 export type IssuesLoad = { state: "loading" } | { state: "ready"; issues: Issue[] } | { state: "error"; message: string };
@@ -68,7 +69,8 @@ export function IssuesPage({
   const ignored = all.filter((i) => i.ignored);
   const errors = open.filter((i) => i.severity === "error");
   const free = (list: Issue[]) => list.filter((i) => !taskOf(tasks.load, i.key)); // an issue with a task is not sent twice
-  const toClaude = free(errors.length ? errors : open);
+  // One task with hundreds of issues is too much for one Claude run; the next click sends the next batch.
+  const toClaude = free(errors.length ? errors : open).slice(0, BATCH);
   const groups = tab === "open" ? ([["Fouten", errors], ["Waarschuwingen", open.filter((i) => i.severity === "warning")]] as const) : ([["Genegeerd", ignored]] as const);
 
   // Naar Claude: a task in the queue, and its prompt on the clipboard.
@@ -192,7 +194,7 @@ export function IssuesPage({
                       )}
                       {!i.ignored &&
                         (taskOf(tasks.load, i.key) ? (
-                          <TaskChip task={taskOf(tasks.load, i.key)!} />
+                          <TaskChip task={taskOf(tasks.load, i.key)!} onRetry={tasks.retry} />
                         ) : (
                           <Button variant="primary" className="min-w-26" aria-label={`Naar Claude: ${i.title}`} isDisabled={tasks.sending} onPress={() => send(i.title, [i])}>
                             Naar Claude

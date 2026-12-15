@@ -49,7 +49,7 @@ export const readTaskLog = async (root: string, id: string, max = 200): Promise<
 export async function sweepWorktrees(root: string): Promise<void> {
   const base = join(cacheDir(), "worktrees");
   const ids = new Set((await readTasks(root)).map((t) => t.id));
-  const ours = (await readdir(base).catch(() => [] as string[])).filter((n) => n.startsWith(prefixOf(root)) && !ids.has(n.slice(prefixOf(root).length).replace(/\.log$/, "")));
+  const ours = (await readdir(base).catch(() => [] as string[])).filter((n) => n.startsWith(prefixOf(root)) && !ids.has(n.slice(prefixOf(root).length).replace(/\.log$|-check$/, "")));
   for (const log of ours.filter((n) => n.endsWith(".log"))) await rm(join(base, log), { force: true }).catch(() => {});
   const gone = ours.filter((n) => !n.endsWith(".log"));
   for (const name of gone) {
@@ -63,7 +63,7 @@ export async function sweepWorktrees(root: string): Promise<void> {
 // hostile prompt: Claude may edit a script and then run it through `npm run` (decision 0035).
 export const allowedTools = (branch: string) => [
   "mcp__rigora",
-  ...["status", "diff", "log", "show", "add", "commit"].map((c) => `Bash(git ${c}:*)`),
+  ...["status", "diff", "log", "show", "add", "commit", "restore"].map((c) => `Bash(git ${c}:*)`),
   `Bash(git push -u origin ${branch})`,
   `Bash(git push origin ${branch})`,
   "Bash(gh pr create:*)",
@@ -99,8 +99,9 @@ Rigora heeft je zelf gestart; er kijkt niemand mee, dus vraag niets en kies zelf
 
 Zo werk je:
 - Installeer eerst de dependencies volgens de lockfile (bijvoorbeeld \`npm ci\` of \`pnpm install\`).
-- Toegestaan zijn: bestanden lezen en bewerken, \`git status/diff/log/show/add/commit\`, installeren, en de scripts uit package.json. Elk ander commando wordt geweigerd, ook als deel van een samengesteld commando. Probeer het dan niet op een andere manier.
+- Toegestaan zijn: bestanden lezen en bewerken, \`git status/diff/log/show/add/commit/restore\`, installeren, en de scripts uit package.json. Elk ander commando wordt geweigerd, ook als deel van een samengesteld commando. Probeer het dan niet op een andere manier.
 - Draai daarna lint, typecheck, tests en build, voor zover het project ze heeft, en los op wat jouw wijziging stukmaakt.
+- Laat niets ongecommit achter: zet bestanden die een build of installatie heeft veranderd terug met \`git restore\`.
 - Commit je werk, push met \`git push -u origin ${branch}\` en open de pull request als concept met \`gh pr create --draft\`. Kent de repository geen concepten, open dan een gewone. Merge niet en zet de PR niet zelf op klaar: dat doet Rigora na de eigen checks.
 - Gebruik in de PR-tekst geen regels die met # beginnen: Claude Code weigert het commando dan.
 - Zet in de PR-tekst per punt uit de opdracht: opgelost, niet opgelost (waarom) of bewust zo gelaten (waarom). Schrijf niet dat een check slaagt als je hem niet hebt gedraaid.
@@ -203,7 +204,7 @@ function enqueue(root: string, id: string, work: () => Promise<void>) {
 // When a project opens: a run Rigora started that is not running now was cut off by closing the app; waiting tasks start.
 export async function pickUpTasks(root: string, deps?: Deps): Promise<void> {
   for (const t of await readTasks(root)) {
-    if (t.state === "run" && t.branch === branchOf(t.id) && !scheduled.has(t.id)) await reportTask(root, t.id, { failed: "Onderbroken: Rigora werd gesloten. Het werk tot dan staat op de branch." });
+    if (t.state === "run" && (t.own || t.branch === branchOf(t.id)) && !scheduled.has(t.id)) await reportTask(root, t.id, { failed: "Onderbroken: Rigora werd gesloten. Het werk tot dan staat op de branch." });
     if (t.state === "queue") await startTask(root, t.id, deps);
     if (t.state === "check") enqueue(root, t.id, () => checkOnce(root, t.id, deps ?? {})); // cut off while Rigora checked: again
   }
@@ -230,6 +231,9 @@ async function baseOf(root: string): Promise<string> {
   const main = (await readGit(root))?.defaultBranch ?? "HEAD";
   return git(root, ["rev-parse", "--verify", "--quiet", `origin/${main}`]).then(() => `origin/${main}`, () => main);
 }
+
+// How many commits the task made; 1 when Git cannot tell, so it is checked.
+const aheadOf = (dir: string, base: string) => git(dir, ["rev-list", "--count", `${base}..HEAD`]).then((r) => Number(r.stdout), () => 1);
 
 // The task's folder. Opnieuw: the folder or branch of the last run is reused, so its work goes on.
 async function folderOf(root: string, id: string, base: string): Promise<string> {
@@ -258,7 +262,7 @@ async function runTaskOnce(root: string, id: string, bin: string, deps: Deps): P
   const branch = branchOf(id);
   const dir = await folderOf(root, id, await baseOf(root));
   // Running from here on, so no other client takes it as "next"; a stop click during `worktree add` ends it here.
-  if ((await reportTask(root, id, { start: true, branch }, "claude-code")).closed) return;
+  if ((await reportTask(root, id, { start: true, branch, own: true }, "claude-code")).closed) return;
   const log = logger(root, id);
   void log(`— ${new Date().toLocaleString("nl-NL")} gestart`);
   const child = (deps.spawn ?? liveSpawn)(bin, claudeArgs(root, branch), dir, runPrompt(task), log);
@@ -266,6 +270,11 @@ async function runTaskOnce(root: string, id: string, bin: string, deps: Deps): P
   const { code, output, status } = await child.done.finally(() => running.delete(id));
   await log("— Claude Code is gestopt");
   let after = (await readTasks(root)).find((t) => t.id === id);
+  // Claude ended well and left commits but forgot to report: the work counts, so Rigora looks up the PR and checks it.
+  if (after?.state === "run" && code === 0 && (await aheadOf(dir, await baseOf(root)))) {
+    const pr = (await (deps.gh ?? ghRun)(["pr", "view", branch, "--json", "url", "--jq", ".url"], dir).catch(() => "")).trim();
+    after = (await reportTask(root, id, { done: true, ...(pr && { pr }) })).task;
+  }
   if (after && (after.state === "queue" || after.state === "run")) after = (await reportTask(root, id, { failed: lastLine(output.replace(/^Klaar$/gm, "")) || `Claude Code stopte zonder te melden (code ${code})` })).task;
   // Signed out: not the task's fault. It waits again and starts after Inloggen, like a task sent while signed out.
   if (after?.state === "failed" && code !== 0 && isSignedOut(status ?? output)) {
@@ -273,47 +282,43 @@ async function runTaskOnce(root: string, id: string, bin: string, deps: Deps): P
     await waitNote(root, id, SIGNED_OUT);
     return;
   }
-  // Before the checks: a build may write files of its own, and those are not work to keep.
-  const clean = await isClean(dir);
-  if (after?.state === "check") after = await prove(root, after, dir, deps);
+  if (after?.state === "check") after = await prove(root, id, deps);
   tellEnd(root, after);
   // The branch keeps the work; the folder only goes when the task finished with nothing uncommitted, so no edit is lost.
   // Delete and prune rather than `worktree remove`: on Windows git may not match a short (8.3) temp path to the worktree.
   // Folders of drafts, failed and stopped runs stay; sweepWorktrees removes them once the task has left the list.
-  if ((after?.state === "pr" || after?.state === "done") && clean && existsSync(dir)) {
+  if ((after?.state === "pr" || after?.state === "done") && existsSync(dir) && (await isClean(dir))) {
     await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
     await git(root, ["worktree", "prune"]).catch(() => {});
   }
 }
 
 // Checks again without Claude. The folder stays: the user may have Claude Code open in it.
-async function checkOnce(root: string, id: string, deps: Deps): Promise<void> {
-  const task = (await readTasks(root)).find((t) => t.id === id);
-  if (task?.state !== "check") return;
-  tellEnd(root, await prove(root, task, await folderOf(root, id, await baseOf(root)), deps));
-}
+const checkOnce = async (root: string, id: string, deps: Deps): Promise<void> => tellEnd(root, await prove(root, id, deps));
 
-// Rigora's own checks (plan 0048), then the PR on klaar or back to concept. undefined: cut off by Stoppen or closing the app.
-async function prove(root: string, task: ClaudeTask, dir: string, deps: Deps): Promise<ClaudeTask | undefined> {
-  const { id } = task;
+// Rigora's own checks (plan 0048), then the PR on klaar or back to concept. undefined: stopped, or cut off by closing the app.
+async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask | undefined> {
+  const stop = new AbortController();
+  running.set(id, () => stop.abort()); // before anything else, so no click on Stoppen falls in between
   const branch = branchOf(id);
-  const base = await baseOf(root);
   const log = logger(root, id);
   const end = async (state: "pr" | "done" | "draft", note?: string, checks?: ClaudeTask["checks"]) => {
     await log(state === "draft" ? `Rigora: concept, ${note}` : "Rigora: klaar");
     return updateCheck(root, id, { state, note, checks });
   };
-  const ahead = await git(dir, ["rev-list", "--count", `${base}..HEAD`]).then((r) => Number(r.stdout), () => 1);
-  if (!ahead && (await isClean(dir))) return end("done"); // nothing was changed, so there is nothing to prove
-  const stop = new AbortController();
-  running.set(id, () => stop.abort());
   try {
+    const task = (await readTasks(root)).find((t) => t.id === id);
+    if (task?.state !== "check") return undefined;
+    const base = await baseOf(root);
+    const dir = await folderOf(root, id, base);
+    if (!(await aheadOf(dir, base)) && (await isClean(dir))) return await end("done"); // nothing was changed, so there is nothing to prove
     const say = async (line: string, now?: string) => {
       if (stop.signal.aborted) return;
       await log(line);
       if (now) await updateCheck(root, id, { note: now });
     };
-    const { checks, open } = await verifyTask(dir, { base, branch, pr: !!task.pr }, say, deps.pkg, stop.signal);
+    const prefix = (await git(root, ["rev-parse", "--show-prefix"])).stdout.trim();
+    const { checks, open } = await verifyTask(dir, { base, branch, pr: !!task.pr, prefix }, say, deps.pkg, stop.signal);
     if (stop.signal.aborted) return undefined;
     // The branch, not what Claude reported as PR: a value from a client never becomes an argument of gh.
     const mark = (...undo: string[]) => (deps.gh ?? ghRun)(["pr", "ready", branch, ...undo], dir);

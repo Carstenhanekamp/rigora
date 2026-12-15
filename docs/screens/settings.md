@@ -74,7 +74,7 @@ Notifications of the operating system (macOS Notification Center, Windows, the L
 | Switch | When | How Rigora notices |
 |---|---|---|
 | Een build mislukt | the CI of a branch turns *failed* (a new failing head, or it passed before) | while a project is open, GitHub through `gh` every 5 minutes; the first look after opening is the baseline, so old failures are not repeated |
-| Claude klaar is met een taak | a task Rigora started with *Naar Claude* ends in *Klaar voor review*, *Klaar* or *Mislukt* | when the Claude Code run exits; no polling |
+| Claude klaar is met een taak | a task Rigora started with *Naar Claude* ends in *Klaar voor review*, *Klaar*, *Jij bent aan zet* or *Mislukt* | when Rigora has checked it; no polling |
 | Er een beveiligingsissue met ernst hoog is | a scan finds a new finding of severity high or critical that is not ignored | compared with the findings before the scan |
 | Een domein of certificaat bijna verloopt | the Domeinen warning: registration within 30 days, certificate within 14 (most certificates renew themselves at 30) | the cached check, read hourly and refreshed once a day; each expiry date is told once |
 

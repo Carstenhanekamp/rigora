@@ -20,12 +20,12 @@ export type ScriptResult = { script: string; ok: boolean; place?: string; tail: 
 export type RunScript = (pm: string, script: string, cwd: string, signal?: AbortSignal) => Promise<{ code: number; output: string }>;
 
 // The whole tree: a package manager starts tsc, vitest and Next. Unix: its own process group; Windows: taskkill /T.
-export const killTree = (pid: number | undefined) => {
+export const killTree = (pid: number | undefined, signal: "SIGTERM" | "SIGKILL" = "SIGTERM") => {
   if (!pid) return;
   if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true });
   else
     try {
-      process.kill(-pid, "SIGTERM");
+      process.kill(-pid, signal);
     } catch {}
 };
 
@@ -39,17 +39,25 @@ export const runPackage = (pm: string, args: string[], cwd: string, signal?: Abo
     let output = "";
     const add = (chunk: string) => void (output = (output + chunk).slice(-1024 * 1024));
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", add);
-    const stop = () => killTree(child.pid);
-    const timer = setTimeout(stop, 10 * 60_000);
-    if (signal?.aborted) stop();
-    signal?.addEventListener("abort", stop, { once: true });
     const end = (code: number, more = "") => {
-      clearTimeout(timer);
+      for (const t of timers) clearTimeout(t);
       signal?.removeEventListener("abort", stop);
+      child.stdout.destroy(); // a child that left the process group may still hold the pipe
+      child.stderr.destroy();
       resolve({ code, output: output + more });
     };
+    // Asks first, then forces, and never waits for what does not go.
+    const stop = () => {
+      killTree(child.pid);
+      timers.push(setTimeout(() => (killTree(child.pid, "SIGKILL"), end(1, "\nGestopt")), 3000));
+    };
+    const timers = [setTimeout(stop, 10 * 60_000)];
+    if (signal?.aborted) stop();
+    signal?.addEventListener("abort", stop, { once: true });
     child.on("error", (e: NodeJS.ErrnoException) => end(127, e.code === "ENOENT" ? `${pm} niet gevonden` : e.message));
     child.on("close", (code) => end(code ?? 1));
+    // Ended, but a process it left behind holds the output: do not wait for that one.
+    child.on("exit", (code) => timers.push(setTimeout(() => end(code ?? 1), 2000)));
   });
 
 const liveRun: RunScript = (pm, script, cwd, signal) => runPackage(pm, ["run", script], cwd, signal);

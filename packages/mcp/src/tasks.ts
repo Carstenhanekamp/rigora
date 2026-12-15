@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { join } from "node:path";
-import { branchOf, newTaskId, oneLine, TASK_ID, taskPrompt } from "./taskPrompt.ts";
+import { newTaskId, oneLine, TASK_ID, taskPrompt } from "./taskPrompt.ts";
 
 export { taskPrompt };
 
@@ -24,7 +24,8 @@ export async function readTasks(root: string): Promise<ClaudeTask[]> {
       throw e;
     },
   );
-  return all.filter((t) => OPEN.has(t.state) || Date.now() - t.updated < WEEK); // finished tasks fade out after a week
+  // A draft waits for the user, so it stays until Weghalen.
+  return all.filter((t) => OPEN.has(t.state) || t.state === "draft" || Date.now() - t.updated < WEEK); // finished tasks fade out after a week
 }
 
 const save = (root: string, tasks: ClaudeTask[]) => writeJson(tasksFile(root), tasks);
@@ -90,7 +91,7 @@ export const retryTask = (root: string, id: string): Promise<ClaudeTask> =>
     const task = tasks.find((t) => t.id === id);
     if (!task) throw new Error(`Geen taak ${id}`);
     if (task.state !== "failed" && task.state !== "stopped") throw new Error("Alleen een mislukte of gestopte taak kan opnieuw");
-    for (const k of ["note", "steps", "done", "pr", "checks"] as const) delete task[k];
+    for (const k of ["note", "steps", "done", "pr", "checks", "branch", "own"] as const) delete task[k];
     Object.assign(task, { state: "queue", updated: Date.now() });
     await save(root, tasks);
     return task;
@@ -129,7 +130,8 @@ export const updateCheck = (root: string, id: string, change: Partial<Pick<Claud
     return task;
   });
 
-export type TaskReport = { start?: boolean; steps?: string[]; step?: number; done?: boolean; pr?: string; branch?: string; failed?: string };
+// own: only Rigora sets it; rigora_task has no such field.
+export type TaskReport = { own?: boolean; start?: boolean; steps?: string[]; step?: number; done?: boolean; pr?: string; branch?: string; failed?: string };
 
 // What a client tells about a task. A stopped or finished task does not change: the answer says so.
 export const reportTask = (root: string, id: string, report: TaskReport, client?: string): Promise<{ task: ClaudeTask; closed?: "stopped" | "finished" }> =>
@@ -145,9 +147,10 @@ async function reportOne(root: string, id: string, report: TaskReport, client?: 
     delete task.note; // a wait note no longer applies
   }
   if (typeof report.step === "number") Object.assign(task, { state: "run", done: Math.max(0, Math.min(report.step, task.steps?.length ?? report.step)) });
-  if (report.branch) task.branch = oneLine(report.branch);
-  // On a branch Rigora made, done means Rigora checks it first (plan 0048).
-  if (report.done) Object.assign(task, { state: task.branch === branchOf(id) ? "check" : report.pr ? "pr" : "done", done: task.steps?.length ?? task.done, ...(report.pr ? { pr: oneLine(report.pr) } : {}) });
+  if (report.branch && !task.own) task.branch = oneLine(report.branch);
+  if (report.own) task.own = true;
+  // In a run Rigora started, done means Rigora checks it first (plan 0048).
+  if (report.done) Object.assign(task, { state: task.own ? "check" : report.pr ? "pr" : "done", done: task.steps?.length ?? task.done, ...(report.pr ? { pr: oneLine(report.pr) } : {}) });
   if (report.failed) Object.assign(task, { state: "failed", note: oneLine(report.failed) });
   Object.assign(task, { updated: Date.now(), ...(client ? { client } : {}) });
   await save(root, tasks);

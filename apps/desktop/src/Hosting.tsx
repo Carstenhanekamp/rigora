@@ -139,7 +139,7 @@ function MoveSteps({ project, move, onData, onProblem }: { project: Project; mov
       <ol className="m-0 mt-1.5 list-none p-0">
         {move.steps.map((s) => {
           const task = s.id === "ready" || s.id === "parallel" || s.id === "data" ? taskOf(tasks.load, `hosting:move:${move.started}:${s.id}`) : undefined;
-          const state = s.state === "open" && task && task.state !== "failed" ? "bezig" : s.state;
+          const state = s.state === "open" && task && task.state !== "failed" && task.state !== "draft" ? "bezig" : s.state;
           const marked = move.done.includes(s.id);
           return (
             <li key={s.id} className="flex items-start gap-2.5 border-b border-line py-2 last:border-0">

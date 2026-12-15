@@ -22,3 +22,16 @@ it("says so when the package manager is missing", async () => {
   expect(code).not.toBe(0);
   if (process.platform !== "win32") expect(output).toBe("geen-pakketbeheer niet gevonden");
 });
+
+// A process group is a Unix idea; on Windows taskkill /F ends the tree at once.
+it.skipIf(process.platform === "win32")("never hangs on a script that ignores the signal or leaves a process behind", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rigora-hang-"));
+  writeFileSync(join(root, "deaf.mjs"), `process.on("SIGTERM", () => {}); setTimeout(() => {}, 60_000);`);
+  writeFileSync(join(root, "left.mjs"), `import { spawn } from "node:child_process"; spawn(process.execPath, ["-e", "setTimeout(() => {}, 12_000)"], { detached: true, stdio: "inherit" }).unref(); console.log("klaar");`);
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 800);
+  const start = Date.now();
+  expect((await runPackage(process.execPath, ["deaf.mjs"], root, stop.signal)).code).not.toBe(0);
+  expect(await runPackage(process.execPath, ["left.mjs"], root)).toMatchObject({ code: 0, output: "klaar\n" });
+  expect(Date.now() - start).toBeLessThan(10_000);
+}, 30_000);

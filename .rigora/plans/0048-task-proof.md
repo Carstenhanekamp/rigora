@@ -15,12 +15,12 @@ Asked for by the user: every PR of *Naar Claude* starts as a draft, Rigora itsel
 ## Data
 
 - `ClaudeTaskState` gets `check` (Rigora checks the branch) and `draft` (the user is next). `ClaudeTask.checks?: { name, ok, before?, place? }[]`.
-- `done` from Claude on a branch Rigora made (`rigora/<id>`) gives `check`, not `pr` or `done`. `settleTask` writes the end state.
-- `packages/mcp/src/verifyTask.ts`, in the task's own worktree:
+- `done` from Claude in a run Rigora started (`own`) gives `check`, not `pr` or `done`. `settleTask` writes the end state.
+- `packages/mcp/src/verifyTask.ts`, on the pushed commit in a temporary worktree (`<task folder>-check`):
   1. nothing uncommitted, and the commit on GitHub is the one in the folder (with a PR)
   2. install from the lockfile
   3. the scripts in `package.json`: lint, typecheck, unit tests, build; one after another
-  4. a script that fails runs once more on the commit before the task, in a temporary worktree. Fails there too: shown as *faalde al*, does not hold the PR back.
+  4. a script that fails runs once more on the commit before the task. Fails there too: shown as *faalde al*, does not hold the PR back.
 - Nothing open and at least one script green: `gh pr ready`, state `pr` (or `done` without a PR). Else `gh pr ready --undo`, state `draft`, `note` with what is open.
 - A branch with no commits: `done`, no checks.
 - Cut off while checking (app closed): the checks start again when the project opens. *Stoppen* ends the running script.
@@ -36,7 +36,7 @@ Install first; which commands are allowed; `gh pr create --draft` (a normal PR w
 
 ## Screen
 
-*Bij Claude* and *Taken bij Claude*: *Rigora controleert* with the script that runs, *Jij bent aan zet* with what is open and *Opnieuw controleren* and *Weghalen*. Notification: *jij bent aan zet*.
+*Bij Claude* and *Taken bij Claude*: *Rigora controleert* with the script that runs, *Jij bent aan zet* with what is open. *Bij Claude* has *Opnieuw controleren* and *Weghalen*. Notification: *jij bent aan zet*.
 
 ## Done when
 

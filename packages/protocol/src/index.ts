@@ -217,6 +217,7 @@ export interface ClaudeTask {
   prompt: string; // what the client gets from rigora_task
   issues: string[]; // Issue.key of the issues it handles
   state: ClaudeTaskState;
+  own?: boolean; // Rigora started this run, so Rigora checks it and the client cannot change its branch
   client?: string; // the MCP client that reported, e.g. "claude-code"
   steps?: string[];
   done?: number; // steps finished

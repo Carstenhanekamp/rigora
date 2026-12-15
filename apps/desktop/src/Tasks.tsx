@@ -312,7 +312,10 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
             {rest.map((t) => (
               <li key={t.id} className="flex items-center gap-2.5 px-1 py-2">
                 <TaskDot state={t.state} />
-                <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{t.title}</span>
+                  {(t.state === "check" || t.state === "draft") && t.note && <span className="block truncate text-(length:--text-sm) text-fg-2">{t.note}</span>}
+                </span>
                 {t.pr && t.state === "pr" ? <PrButton pr={t.pr} /> : <span className="text-(length:--text-sm) text-fg-2">{STATE_LABEL[t.state]}</span>}
               </li>
             ))}

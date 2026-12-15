@@ -1,7 +1,7 @@
-import { cachedRun, createBranch, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveWeb, readCiLog, readCommitFiles, readGit, readGitOverview, SCANNERS, secretOf, testKey, type Scanner } from "@rigora/adapters";
+import { cachedRun, changedFiles, createBranch, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveWeb, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, SCANNERS, secretOf, testKey, type Scanner } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
-import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
+import { addEnvironment, applyStaging, deployToStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
 import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigora/mcp";
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
@@ -111,6 +111,7 @@ const methods: Record<string, Handler> = {
   },
   "index.status": async () => status,
   "structure.get": async () => index?.structure() ?? null,
+  "structure.changed": async () => (root ? changedFiles(root, (await readGitOverview(root, gh).catch(() => undefined))?.defaultBranch ?? "main") : []),
   "components.get": async () => index?.componentInfo() ?? null,
   "preview.build": async (params) => {
     const dir = projectRoot();
@@ -183,6 +184,7 @@ const methods: Record<string, Handler> = {
   },
   // Decisions are the Markdown files in .rigora/memory; the memory slice reads them in full.
   "git.files": async (params) => (root ? readCommitFiles(root, String(params?.hash ?? "")) : []),
+  "git.diff": async (params) => readCommitDiff(projectRoot(), String(params?.hash ?? "")),
   "git.branch": async (params) => {
     const dir = projectRoot();
     const local = await readGit(dir);
@@ -336,6 +338,12 @@ const methods: Record<string, Handler> = {
     const steps = await applyStaging(dir, plan, { branch: String(c.branch ?? ""), target: c.target, ...(typeof c.url === "string" && c.url ? { url: c.url } : {}), protect: c.protect === true, review: c.review === true }, ghRun);
     gh.clear();
     return { steps, env: plan.env };
+  },
+  // Uitrollen naar staging: a merge on GitHub, only on the user's click.
+  "staging.deploy": async (params) => {
+    const message = await deployToStaging(projectRoot(), String(params?.staging ?? ""), String(params?.branch ?? ""), ghRun);
+    gh.clear();
+    return message;
   },
   "hosting.get": async () => (root ? readHosting(root, (await readGitOverview(root, gh).catch(() => undefined))?.defaultBranch, gh) : null),
   "hosting.add": async (params) => {

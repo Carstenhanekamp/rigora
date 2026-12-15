@@ -172,6 +172,7 @@ export function formatGit(o: GitOverview, branch?: string, now = Date.now()): st
     if (!b) throw new Error(`No branch "${branch}". Branches: ${o.branches.map((x) => x.name).join(", ")}`);
     const lines = [`${b.name} · ${b.ahead} ahead, ${b.behind} behind ${o.defaultBranch}${b.ci ? ` · ${ciText[b.ci]}` : ""}`];
     if (b.pr) lines.push(`PR #${b.pr.number} ${b.pr.title}${b.pr.draft ? " (draft)" : b.pr.ready ? " (ready to merge)" : ""}  ${b.pr.url}`);
+    if (b.preview) lines.push(`Preview ${b.preview}`);
     const commits = o.commits.filter((c) => c.lane === b.name).slice(0, 20);
     if (!commits.length) lines.push(`Last commit: ${b.head.slice(0, 7)}  ${b.subject}  ${by(b.who, b.author)}  ${age(b.date, now)}`);
     for (const c of commits) lines.push(`${c.hash.slice(0, 7)}  ${c.subject}  ${by(c.who, c.author)}  ${age(c.date, now)}`);
@@ -192,7 +193,7 @@ export function formatGit(o: GitOverview, branch?: string, now = Date.now()): st
   const MAX = 10;
   for (const b of o.branches.slice(0, MAX))
     lines.push(
-      [b.name, `${b.subject} (${age(b.date, now)}, ${by(b.who, b.author)})`, b.ci && ciText[b.ci], b.pr && `PR #${b.pr.number}${b.pr.ready ? " ready" : ""}`].filter(Boolean).join("  "),
+      [b.name, `${b.subject} (${age(b.date, now)}, ${by(b.who, b.author)})`, b.ci && ciText[b.ci], b.pr && `PR #${b.pr.number}${b.pr.ready ? " ready" : ""}`, b.preview && `preview ${b.preview}`].filter(Boolean).join("  "),
     );
   if (o.branches.length > MAX) lines.push(`… ${o.branches.length - MAX} more, newest first; ask for one with branch`);
   return lines.join("\n");
@@ -311,7 +312,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_git",
     {
       description:
-        "Branches, open pull requests and CI of the project's Git repository: without a branch, one line per branch with its last commit, CI and pull request; with a branch, its pull request and last 20 commits; with a branch and ci_log, the error lines of its latest failed CI run.",
+        "Branches, open pull requests and CI of the project's Git repository: without a branch, one line per branch with its last commit, CI, pull request and preview address; with a branch, its pull request and last 20 commits; with a branch and ci_log, the error lines of its latest failed CI run.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         branch: z.string().optional().describe("Branch name for its commits"),
@@ -701,7 +702,7 @@ export { connectClient, loginClaude, mcpTools, readMcpOverview } from "./clients
 export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { createDraft, formatBlog, formatPost, readBlog, readPost, readTemplates, savePost } from "./blog.ts";
-export { applyStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
+export { applyStaging, deployToStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";
 export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";
 export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, STEPS, stepLabel, syncAgents } from "./workflow.ts";

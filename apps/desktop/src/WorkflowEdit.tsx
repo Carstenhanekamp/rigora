@@ -1,6 +1,6 @@
-import { folderOf, renderSkill } from "@rigora/mcp/skill-text";
+import { applyTemplate, folderOf, kindOf, renderSkill, stepOfSkill, templateOf, TEMPLATES, templateSteps, type TemplateKind } from "@rigora/mcp/skill-text";
 import type { FailRule, Project, WorkflowEditData, WorkflowStep } from "@rigora/protocol";
-import { Button, PanelSkeleton, PanelState, Segmented, Switch, TopBar } from "@rigora/ui";
+import { Button, Dialog, PanelSkeleton, PanelState, Segmented, Switch, TopBar } from "@rigora/ui";
 import { useEffect, useState } from "react";
 import { call } from "./sidecar.ts";
 
@@ -49,6 +49,7 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
   const [saved, setSaved] = useState(false);
+  const [ask, setAsk] = useState<TemplateKind>(); // a template that would replace checks the user changed
 
   const fetch = () =>
     call<WorkflowEditData | null>("workflow.steps").then(
@@ -80,15 +81,11 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
       setBusy(false);
     }
   };
-  const template = async () => {
-    try {
-      const steps = await call<WorkflowStep[]>("workflow.template");
-      setDraft({ base: d?.base ?? [], steps });
-      setSel(0);
-    } catch (e) {
-      setFailed((e as Error).message);
-    }
-  };
+  const catalog = data?.catalog ?? [];
+  const template = () => (setDraft({ base: d?.base ?? [], steps: templateSteps(catalog, kindOf(project)) }), setSel(0));
+  // Sjabloon (plan 0045): only the editor state changes; Opslaan writes, Herstellen undoes.
+  const active = d && templateOf(d.steps, catalog, kindOf(project));
+  const apply = (kind: TemplateKind) => d && (edit(applyTemplate(d.steps, templateSteps(catalog, kind))), setAsk(undefined));
   const addStep = () => {
     if (!d) return;
     const taken = new Set(d.steps.map((s) => s.folder));
@@ -99,7 +96,6 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
     setSel(d.steps.length);
   };
 
-  const catalog = data?.catalog ?? [];
   const status = failed ?? (dirty ? "Niet opgeslagen" : saved ? "Opgeslagen · nog niet gecommit" : "Gesynchroniseerd");
 
   return (
@@ -157,6 +153,17 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
                 </svg>
                 Stap toevoegen
               </Button>
+              <label className="mt-4 px-2.5">
+                <span className={label}>Sjabloon</span>
+                <select value={active ?? ""} disabled={!d.steps.some((s) => Object.hasOwn(stepOfSkill, s.folder.toLowerCase()))} onChange={(e) => (active ? apply(e.target.value as TemplateKind) : setAsk(e.target.value as TemplateKind))} className={field}>
+                  {!active && <option value="">Eigen checks</option>}
+                  {TEMPLATES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </nav>
 
             <section aria-label="Stap bewerken" className={`${card} min-w-0 flex-[999_1_420px]`}>
@@ -248,6 +255,15 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
           </>
         )}
       </div>
+      <Dialog title="Checks vervangen?" isOpen={ask !== undefined} onClose={() => setAsk(undefined)}>
+        <p className="mt-2 mb-0 text-fg-2">Je stappen hebben eigen checks. {TEMPLATES.find((t) => t.id === ask)?.label} vervangt de checks van Ontwerpen tot Uitrollen; regels en andere velden blijven. Herstellen maakt het ongedaan zolang je niet opslaat.</p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button onPress={() => setAsk(undefined)}>Annuleren</Button>
+          <Button variant="primary" onPress={() => ask && apply(ask)}>
+            Vervangen
+          </Button>
+        </div>
+      </Dialog>
     </>
   );
 }

@@ -99,3 +99,50 @@ export const folderOf = (name: string) =>
     .replace(/^-|-$/g, "")
     .slice(0, 40) || "stap";
 
+
+// Templates per kind of project (plan 0045): the same five steps, with the checks that fit. Only scripts the project has (the catalog).
+export type TemplateKind = "payload" | "frontend" | "api";
+export const TEMPLATES: { id: TemplateKind; label: string; build: boolean; e2e: boolean; payloadTypes: boolean }[] = [
+  { id: "payload", label: "Next.js + Payload", build: true, e2e: true, payloadTypes: true },
+  { id: "frontend", label: "Alleen frontend", build: true, e2e: true, payloadTypes: false },
+  { id: "api", label: "API-service", build: false, e2e: false, payloadTypes: false },
+];
+// shortcut: the index only knows Next.js, so a Vite or Remix frontend gets API-service; add frameworks to the index when that bites.
+export const kindOf = (p: { framework: string; payload: boolean }): TemplateKind => (p.payload ? "payload" : p.framework === "nextjs" ? "frontend" : "api");
+
+// Skill folders by their place in the five steps, English or Dutch names.
+export const stepOfSkill: Record<string, number> = { design: 0, ontwerpen: 0, build: 1, bouwen: 1, check: 2, checken: 2, test: 3, testen: 3, ship: 4, uitrollen: 4 };
+const placeOf = (s: WorkflowStep) => (Object.hasOwn(stepOfSkill, s.folder.toLowerCase()) ? stepOfSkill[s.folder.toLowerCase()] : -1);
+
+// The standard workflow (board WerkwijzeBewerken) for the kind of project.
+export function templateSteps(catalog: WorkflowEditData["catalog"], kind: TemplateKind = "frontend"): WorkflowStep[] {
+  const t = TEMPLATES.find((x) => x.id === kind) ?? TEMPLATES[1];
+  const has = (...ids: string[]) => ids.filter((id) => catalog.some((c) => c.id === id));
+  const script = (...names: string[]) => names.map((n) => `script:${n}`).filter((id) => catalog.some((c) => c.id === id)).slice(0, 1);
+  const keep = () => ({ meta: [], checks: [], extra: "" });
+  const types = script("typecheck", "type-check", "check-types", "tsc");
+  return [
+    { folder: "ontwerpen", name: "Ontwerpen", when: "Bij elke nieuwe feature, voordat er code geschreven wordt", on: true, rules: ["Schrijf een plan in .rigora/plans/ met doel, schermen, bestanden en datamodel", "Hergebruik bestaande componenten; zoek ze op met rigora_list_components", "Leg echte keuzes vast met rigora_log_decision", "Laat het plan goedkeuren voordat je code schrijft"], checks: [], approve: true, keep: keep() },
+    { folder: "bouwen", name: "Bouwen", when: "Na een goedgekeurd plan", on: true, rules: ["Maak een eigen branch vanaf main", "Commit in kleine stappen met duidelijke berichten", "Werk de stap in het plan bij"], checks: [...(t.payloadTypes ? script("generate:types") : []), ...types], fail: "warn", approve: false, keep: keep() },
+    { folder: "checken", name: "Checken", when: "Na het bouwen, voordat iemand de code bekijkt", on: true, rules: ["Open een concept-PR, zodat er een preview komt", "Draai de checks en de beveiligingsscans", "Lees de diff zelf door voordat je hem aanbiedt"], checks: [...types, ...script("lint"), ...(t.build ? script("build") : []), ...has("semgrep", "gitleaks", "osv", "security-review")], fail: "fix", tries: 3, approve: false, keep: keep() },
+    { folder: "testen", name: "Testen", when: "Na groene checks, op de preview en op staging", on: true, rules: ["Draai de unit-tests", ...(t.e2e ? ["Draai de e2e-tests op staging"] : []), "Test handmatig de belangrijkste flow"], checks: [...script("test", "test:unit"), ...(t.e2e ? script("e2e", "test:e2e") : [])], fail: "fix", tries: 2, approve: false, keep: keep() },
+    { folder: "uitrollen", name: "Uitrollen", when: "Als alle checks en tests groen zijn", on: true, rules: ["Zet de concept-PR op klaar voor review", "Merge na goedkeuring en groene checks", "Controleer productie na de uitrol"], checks: has("review"), fail: "block", approve: true, keep: keep() },
+  ];
+}
+
+// Sets the template's checks on the steps in the same place; every other field stays. Without steps: the whole template.
+export function applyTemplate(steps: WorkflowStep[], template: WorkflowStep[]): WorkflowStep[] {
+  if (!steps.length) return template;
+  return steps.map((s) => (placeOf(s) >= 0 ? { ...s, checks: template[placeOf(s)].checks } : s));
+}
+
+// The template whose checks the steps have (the preferred one first), or undefined when they were changed or no step has a known place.
+export function templateOf(steps: WorkflowStep[], catalog: WorkflowEditData["catalog"], prefer?: TemplateKind): TemplateKind | undefined {
+  if (!steps.some((s) => placeOf(s) >= 0)) return undefined;
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const fits = TEMPLATES.map((t) => t.id).filter((k) => {
+    const t = templateSteps(catalog, k);
+    return steps.every((s) => placeOf(s) < 0 || same(s.checks, t[placeOf(s)].checks));
+  });
+  return prefer && fits.includes(prefer) ? prefer : fits[0];
+}

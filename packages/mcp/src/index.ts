@@ -14,6 +14,7 @@ import { blogDraftAnswer, blogSecret, line, formatBlog, formatPost, formatTempla
 import { formatHosting, readHosting } from "./hosting.ts";
 import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts";
 import { formatPackages, readPackages } from "./packages.ts";
+import { kindOf, readSteps, templateOf, TEMPLATES } from "./skills.ts";
 import { formatWorkflow, readWorkflow } from "./workflow.ts";
 import { formatTask, formatTasks, readTasks, reportTask, taskPrompt } from "./tasks.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
@@ -520,7 +521,10 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
       try {
         const project = await readProject(resolve(cwd, path ?? "."));
         const overview = await readGit(project.path).catch(() => undefined);
-        return text(formatWorkflow(await readWorkflow(project.path, overview), feature));
+        const edit = feature ? undefined : await readSteps(project.path);
+        const kind = edit && templateOf(edit.steps, edit.catalog, kindOf(project));
+        const template = !edit?.steps.length ? undefined : kind ? TEMPLATES.find((t) => t.id === kind)!.label : "none, own checks";
+        return text(formatWorkflow(await readWorkflow(project.path, overview), feature, template));
       } catch (error) {
         return failure(error);
       }

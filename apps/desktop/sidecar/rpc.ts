@@ -8,7 +8,7 @@ import { readBing, readFindability, readFindabilityReports, refreshFindability, 
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { addTask, killTask, onTaskEnd, pickUpTasks, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
-import { claudeState, connectClient, isStale, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
+import { claudeState, connectClient, isStale, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
@@ -360,7 +360,6 @@ const methods: Record<string, Handler> = {
     return readWorkflow(dir, await readGitOverview(dir, gh).catch(() => undefined));
   },
   "workflow.steps": async () => (root ? readSteps(root) : null),
-  "workflow.template": async () => templateSteps(projectRoot()),
   // Opslaan (plan 0013): the changed SKILL.md files, the order and the AGENTS.md block; no commit (decision 0016).
   "workflow.save": async (params) => {
     const dir = projectRoot();

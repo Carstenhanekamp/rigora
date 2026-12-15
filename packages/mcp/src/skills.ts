@@ -4,13 +4,13 @@ import type { WorkflowEditData, WorkflowStep } from "@rigora/protocol";
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { parseSkill, renderSkill } from "./skillText.ts";
+import { parseSkill, renderSkill, stepOfSkill } from "./skillText.ts";
 
-export { folderOf, parseSkill, renderSkill } from "./skillText.ts";
+export { applyTemplate, folderOf, kindOf, parseSkill, renderSkill, templateOf, templateSteps, TEMPLATES, type TemplateKind } from "./skillText.ts";
 
 // Werkwijze bewerken (plan 0013): SKILL.md as fields and back. Text the editor does not know is kept.
 
-const SCRIPT_LABELS: Record<string, string> = { lint: "Lint", typecheck: "Typecheck", "type-check": "Typecheck", "check-types": "Typecheck", tsc: "Typecheck", test: "Unit-tests", "test:unit": "Unit-tests", e2e: "E2e-tests", "test:e2e": "E2e-tests" };
+const SCRIPT_LABELS: Record<string, string> = { lint: "Lint", typecheck: "Typecheck", "type-check": "Typecheck", "check-types": "Typecheck", tsc: "Typecheck", test: "Unit-tests", "test:unit": "Unit-tests", e2e: "E2e-tests", "test:e2e": "E2e-tests", build: "Build", "generate:types": "Payload-types" };
 const FIXED = [
   { id: "semgrep", label: "Code-scan", command: "semgrep scan" },
   { id: "gitleaks", label: "Geheimen-scan", command: "gitleaks detect" },
@@ -26,7 +26,6 @@ export async function checkCatalog(root: string): Promise<WorkflowEditData["cata
 }
 
 // Skill folders in step order, English or Dutch names; workflow.order in the config wins.
-const stepOfSkill: Record<string, number> = { design: 0, ontwerpen: 0, build: 1, bouwen: 1, check: 2, checken: 2, test: 3, testen: 3, ship: 4, uitrollen: 4 };
 export async function skillOrder(root: string, folders: string[]): Promise<string[]> {
   const saved = (await readConfig(root)).workflow as { order?: unknown } | undefined;
   const order = Array.isArray(saved?.order) ? saved.order.filter((x): x is string => typeof x === "string") : [];
@@ -65,20 +64,4 @@ export async function saveSteps(root: string, steps: WorkflowStep[], changed: st
   }
   for (const s of writes) await writeText(join(skillsDir(root), s.folder, "SKILL.md"), renderSkill(s, catalog));
   await updateConfig(root, "workflow", (w) => ({ ...(w && typeof w === "object" ? w : {}), order: folders }));
-}
-
-// The standard workflow (board WerkwijzeBewerken) for a project without skills.
-export async function templateSteps(root: string): Promise<WorkflowStep[]> {
-  const catalog = await checkCatalog(root);
-  const has = (...ids: string[]) => ids.filter((id) => catalog.some((c) => c.id === id));
-  const script = (...names: string[]) => names.map((n) => `script:${n}`).filter((id) => catalog.some((c) => c.id === id)).slice(0, 1);
-  const keep = () => ({ meta: [], checks: [], extra: "" });
-  const types = script("typecheck", "type-check", "check-types", "tsc");
-  return [
-    { folder: "ontwerpen", name: "Ontwerpen", when: "Bij elke nieuwe feature, voordat er code geschreven wordt", on: true, rules: ["Schrijf een plan in .rigora/plans/ met doel, schermen, bestanden en datamodel", "Hergebruik bestaande componenten; zoek ze op met rigora_list_components", "Leg echte keuzes vast met rigora_log_decision", "Laat het plan goedkeuren voordat je code schrijft"], checks: [], approve: true, keep: keep() },
-    { folder: "bouwen", name: "Bouwen", when: "Na een goedgekeurd plan", on: true, rules: ["Maak een eigen branch vanaf main", "Commit in kleine stappen met duidelijke berichten", "Werk de stap in het plan bij"], checks: types, fail: "warn", approve: false, keep: keep() },
-    { folder: "checken", name: "Checken", when: "Na het bouwen, voordat iemand de code bekijkt", on: true, rules: ["Open een concept-PR, zodat er een preview komt", "Draai de checks en de beveiligingsscans", "Lees de diff zelf door voordat je hem aanbiedt"], checks: [...types, ...script("lint"), ...has("semgrep", "gitleaks", "osv", "security-review")], fail: "fix", tries: 3, approve: false, keep: keep() },
-    { folder: "testen", name: "Testen", when: "Na groene checks, op de preview en op staging", on: true, rules: ["Draai de unit-tests", "Draai de e2e-tests op staging", "Test handmatig de belangrijkste flow"], checks: [...script("test", "test:unit"), ...script("e2e", "test:e2e")], fail: "fix", tries: 2, approve: false, keep: keep() },
-    { folder: "uitrollen", name: "Uitrollen", when: "Als alle checks en tests groen zijn", on: true, rules: ["Zet de concept-PR op klaar voor review", "Merge na goedkeuring en groene checks", "Controleer productie na de uitrol"], checks: has("review"), fail: "block", approve: true, keep: keep() },
-  ];
 }

@@ -5,13 +5,15 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { openUrl } from "./editor.ts";
 import { KEY_SERVICES, readKey, type KeyId, type KeyService } from "./keys.ts";
+import { NotificationSettings } from "./NotificationSettings.tsx";
 import { profileLabel } from "./Mcp.tsx";
 import { applyAppearance, loadSettings, resolveMotion, saveSettings, type AppSettings, type Theme } from "./appSettings.ts";
 import { SHORTCUTS, shortcutLabel } from "./shortcuts.ts";
 import { call } from "./sidecar.ts";
 
 // Board Instellingen: Algemeen, Weergave and AI-tools (plan 0035, settings of this computer), Koppelingen
-// (plan 0027, API keys in the OS keychain), Sneltoetsen and Over. Account and Server en team are not in this repository.
+// (plan 0027, API keys in the OS keychain), Meldingen (plan 0036, the computer's own notifications; e-mail is not in this repository),
+// Sneltoetsen and Over. Account and Server en team are not in this repository.
 // shortcut: no Updates, open at login or tray: the app has no updater, autostart or tray plugin yet.
 
 type Load = { state: "loading" } | { state: "ready"; set: Record<string, boolean> } | { state: "error"; message: string };
@@ -53,6 +55,7 @@ const SECTIONS = [
       </>
     ),
   },
+  { id: "notifications", label: "Meldingen", icon: <path d="M5.5 13.5V9a4.5 4.5 0 0 1 9 0v4.5l1.5 1.5H4zM8.5 17.5h3" /> },
   {
     id: "shortcuts",
     label: "Sneltoetsen",
@@ -193,6 +196,7 @@ export function SettingsPage({ onOpenMcp }: { onOpenMcp?: () => void }) {
           {section === "appearance" && <Appearance settings={settings} update={update} />}
           {section === "ai" && <AiTools settings={settings} update={update} onOpenMcp={onOpenMcp} />}
           {section === "keys" && <Keys />}
+          {section === "notifications" && <NotificationSettings />}
           {section === "shortcuts" && <Shortcuts />}
           {section === "about" && <About />}
         </div>

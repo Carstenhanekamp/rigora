@@ -3,6 +3,7 @@ import { Button, Palette, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, typ
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { groupNav } from "./nav.ts";
+import { startNotices } from "./notifications.ts";
 import { addRecent, loadRecent } from "./recent.ts";
 import { filterPalette, paletteItems } from "./palette.ts";
 import { loadSettings } from "./appSettings.ts";
@@ -280,6 +281,7 @@ export function App() {
   }, []);
 
   useEffect(() => on<IndexStatus>("index.changed", (status) => (setIndex(status), setNow(Date.now()))), []);
+  useEffect(startNotices, []);
 
   useEffect(() => {
     if (recent[0] && loadSettings().openLast) openProject(recent[0].path);

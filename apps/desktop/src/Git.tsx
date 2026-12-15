@@ -1,7 +1,12 @@
-import type { Ci, Deployment, EnvKind, GitBranch, GitCommit, GitFile, GitOverview, HostingOverview, HostTarget, Project, Who } from "@rigora/protocol";
+import type { Ci, CiLog, Deployment, EnvKind, GitBranch, GitCommit, GitFile, GitOverview, HostingOverview, HostTarget, Issue, Project, Who } from "@rigora/protocol";
 import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useRef, useState } from "react";
+import { openUrl } from "./editor.ts";
+import { CiLogView, issuesPrompt, type LogLoad } from "./Issues.tsx";
 import { call } from "./sidecar.ts";
+import { TaskChip, taskOf, useTasks } from "./Tasks.tsx";
+
+type Tasks = ReturnType<typeof useTasks>;
 
 export type GitLoad = { state: "loading" } | { state: "ready"; git: GitOverview | null } | { state: "error"; message: string };
 
@@ -58,6 +63,7 @@ const merged = (b: GitBranch, git: GitOverview) => (b.name === git.defaultBranch
 export function GitPage({ project, load, onRetry, onFetch }: { project: Project; load: GitLoad; onRetry: () => void; onFetch: () => Promise<void> }) {
   const [fetching, setFetching] = useState(false);
   const [creating, setCreating] = useState(false);
+  const tasks = useTasks(project);
   // The graph's period; App keeps the 14-day overview the other screens use, a longer one is read here.
   const [period, setPeriod] = useState("14");
   // A reload after a file save keeps the graph it has; only a new period shows the loading text.
@@ -74,6 +80,8 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
   }, [period, load]);
   const git = load.state === "ready" ? load.git : null;
   const main = git?.branches.find((b) => b.name === git.defaultBranch);
+  // One card, for the newest failure; Issues lists every failed branch.
+  const failing = git?.branches.filter((b) => b.ci === "failed").sort((a, b) => b.date - a.date)[0];
   const detail = git && [git.remote, git.protected ? `${git.defaultBranch} is beschermd` : undefined, git.github.state === "off" ? git.github.reason : undefined].filter(Boolean).join(" · ");
 
   return (
@@ -114,8 +122,9 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
           <Environments git={git} main={main} />
-          <Graph store={`rigora:git-hidden:${project.path}`} git={longer?.git ?? git} period={longer?.git ? period : "14"} onPeriod={setPeriod} picked={period} busy={!!longer?.busy} failed={longer?.error} />
+          <Graph store={`rigora:git-hidden:${project.path}`} git={longer?.git ?? git} period={longer?.git ? period : "14"} onPeriod={setPeriod} picked={period} busy={!!longer?.busy} failed={longer?.error} project={project.name} tasks={tasks} />
           <Branches git={git} />
+          {failing && <BuildFailed key={failing.name} b={failing} project={project.name} tasks={tasks} />}
         </div>
       )}
     </>
@@ -170,7 +179,7 @@ function Environments({ git, main }: { git: GitOverview; main: GitBranch }) {
 }
 
 // period: what `git` holds; picked: the period chosen, which may still be loading.
-function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed }: { store: string; git: GitOverview; period: string; picked: string; onPeriod: (p: string) => void; busy: boolean; failed?: string }) {
+function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed, project, tasks }: { store: string; git: GitOverview; period: string; picked: string; onPeriod: (p: string) => void; busy: boolean; failed?: string; project: string; tasks: Tasks }) {
   const [hover, setHover] = useState<string>();
   const [picked, setPicked] = useState<string>();
   // Lanes the user hid, kept per project on this computer.
@@ -410,7 +419,7 @@ function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed }: {
           </Button>
         </div>
       )}
-      {selected && <Selected key={selected.hash} c={selected} ci={ciOf.get(selected.hash)} />}
+      {selected && <Selected key={selected.hash} c={selected} ci={ciOf.get(selected.hash)} project={project} tasks={tasks} />}
     </section>
   );
 }
@@ -445,55 +454,164 @@ function Tip({ c, ci, x, y, flip }: { c: GitCommit; ci?: Ci; x: number; y: numbe
   );
 }
 
-function Selected({ c, ci }: { c: GitCommit; ci?: Ci }) {
+// Naar Claude on a commit asks for a review (decision 0057); the key ties the task to the commit for the chip.
+const commitPrompt = (project: string, c: GitCommit) =>
+  [
+    `Controleer commit ${c.hash.slice(0, 7)} ("${c.subject}") op branch ${c.lane} in ${project} op fouten.`,
+    `Lees de wijziging met git show ${c.hash}.`,
+    "Vind je een echte fout, los die op volgens de werkwijze (eigen branch, checks). Vind je niets, rond de taak af met wat je hebt gecontroleerd.",
+  ].join("\n");
+
+function Selected({ c, ci, project, tasks }: { c: GitCommit; ci?: Ci; project: string; tasks: Tasks }) {
   const [files, setFiles] = useState<GitFile[] | "error">();
+  const [diff, setDiff] = useState<{ text: string; cut: number } | "loading" | { error: string }>();
+  const [sendFailed, setSendFailed] = useState<string>();
   useEffect(() => {
     call<GitFile[]>("git.files", { hash: c.hash }).then(setFiles, () => setFiles("error"));
   }, [c.hash]);
   const why = explain(c.body);
+  const key = `git:commit:${c.hash}`;
+  const task = taskOf(tasks.load, key);
+  const showDiff = () => {
+    if (diff) return setDiff(undefined);
+    setDiff("loading");
+    // Verberg diff while loading wins over the late answer.
+    call<{ text: string; cut: number }>("git.diff", { hash: c.hash }).then(
+      (d) => setDiff((cur) => (cur === "loading" ? d : cur)),
+      (e: Error) => setDiff((cur) => (cur === "loading" ? { error: e.message } : cur)),
+    );
+  };
+  const send = () => tasks.send(`Commit ${c.hash.slice(0, 7)} nakijken`, commitPrompt(project, c), [key]).then(() => setSendFailed(undefined), (e: Error) => setSendFailed(e.message));
   return (
-    <aside aria-label="Geselecteerde commit" className="mx-4 mb-4 flex flex-wrap items-start gap-x-8 gap-y-3.5 border-t border-line pt-3.5">
-      <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="text-(length:--text-sm) font-medium text-fg-2">
-            Commit <span className={mono}>{c.hash.slice(0, 7)}</span>
+    <>
+      <aside aria-label="Geselecteerde commit" className="mx-4 mb-4 flex flex-wrap items-start gap-x-8 gap-y-3.5 border-t border-line pt-3.5">
+        <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-(length:--text-sm) font-medium text-fg-2">
+              Commit <span className={mono}>{c.hash.slice(0, 7)}</span>
+            </div>
+            {ci && <Badge tone={ciTone[ci]}>{ciLabel[ci]}</Badge>}
           </div>
-          {ci && <Badge tone={ciTone[ci]}>{ciLabel[ci]}</Badge>}
+          <div>
+            <div className="text-base leading-snug font-semibold tracking-tight">{c.subject}</div>
+            <div className="mt-0.5 text-(length:--text-sm) text-fg-2">
+              {by(c.who, c.author)} · {when(c.date)} · <span className={mono}>{c.lane}</span>
+            </div>
+          </div>
+          {why && (
+            <div className="rounded-(--radius-sm) bg-surface px-3 py-2.5">
+              <div className="mb-0.5 font-semibold">Uitleg</div>
+              <div className="whitespace-pre-line text-fg-2">{why}</div>
+            </div>
+          )}
         </div>
-        <div>
-          <div className="text-base leading-snug font-semibold tracking-tight">{c.subject}</div>
-          <div className="mt-0.5 text-(length:--text-sm) text-fg-2">
-            {by(c.who, c.author)} · {when(c.date)} · <span className={mono}>{c.lane}</span>
+        <div className="flex min-w-0 flex-[1_1_260px] flex-col">
+          <div className="mb-1 font-semibold">Bestanden</div>
+          {files === undefined ? (
+            <div className="text-(length:--text-sm) text-fg-2">Laden…</div>
+          ) : files === "error" ? (
+            <div className="text-(length:--text-sm) text-fg-2">Bestanden konden niet worden gelezen</div>
+          ) : files.length === 0 ? (
+            <div className="text-(length:--text-sm) text-fg-2">Geen wijzigingen</div>
+          ) : (
+            <ul className="m-0 list-none p-0">
+              {files.slice(0, 12).map((f) => (
+                <li key={f.path} className="flex justify-between gap-2 border-b border-line py-1.5">
+                  <span className={`min-w-0 text-(length:--text-xs) [overflow-wrap:anywhere] ${mono}`}>{f.path}</span>
+                  <span className={`text-(length:--text-xs) whitespace-nowrap text-fg-2 ${mono}`}>{f.added < 0 ? "binair" : `+${f.added} −${f.removed}`}</span>
+                </li>
+              ))}
+              {files.length > 12 && <li className="py-1.5 text-(length:--text-sm) text-fg-2">en nog {files.length - 12}</li>}
+            </ul>
+          )}
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <Button aria-expanded={!!diff} onPress={showDiff}>
+              {diff ? "Verberg diff" : "Bekijk diff"}
+            </Button>
+            {task ? (
+              <TaskChip task={task} />
+            ) : (
+              <Button variant="primary" isDisabled={tasks.sending} onPress={send}>
+                Naar Claude
+              </Button>
+            )}
           </div>
+          {sendFailed && (
+            <div role="alert" className="mt-2 text-(length:--text-sm) text-error-fg">
+              {sendFailed}
+            </div>
+          )}
         </div>
-        {why && (
-          <div className="rounded-(--radius-sm) bg-surface px-3 py-2.5">
-            <div className="mb-0.5 font-semibold">Uitleg</div>
-            <div className="whitespace-pre-line text-fg-2">{why}</div>
-          </div>
+      </aside>
+      {diff && <Diff diff={diff} />}
+    </>
+  );
+}
+
+// Read-only, as git show prints it; added and removed lines in colour (they are data).
+function Diff({ diff }: { diff: { text: string; cut: number } | "loading" | { error: string } }) {
+  const small = "mx-4 mb-4 text-(length:--text-sm)";
+  if (diff === "loading") return <div className={`${small} text-fg-2`}>Diff laden…</div>;
+  if ("error" in diff)
+    return (
+      <div role="alert" className={`${small} text-error-fg`}>
+        {diff.error}
+      </div>
+    );
+  const tone = (l: string) => (l.startsWith("+") && !l.startsWith("+++") ? "text-live-fg" : l.startsWith("-") && !l.startsWith("---") ? "text-error-fg" : l.startsWith("@@") ? "text-fg-2" : undefined);
+  return (
+    <div className="mx-4 mb-4">
+      <pre aria-label="Diff" tabIndex={0} className={`m-0 max-h-120 overflow-auto rounded-(--radius-sm) bg-surface p-3 text-(length:--text-xs) leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${mono}`}>
+        {diff.text ? diff.text.split("\n").map((l, i) => <div key={i} className={tone(l)}>{l || " "}</div>) : "Geen wijzigingen"}
+      </pre>
+      {diff.cut > 0 && <div className="mt-1.5 text-(length:--text-sm) text-fg-2">Ingekort: nog {diff.cut} regels niet getoond.</div>}
+    </div>
+  );
+}
+
+// ci.log skips the cache on purpose (Issues reads it on a click); here it loads by itself, so keep one per branch head.
+const ciLogs = new Map<string, CiLog | null>();
+
+// Build mislukt: the log of the newest failed branch, read once per head; Naar Claude sends the same task as its CI issue on Issues.
+function BuildFailed({ b, project, tasks }: { b: GitBranch; project: string; tasks: Tasks }) {
+  const [log, setLog] = useState<LogLoad>({ key: b.name, state: "loading" });
+  const [sendFailed, setSendFailed] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    const id = `${b.name}@${b.head}`;
+    if (ciLogs.has(id)) return setLog({ key: b.name, state: "ready", log: ciLogs.get(id)! });
+    setLog({ key: b.name, state: "loading" });
+    call<CiLog | null>("ci.log", { branch: b.name }).then(
+      (l) => (ciLogs.set(id, l), live && setLog({ key: b.name, state: "ready", log: l })),
+      (e: Error) => live && setLog({ key: b.name, state: "error", message: e.message }),
+    );
+    return () => void (live = false);
+  }, [b.name, b.head]);
+  // The issue core builds for a failed branch (packages/core/src/issues.ts), so both screens share the task.
+  const issue: Issue = { key: `git:ci-failed:${b.name}`, source: "git", severity: "error", title: `CI mislukt op ${b.name}`, place: { branch: b.name, url: b.pr?.url }, area: "git", at: b.date };
+  const task = taskOf(tasks.load, issue.key);
+  return (
+    <section className="flex flex-col gap-2.5 rounded-(--radius-md) border border-line bg-bg px-4 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="m-0 flex items-center gap-2.5 text-(length:--text-ui) font-semibold">
+          <span>
+            Build mislukt · <span className={mono}>{b.name}</span>
+          </span>
+          {task && <TaskChip task={task} />}
+        </h2>
+        {!task && (
+          <Button variant="primary" isDisabled={tasks.sending} onPress={() => tasks.send(issue.title, issuesPrompt(project, [issue]), [issue.key]).then(() => setSendFailed(undefined), (e: Error) => setSendFailed(e.message))}>
+            Naar Claude
+          </Button>
         )}
       </div>
-      <div className="flex min-w-0 flex-[1_1_260px] flex-col">
-        <div className="mb-1 font-semibold">Bestanden</div>
-        {files === undefined ? (
-          <div className="text-(length:--text-sm) text-fg-2">Laden…</div>
-        ) : files === "error" ? (
-          <div className="text-(length:--text-sm) text-fg-2">Bestanden konden niet worden gelezen</div>
-        ) : files.length === 0 ? (
-          <div className="text-(length:--text-sm) text-fg-2">Geen wijzigingen</div>
-        ) : (
-          <ul className="m-0 list-none p-0">
-            {files.slice(0, 12).map((f) => (
-              <li key={f.path} className="flex justify-between gap-2 border-b border-line py-1.5">
-                <span className={`min-w-0 text-(length:--text-xs) [overflow-wrap:anywhere] ${mono}`}>{f.path}</span>
-                <span className={`text-(length:--text-xs) whitespace-nowrap text-fg-2 ${mono}`}>{f.added < 0 ? "binair" : `+${f.added} −${f.removed}`}</span>
-              </li>
-            ))}
-            {files.length > 12 && <li className="py-1.5 text-(length:--text-sm) text-fg-2">en nog {files.length - 12}</li>}
-          </ul>
-        )}
-      </div>
-    </aside>
+      {sendFailed && (
+        <div role="alert" className="text-(length:--text-sm) text-error-fg">
+          {sendFailed}
+        </div>
+      )}
+      <CiLogView log={log} className="min-w-0" />
+    </section>
   );
 }
 
@@ -548,7 +666,7 @@ function Branches({ git }: { git: GitOverview }) {
       <table className="w-full min-w-[640px] border-collapse text-left">
         <thead>
           <tr className="text-(length:--text-sm) text-fg-2">
-            {["Branch", "Laatste commit", "CI", "Pull request"].map((h) => (
+            {["Branch", "Laatste commit", "CI", "Pull request", "Preview"].map((h) => (
               <th key={h} scope="col" className="border-b border-line px-4 py-2 font-medium">
                 {h}
               </th>
@@ -574,6 +692,17 @@ function Branches({ git }: { git: GitOverview }) {
                   <span title={b.pr.url}>
                     #{b.pr.number} <span className="text-fg-2">{b.pr.draft ? "concept" : b.pr.ready ? "klaar" : ""}</span>
                   </span>
+                ) : (
+                  <span className="text-fg-2">–</span>
+                )}
+              </td>
+              <td className="px-4 py-2 align-top">
+                {b.name === git.defaultBranch || b.name === "staging" ? (
+                  <span className="text-fg-2">{b.name === "staging" ? "staging" : "productie"}</span>
+                ) : b.preview ? (
+                  <button type="button" title={b.preview} aria-label={`Preview van ${b.name} bekijken`} onClick={() => void openUrl(b.preview!).catch(() => {})} className="cursor-pointer rounded-(--radius-sm) border-0 bg-transparent p-0 text-(length:--text-ui) text-fg underline outline-none hover:text-fg-2 focus-visible:ring-2 focus-visible:ring-accent-4">
+                    bekijk
+                  </button>
                 ) : (
                   <span className="text-fg-2">–</span>
                 )}

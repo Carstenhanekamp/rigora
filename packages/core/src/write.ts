@@ -14,10 +14,23 @@ export async function writeText(link: string, text: string, exclusive = false): 
   if (exclusive) return writeFile(path, text, { flag: "wx" });
   const tmp = `${path}.${randomUUID()}.tmp`;
   await writeFile(tmp, text);
-  await rename(tmp, path).catch(async (error) => {
+  await renameRetry(tmp, path).catch(async (error) => {
     await rm(tmp, { force: true });
     throw error;
   });
+}
+
+// Windows refuses a rename onto a file another process has open for reading (EPERM/EACCES/EBUSY) for a few ms;
+// try again briefly, as graceful-fs does, so a reader polling the file does not fail a write.
+async function renameRetry(from: string, to: string): Promise<void> {
+  for (let i = 0; ; i++) {
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      if (i >= 20 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      await new Promise((r) => setTimeout(r, 10 * (i + 1)));
+    }
+  }
 }
 
 export const writeJson = (path: string, value: unknown) => writeText(path, JSON.stringify(value, null, 2) + "\n");

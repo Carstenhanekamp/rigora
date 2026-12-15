@@ -175,7 +175,7 @@ export function runChecksOnce(root: string, git: GitOverview | null | undefined,
   return job;
 }
 
-export function formatWorkflow(o: WorkflowOverview, feature?: string): string {
+export function formatWorkflow(o: WorkflowOverview, feature?: string, template?: string): string {
   const pick = feature ? o.features.find((f) => f.branch === feature || f.plan === feature || f.plan.includes(feature) || f.title.toLowerCase().includes(feature.toLowerCase())) : undefined;
   if (feature && !pick) return `No running feature matches ${feature}. Running: ${o.features.map((f) => f.branch ?? f.title).join(", ") || "none"}.`;
   if (pick) {
@@ -189,5 +189,5 @@ export function formatWorkflow(o: WorkflowOverview, feature?: string): string {
   const agents = { synced: "in sync", outdated: "out of date", missing: "missing" }[o.agents];
   const lines = o.features.slice(0, 10).map((f) => `${f.title}  ${f.branch ?? "-"}  step ${STEPS.indexOf(f.step) + 1} ${stepLabel[f.step]}${f.checks.some((c) => c.state === "error") ? `  ${f.checks.filter((c) => c.state === "error").length} failing` : ""}`);
   const more = o.features.length > 10 ? [`+${o.features.length - 10} more; ask for one by name.`] : [];
-  return [`${o.features.length} running features. Skills: ${o.skills.map((s) => s.name).join(", ") || "none"}; AGENTS.md block ${agents}.`, ...lines, ...more].join("\n");
+  return [`${o.features.length} running features. Skills: ${o.skills.map((s) => s.name).join(", ") || "none"}${template ? ` (template: ${template})` : ""}; AGENTS.md block ${agents}.`, ...lines, ...more].join("\n");
 }

@@ -43,12 +43,26 @@ The right side shows the `SKILL.md` that comes out. Text in a skill that the edi
 
 **Opslaan** writes the changed `SKILL.md` files, the order (`workflow.order` in `.rigora/config.json`) and the block in `AGENTS.md`. It does not commit: the files show up as changes on Git and go in with your next commit, through a branch and a pull request. If a skill changed outside the app since you opened it, saving refuses and asks you to reload. Unsaved changes stay when you switch pages; **Herstellen** throws them away.
 
-A project without skills starts with *Begin met de standaard werkwijze*: the five steps Ontwerpen, Bouwen, Checken, Testen and Uitrollen, with the project's own scripts as checks.
+A project without skills starts with *Begin met de standaard werkwijze*: the five steps Ontwerpen, Bouwen, Checken, Testen and Uitrollen, with the project's own scripts as checks, from the template that fits the project.
+
+### Sjabloon
+
+Under the steps, **Sjabloon** picks the checks per kind of project (plan 0045). A template only uses scripts that the project's `package.json` has:
+
+| Template | Checks |
+|---|---|
+| Next.js + Payload | `generate:types` and typecheck in Bouwen; typecheck, lint and `build` in Checken (then a failing check warns: a build often fails on a missing env variable, and the agent must not change code for that); `test` and `e2e` in Testen |
+| Alleen frontend | the same without `generate:types` |
+| API-service | typecheck and lint in Checken, `test` in Testen; no `build`, no e2e |
+
+The scans in Checken and *Review door jou* in Uitrollen are in every template. The default comes from the project index: Payload gives Next.js + Payload, Next.js without Payload gives Alleen frontend, anything else API-service.
+
+A template only changes the checks of the five known steps (Ontwerpen to Uitrollen, or design to ship); names, rules, *Wanneer*, *Actief*, the fail rule, approval and other steps stay. Only a step that gets `build` also gets *Waarschuwen* and the rule about a missing env variable. A workflow without `build` still counts as its frontend template. It changes the editor, not the files: **Opslaan** writes it, **Herstellen** undoes it. When your steps have their own checks (they match no template, shown as *Eigen checks*), picking a template asks first.
 
 ## Not yet
 
-The CI workflow file (`.github/workflows/rigora.yml`) from the checks, templates per kind of project, and deleting a step (turn it off, or delete its folder by hand).
+The CI workflow file (`.github/workflows/rigora.yml`) from the checks, running `build` and `generate:types` from *Draai checks opnieuw* (they are instructions in the SKILL.md for the agent only), deleting a step (turn it off, or delete its folder by hand).
 
 ## MCP
 
-`rigora_workflow` gives one line per running feature; with `feature` (branch, plan or part of the title) its steps and checklist, with the last lines of a failing check.
+`rigora_workflow` gives one line per running feature, after a summary that names the template the skills follow (or *none, own checks*); with `feature` (branch, plan or part of the title) its steps and checklist, with the last lines of a failing check.

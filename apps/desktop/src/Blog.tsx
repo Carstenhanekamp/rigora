@@ -191,7 +191,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
       ) : blog!.state === "offline" ? (
         <Panel title="Blog">
           <PanelState title="De dev-server draait niet" text={`Rigora leest de posts uit ${blog!.collection} via ${blog!.url}.`}>
-            <StartDevServer onReady={fetchBlog} />
+            <StartDevServer expected={blog!.url} onReady={fetchBlog} />
           </PanelState>
         </Panel>
       ) : blog!.state === "login" || !blog!.signedIn ? (

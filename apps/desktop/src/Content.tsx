@@ -229,7 +229,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
       ) : content!.state === "offline" ? (
         <Panel title="Content">
           <PanelState title={target === "local" ? "De dev-server draait niet" : `${targetLabel[target]} antwoordt niet`} text={target === "local" ? `Rigora leest de content via ${content!.url}.` : `Rigora bereikt ${content!.url} niet.`}>
-            {target === "local" ? <StartDevServer onReady={() => fetchContent(current!)} /> : <Button onPress={() => fetchContent(current!)}>Opnieuw</Button>}
+            {target === "local" ? <StartDevServer expected={content!.url} onReady={() => fetchContent(current!)} /> : <Button onPress={() => fetchContent(current!)}>Opnieuw</Button>}
           </PanelState>
         </Panel>
       ) : target !== "local" && !trusted(content!.url) ? (

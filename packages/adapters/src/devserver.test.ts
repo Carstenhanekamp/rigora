@@ -37,6 +37,8 @@ describe("dev script and port", () => {
     expect(stopMessage("sh: next: command not found\n")).toMatch(/^De pakketten/);
     expect(stopMessage("'next' is not recognized as an internal or external command,\r\noperable program or batch file.")).toMatch(/^De pakketten/);
     expect(stopMessage("Error: Cannot find module './x'\n")).toBe("De dev-server is gestopt: Error: Cannot find module './x'");
+    expect(stopMessage("sh: git: command not found\n" + "ok\n".repeat(20) + "Error: boom\n")).toBe("De dev-server is gestopt: Error: boom"); // an early error from another tool
+    expect(stopMessage("Error: Cannot find module 'next/dist/bin/next'\n")).toMatch(/^De pakketten/);
     expect(stopMessage("")).toBe("De dev-server is gestopt.");
     // Next.js moved to another port and then failed for another reason: not a busy port.
     const moved = " ⚠ Port 3000 is in use by process 812, using available port 3001 instead.\n - Local: http://localhost:3001\nError: Cannot find module 'payload'\n";

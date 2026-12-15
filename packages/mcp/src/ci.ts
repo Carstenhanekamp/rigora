@@ -2,8 +2,8 @@ import { packageManager } from "@rigora/adapters";
 import { writeText } from "@rigora/core";
 import type { WorkflowOverview } from "@rigora/protocol";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, mkdir, readFile, realpath } from "node:fs/promises";
+import { dirname, join, sep } from "node:path";
 import { readSteps } from "./skills.ts";
 import { stepOfSkill } from "./skillText.ts";
 
@@ -27,12 +27,14 @@ export const ciScripts = (i: CiInput) => [...new Set(i.scripts)].filter((s) => S
 
 export function ciYaml(i: CiInput): string {
   const pmField = typeof i.pkg.packageManager === "string" ? i.pkg.packageManager : "";
-  const engines = typeof i.pkg.engines?.node === "string" ? i.pkg.engines.node : undefined;
-  const berry = i.files.includes(".yarnrc.yml") || /^yarn@[2-9]/.test(pmField);
+  // A version range only: the value lands in the workflow, so no `${{ }}` expressions.
+  const engines = typeof i.pkg.engines?.node === "string" && /^[\w.*^~<>=| -]+$/.test(i.pkg.engines.node) ? i.pkg.engines.node : undefined;
+  const berry = i.files.includes(".yarnrc.yml") || Number(/^yarn@(\d+)/.exec(pmField)?.[1] ?? 1) >= 2;
   const node = i.files.includes(".nvmrc") ? ["node-version-file: .nvmrc"] : [`node-version: ${engines ? q(engines) : 22}`];
   // shortcut: without a packageManager field pnpm 10 is assumed; read the lockfile's version when an older pnpm project needs it.
   const before = i.pm === "pnpm" ? ["- uses: pnpm/action-setup@v4", ...(pmField.startsWith("pnpm@") ? [] : ["  with:", "    version: 10"])] : i.pm === "bun" ? ["- uses: oven-sh/setup-bun@v2"] : [];
-  const after = i.pm === "yarn" && berry ? ["- run: corepack enable"] : [];
+  // Node 25+ no longer ships corepack.
+  const after = i.pm === "yarn" && berry ? ["- run: npm i -g corepack && corepack enable"] : [];
   const install = { pnpm: "pnpm install --frozen-lockfile", bun: "bun install --frozen-lockfile", yarn: berry ? "yarn install --immutable" : "yarn install --frozen-lockfile" }[i.pm] ?? (i.files.includes("package-lock.json") ? "npm ci" : "npm install");
   const steps = ["- uses: actions/checkout@v4", ...before, "- uses: actions/setup-node@v4", "  with:", ...node.map((l) => `    ${l}`), ...after, `- run: ${install}`, ...ciScripts(i).map((s) => `- run: ${q(`${i.pm} run ${s}`)}`)];
   return [
@@ -74,7 +76,7 @@ export async function readCi(root: string, branch = "main"): Promise<WorkflowOve
   const input = await ciInput(root, branch);
   const yaml = ciScripts(input).length ? ciYaml(input) : undefined;
   const now = await readFile(join(root, ...CI_PATH), "utf8").then((t) => t.replace(/\r\n/g, "\n"), () => undefined);
-  const state = now === undefined ? "missing" : !now.startsWith(MARK) ? "foreign" : now === yaml ? "synced" : "differs";
+  const state = now === undefined ? "missing" : now.split("\n")[0] !== MARK ? "foreign" : now === yaml ? "synced" : "differs";
   return { state, ...(yaml ? { yaml } : {}) };
 }
 
@@ -84,5 +86,10 @@ export async function writeCi(root: string, branch: string, shown: string): Prom
   if (ci.state === "foreign") throw new Error(".github/workflows/rigora.yml is niet door Rigora gemaakt; Rigora overschrijft het niet");
   if (!ci.yaml) throw new Error("De stappen Checken en Testen hebben geen scripts uit package.json");
   if (ci.yaml !== shown) throw new Error("De checks zijn intussen gewijzigd; open het CI-bestand opnieuw");
-  await writeText(join(root, ...CI_PATH), ci.yaml);
+  // A cloned repo can ship .github or .github/workflows as a link: never write outside the project.
+  for (const d of [".github", join(".github", "workflows")]) if ((await lstat(join(root, d)).catch(() => undefined))?.isSymbolicLink()) throw new Error(`${d} is een link; Rigora schrijft het CI-bestand niet`);
+  const file = join(root, ...CI_PATH);
+  await mkdir(dirname(file), { recursive: true });
+  if (!(await realpath(dirname(file))).startsWith((await realpath(root)) + sep)) throw new Error("Het CI-bestand valt buiten het project");
+  await writeText(file, ci.yaml);
 }

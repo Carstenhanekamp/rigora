@@ -23,12 +23,13 @@ import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
 import { McpPage } from "./Mcp.tsx";
 import { MemoryPage, type Drafts, type MemoryLoad } from "./Memory.tsx";
 import { WorkflowEditPage, type WorkflowDraft } from "./WorkflowEdit.tsx";
+import { Onboarding, type Step } from "./Onboarding.tsx";
 import { OverviewPage } from "./Overview.tsx";
 import { PackagesPage } from "./Packages.tsx";
 import { SettingsPage } from "./Settings.tsx";
 import { StructurePage } from "./Structure.tsx";
 
-type State =
+export type State =
   | { status: "none" }
   | { status: "loading"; path: string }
   | { status: "ready"; project: Project }
@@ -236,6 +237,8 @@ const stack = (p: Project) => (p.framework === "nextjs" ? "Next.js" : "Onbekend 
 export function App() {
   const [recent, setRecent] = useState(loadRecent);
   const [state, setState] = useState<State>({ status: "none" });
+  // First run (plan 0039): no recent projects and the onboarding was never finished or skipped.
+  const [onboarding, setOnboarding] = useState<Step | undefined>(() => (recent.length === 0 && !localStorage.getItem("rigora.onboarded") ? 1 : undefined));
   const [user, setUser] = useState<string>();
   const [index, setIndex] = useState<IndexStatus>();
   const opening = useRef(0);
@@ -393,12 +396,15 @@ export function App() {
     ? filterPalette([...paletteItems({ screens: [], ...sources, projects }), { id: "action:open", group: "Projecten", label: "Project openen…" }], query, palette === "all" ? 6 : 20)
     : [];
 
+  if (onboarding)
+    return <Onboarding start={onboarding} state={state} index={index} onOpen={openProject} onDone={() => (localStorage.setItem("rigora.onboarded", "1"), setOnboarding(undefined), navigate("overview"))} />;
+
   return (
     <div className="flex h-full gap-4 overflow-hidden p-3">
       <Sidebar
         project={project && { name: project.name, detail: stack(project) }}
         recent={projects}
-        onOpenProject={pickFolder}
+        onOpenProject={() => setOnboarding(2)}
         onSwitchProject={openProject}
         nav={nav}
         active={page === "workflow-edit" ? "workflows" : page}

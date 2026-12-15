@@ -13,12 +13,11 @@ export const profileLabel: Record<McpProfile, string> = { design: "Ontwerpen", b
 const clientLine = (c: McpClient) =>
   c.state === "missing" ? "Niet gevonden" : c.state === "off" ? "Niet verbonden" : c.lastCall ? `Laatste aanroep ${ago(c.lastCall)}` : "Nog geen aanroep";
 
-// MCP board (Koppelingen): which tools an AI tool gets in this project, and which AI tools are connected.
-export function McpPage({ project }: { project: Project }) {
+// The MCP overview of the open project and the actions on it; shared by this page and the onboarding (plan 0039).
+export function useMcp() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [busy, setBusy] = useState<string>();
   const [failed, setFailed] = useState<string>();
-  const [other, setOther] = useState(false);
 
   const fetch = () => call<McpOverview | null>("mcp.get").then((mcp) => mcp && setLoad({ state: "ready", mcp }), (e) => setLoad({ state: "error", message: (e as Error).message }));
   useEffect(() => void fetch(), []);
@@ -32,6 +31,13 @@ export function McpPage({ project }: { project: Project }) {
       .then((part) => setLoad((l) => (l.state === "ready" ? { state: "ready", mcp: { ...l.mcp, ...part } } : l)), (e) => setFailed((e as Error).message))
       .finally(() => setBusy(undefined));
   };
+  return { load, setLoad, fetch, busy, failed, act };
+}
+
+// MCP board (Koppelingen): which tools an AI tool gets in this project, and which AI tools are connected.
+export function McpPage({ project }: { project: Project }) {
+  const { load, setLoad, fetch, busy, failed, act } = useMcp();
+  const [other, setOther] = useState(false);
 
   const mcp = load.state === "ready" ? load.mcp : undefined;
   const active = mcp?.tools.filter((t) => t.active).length ?? 0;

@@ -97,7 +97,7 @@ export function Sidebar(props: SidebarProps) {
                   <path d="M10 4.5v11M4.5 10h11" />
                 </svg>
               </span>
-              Project openen…
+              Project toevoegen…
             </MenuItem>
           </Menu>
         </Popover>

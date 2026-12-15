@@ -161,6 +161,18 @@ export async function createBranch(root: string, name: string, from: string): Pr
   });
 }
 
+// Alleen gewijzigd (Structuur): files changed on this branch since it left `base`, plus uncommitted and new files, relative to root.
+export async function changedFiles(root: string, base: string): Promise<string[]> {
+  const lines = (out?: string) => (out ? out.split("\n").filter(Boolean) : []);
+  const fork = base.startsWith("-") ? undefined : await ok(root, ["merge-base", base, "HEAD"]);
+  const [branch, work, fresh] = await Promise.all([
+    fork ? ok(root, ["diff", "--name-only", "--relative", fork, "HEAD"]) : undefined,
+    ok(root, ["diff", "--name-only", "--relative", "HEAD"]),
+    ok(root, ["ls-files", "--others", "--exclude-standard"]),
+  ]);
+  return [...new Set([...lines(branch), ...lines(work), ...lines(fresh)])].sort();
+}
+
 export async function fetchRemote(root: string): Promise<void> {
   await git(root, ["fetch", "--prune"], 60_000);
 }

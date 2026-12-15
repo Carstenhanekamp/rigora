@@ -58,7 +58,7 @@ it("finds running features with their step and checklist, runs checks, and keeps
   await syncAgents(root);
   expect(readFileSync(join(root, "AGENTS.md"), "utf8").match(/rigora:workflow:start/g)).toHaveLength(1);
 
-  expect(formatWorkflow(o).split("\n")[0]).toBe("2 running features. Skills: design, build, test; AGENTS.md block missing.");
+  expect(formatWorkflow(o).split("\n")[0]).toBe("2 running features. Skills: design, build, test; AGENTS.md block missing; ci: missing.");
   expect(formatWorkflow(o, undefined, "Alleen frontend").split("\n")[0]).toContain("Skills: design, build, test (template: Alleen frontend);");
   expect(formatWorkflow(o, "blog")).toContain("FAIL typecheck  app/blog/page.tsx:42");
   expect(formatWorkflow(o, "nope")).toContain("No running feature matches nope");

@@ -461,9 +461,10 @@ export interface MoveStep {
 }
 export interface DnsRow {
   name: string;
-  type: "A" | "CNAME";
-  now: string[]; // what the name points to now (CNAME first, else A)
+  type: "A" | "AAAA" | "CNAME" | "ALIAS"; // ALIAS: an apex pointing to a host name (ALIAS, ANAME or flattened CNAME)
+  now: string[]; // what the name points to now (CNAME first, else A and AAAA)
   needed: string[];
+  stale?: string[]; // records to remove or change, e.g. "AAAA 2001:db8::1"
   ok: boolean;
   error?: string;
 }

@@ -34,17 +34,17 @@ Where each environment of the project runs (production, staging, previews), whet
 
 ## Verhuizen
 
-The *Verhuizen* card moves production to another host, as a checklist. Pick the new target (Vercel, AWS Amplify, VPS or homeserver, not the current one) and its address, then *Start verhuizing*. The move is saved in `.rigora/config.json` under `hosting.move`. Rigora never moves data and never changes DNS; you and Claude do the work, Rigora keeps track.
+The *Verhuizen* card moves production to another host, as a checklist. Pick the new target (Vercel, AWS Amplify, VPS or homeserver, not the current one) and its address (https, or http for a bare IP; no user or password), then *Start verhuizing*. The move is saved in `.rigora/config.json` under `hosting.move`. Rigora never moves data and never changes DNS; you and Claude do the work, Rigora keeps track.
 
 | Step | Klaar when | Action |
 |---|---|---|
 | Readiness-check op het nieuwe doel | the readiness checks above pass on the new address | *Naar Claude* with what is missing |
 | Parallel uitrollen en testen | you click *Klaar*, or GitHub shows a successful deploy on the new host since the start | *Naar Claude*: make the project deploy to the new target next to the old one |
 | Database en uploads overzetten | you click *Klaar* | *Naar Claude*: a runbook for export, import and copying uploads; Claude does not run it on production |
-| DNS omzetten | you click *Klaar* | Shows per domain (from Domeinen, else production's address) what it points to now and what it should point to: an A record for the apex or an IP, else a CNAME to the new address. Change it at your DNS provider. |
+| DNS omzetten | you click *Klaar* | Shows per domain (from Domeinen, else production's address) what it points to now and what it should point to: an A or AAAA record for an IP address, ALIAS/ANAME for an apex on a host name, else a CNAME. Old A or AAAA records that would still reach the old host are listed to remove. Change it at your DNS provider. |
 | Oude doel uitzetten | you click *Klaar* | Turn the old host off yourself |
 
-A step is *bezig* while its Claude task runs. *Heropenen* undoes a *Klaar*. *Verhuizing afronden* appears usable once all five are klaar: the new target becomes production (with production's branch) and the move is cleared. *Stoppen* asks once more, then clears the move; nothing else changes.
+A step is *bezig* while its Claude task runs. *Heropenen* undoes a *Klaar*. *Verhuizing afronden* appears usable once all five are klaar: the new target becomes production, keeping production's branch and address (the move's address is often temporary), and the move is cleared. *Stoppen* asks once more, then clears the move; nothing else changes.
 
 ## Where it comes from
 

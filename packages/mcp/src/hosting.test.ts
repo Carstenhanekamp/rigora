@@ -113,10 +113,13 @@ const config = (root: string) => JSON.parse(readFileSync(join(root, ".rigora", "
 it("keeps a move as a checklist: start, mark, finish only when every step is klaar, stop", async () => {
   const root = project();
   await addEnvironment(root, { kind: "production", target: "vercel", branch: "main", url: "https://voorbeeld.nl" });
-  await expect(startMove(root, "vercel", { target: "vercel", url: "https://x.nl" })).rejects.toThrow("hetzelfde");
-  await expect(startMove(root, "vercel", { target: "vps", url: "ftp://x" })).rejects.toThrow("https://");
-  await startMove(root, "vercel", { target: "vps", url: "https://nieuw.voorbeeld.nl/" }, 1000);
-  await expect(startMove(root, "vercel", { target: "homeserver", url: "https://y.nl" })).rejects.toThrow("al een verhuizing");
+  await expect(startMove(root, "vercel", { target: "vercel", url: "https://x.nl" }, "vercel")).rejects.toThrow("hetzelfde");
+  await expect(startMove(root, "amplify", { target: "vps", url: "https://x.nl" }, "vercel")).rejects.toThrow("niet (meer) op dat doel");
+  await expect(startMove(root, "vercel", { target: "vps", url: "ftp://x" }, "vercel")).rejects.toThrow("https://");
+  await expect(startMove(root, "vercel", { target: "vps", url: "http://nieuw.voorbeeld.nl" }, "vercel")).rejects.toThrow("alleen voor een IP-adres");
+  await expect(startMove(root, "vercel", { target: "vps", url: "https://admin:geheim@nieuw.voorbeeld.nl" }, "vercel")).rejects.toThrow("wachtwoord");
+  await startMove(root, "vercel", { target: "vps", url: "https://nieuw.voorbeeld.nl/" }, "vercel", 1000);
+  await expect(startMove(root, "vercel", { target: "homeserver", url: "https://y.nl" }, "vercel")).rejects.toThrow("al een verhuizing");
   expect(await readMove(root)).toEqual({ from: "vercel", to: { target: "vps", url: "https://nieuw.voorbeeld.nl" }, started: 1000, done: [] });
   await expect(markMoveStep(root, "ready", true)).rejects.toThrow("afgevinkt");
   await markMoveStep(root, "data", true);
@@ -130,21 +133,31 @@ it("keeps a move as a checklist: start, mark, finish only when every step is kla
   for (const step of ["parallel", "dns", "old"] as const) await markMoveStep(root, step, true);
   await expect(finishMove(root, o)).rejects.toThrow("Nog niet alle stappen");
 
-  // Once the new target passes, the user finishes: production moves to the new target with its branch, the move is gone.
+  // Once the new target passes, the user finishes: production moves to the new target and keeps its branch and domain, the move is gone.
   writeFileSync(join(root, ".env.example"), "DATABASE_URI=\nPAYLOAD_SECRET=\nSMTP_HOST=\n");
   o = await readHosting(root, "main", offline, async () => 200, async () => []);
   expect(o.move!.steps.every((s) => s.state === "klaar")).toBe(true);
   expect(formatHosting(o)).toContain("Move: Vercel → VPS, all 5 steps done");
   await finishMove(root, o);
-  expect(config(root).environments).toEqual([{ kind: "production", target: "vps", branch: "main", url: "https://nieuw.voorbeeld.nl" }]);
+  expect(config(root).environments).toEqual([{ kind: "production", target: "vps", branch: "main", url: "https://voorbeeld.nl" }]);
   expect(config(root).hosting).toBeUndefined();
 
   // Stoppen clears only the move.
   writeFileSync(join(root, ".rigora", "config.json"), JSON.stringify({ ...config(root), hosting: { other: 1 } }));
-  await startMove(root, "vps", { target: "homeserver", url: "https://thuis.voorbeeld.nl" });
+  await startMove(root, "vps", { target: "homeserver", url: "http://192.168.1.20" }, "vps");
   await stopMove(root);
   expect(config(root).hosting).toEqual({ other: 1 });
   expect(await readMove(root)).toBeUndefined();
+});
+
+it("finishing a move with no configured production takes the new address and writes no branch", async () => {
+  const root = project();
+  writeFileSync(join(root, "vercel.json"), "{}");
+  await startMove(root, "vercel", { target: "vps", url: "https://nieuw.voorbeeld.nl" }, "vercel");
+  for (const step of ["parallel", "data", "dns", "old"] as const) await markMoveStep(root, step, true);
+  writeFileSync(join(root, ".env.example"), "DATABASE_URI=\nPAYLOAD_SECRET=\nSMTP_HOST=\n");
+  await finishMove(root, await readHosting(root, "main", offline, async () => 200, async () => [])); // "main" is the fallback when git cannot be read
+  expect(config(root).environments).toEqual([{ kind: "production", target: "vps", url: "https://nieuw.voorbeeld.nl" }]);
 });
 
 it("marks the readiness step from the check and the parallel step from a new deploy on the new host", async () => {
@@ -155,35 +168,58 @@ it("marks the readiness step from the check and the parallel step from a new dep
 
   const root = project();
   await addEnvironment(root, { kind: "production", target: "amplify" });
-  await startMove(root, move.from, move.to, move.started);
+  await startMove(root, move.from, move.to, "amplify", move.started);
   const deploy = (ago: number) => gh([{ id: 3, environment: "Production", sha: "ebbaeac0cb", ref: "x", created_at: iso(ago), creator: { login: "vercel[bot]" } }], { 3: [{ state: "success", created_at: iso(ago) }] });
   expect((await readHosting(root, "main", deploy(9000), async () => 200, async () => [])).move!.steps[1].state).toBe("open"); // from before the move
   expect((await readHosting(root, "main", deploy(1000), async () => 200, async () => [])).move!.steps[1].state).toBe("klaar");
 });
 
+// A fake resolver that records every property the DNS step touches; it has only the three lookups.
+const fakeNet = (records: Record<string, Record<string, string[]>>, calls: string[]) =>
+  new Proxy({} as Record<string, unknown>, {
+    get: (_, key: string) => (calls.push(key), ["a", "aaaa", "cname"].includes(key) ? async (n: string) => records[key]?.[n] ?? [] : undefined),
+  }) as never;
+
 it("DNS omzetten only reads: current against needed records, nothing written", async () => {
   const root = project();
   await addEnvironment(root, { kind: "production", target: "vercel", url: "https://voorbeeld.nl" });
-  await startMove(root, "vercel", { target: "vps", url: "https://nieuw.voorbeeld.nl" });
+  await startMove(root, "vercel", { target: "vps", url: "https://nieuw.voorbeeld.nl" }, "vercel");
   const before = readFileSync(join(root, ".rigora", "config.json"), "utf8");
   const calls: string[] = [];
-  const records: Record<string, Record<string, string[]>> = {
-    a: { "nieuw.voorbeeld.nl": ["203.0.113.7"], "voorbeeld.nl": ["76.76.21.21"] },
-    cname: { "www.voorbeeld.nl": ["nieuw.voorbeeld.nl."] },
-  };
-  // Every property the DNS step touches is recorded; only the two lookups exist.
-  const net = new Proxy({} as Record<string, unknown>, {
-    get: (_, key: string) => (calls.push(key), records[key] ? async (n: string) => records[key][n] ?? [] : undefined),
-  }) as never;
+  const net = fakeNet(
+    {
+      a: { "nieuw.voorbeeld.nl": ["203.0.113.7"], "voorbeeld.nl": ["76.76.21.21"], "oud.voorbeeld.nl": ["203.0.113.7"] },
+      aaaa: { "oud.voorbeeld.nl": ["2001:db8::9"] },
+      cname: { "www.voorbeeld.nl": ["nieuw.voorbeeld.nl."] },
+    },
+    calls,
+  );
   const rows = await moveDns(root, (await readMove(root))!, net, ["voorbeeld.nl", "www.voorbeeld.nl", "nieuw.voorbeeld.nl"]);
   expect(rows).toEqual([
-    { name: "voorbeeld.nl", type: "A", now: ["76.76.21.21"], needed: ["203.0.113.7"], ok: false },
+    { name: "voorbeeld.nl", type: "ALIAS", now: ["76.76.21.21"], needed: ["nieuw.voorbeeld.nl"], ok: false }, // an apex with a host name: ALIAS, not today's IPs
     { name: "www.voorbeeld.nl", type: "CNAME", now: ["nieuw.voorbeeld.nl."], needed: ["nieuw.voorbeeld.nl"], ok: true },
   ]);
-  expect(new Set(calls)).toEqual(new Set(["a", "cname"]));
+  expect(new Set(calls)).toEqual(new Set(["a", "aaaa", "cname"]));
   expect(readFileSync(join(root, ".rigora", "config.json"), "utf8")).toBe(before);
-  // Without domains on Domeinen: production's own address. An IP as the new address needs an A record.
+
+  // An apex that already lands on the new host's addresses is ok; an old AAAA keeps it open.
+  const landed = fakeNet({ a: { "nieuw.voorbeeld.nl": ["203.0.113.7"], "voorbeeld.nl": ["203.0.113.7"] }, aaaa: { "voorbeeld.nl": ["2001:db8::9"] } }, calls);
+  expect(await moveDns(root, (await readMove(root))!, landed, ["voorbeeld.nl"])).toEqual([
+    { name: "voorbeeld.nl", type: "ALIAS", now: ["203.0.113.7", "2001:db8::9"], needed: ["nieuw.voorbeeld.nl"], stale: ["AAAA 2001:db8::9"], ok: false },
+  ]);
+
+  // Without domains on Domeinen: production's own address. An IPv4 address needs an A record, and an AAAA there is stale.
   await stopMove(root);
-  await startMove(root, "vercel", { target: "vps", url: "http://203.0.113.7" });
-  expect(await moveDns(root, (await readMove(root))!, net, [])).toEqual([{ name: "voorbeeld.nl", type: "A", now: ["76.76.21.21"], needed: ["203.0.113.7"], ok: false }]);
+  await startMove(root, "vercel", { target: "vps", url: "http://203.0.113.7" }, "vercel");
+  const old = fakeNet({ a: { "voorbeeld.nl": ["203.0.113.7"] }, aaaa: { "voorbeeld.nl": ["2001:db8::9"] } }, calls);
+  expect(await moveDns(root, (await readMove(root))!, old, [])).toEqual([{ name: "voorbeeld.nl", type: "A", now: ["203.0.113.7", "2001:db8::9"], needed: ["203.0.113.7"], stale: ["AAAA 2001:db8::9"], ok: false }]);
+
+  // An IPv6 address needs an AAAA record, also on a subdomain; old A records are stale.
+  await stopMove(root);
+  await startMove(root, "vercel", { target: "homeserver", url: "http://[2001:db8::1]" }, "vercel");
+  const v6 = fakeNet({ a: { "app.voorbeeld.nl": ["76.76.21.21"] }, aaaa: { "app.voorbeeld.nl": ["2001:db8::1"] } }, calls);
+  expect(await moveDns(root, (await readMove(root))!, v6, ["app.voorbeeld.nl"])).toEqual([
+    { name: "app.voorbeeld.nl", type: "AAAA", now: ["76.76.21.21", "2001:db8::1"], needed: ["2001:db8::1"], stale: ["A 76.76.21.21"], ok: false },
+  ]);
+  expect(new Set(calls)).toEqual(new Set(["a", "aaaa", "cname"]));
 });

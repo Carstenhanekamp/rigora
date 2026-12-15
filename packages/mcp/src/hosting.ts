@@ -1,9 +1,9 @@
 import { apexOf, domainOf, GhMissing, ghRun, kindOf, liveProbe, projectFacts, readDeployments, readiness, targetFromFiles, type Cname, type FoundDeploys, type Net, type Probe, type Run } from "@rigora/adapters";
-import { readConfig, updateConfig } from "@rigora/core";
+import { readConfig, updateConfig, updateConfigKeys } from "@rigora/core";
 import type { DnsRow, EnvironmentConfig, EnvKind, HostingEnv, HostingMove, HostingOverview, HostTarget, MoveStep, MoveStepId, ReadyItem } from "@rigora/protocol";
 import { execFile } from "node:child_process";
 import { resolveCname } from "node:dns/promises";
-import { isIPv4 } from "node:net";
+import { isIP, isIPv4, isIPv6 } from "node:net";
 import { promisify } from "node:util";
 
 // Hosting (plan 0014): environments from the config or found in GitHub Deployments, with readiness per environment.
@@ -136,14 +136,26 @@ const writeMove = (root: string, change: (move: HostingMove | undefined) => Host
     return next ? { ...rest, move: next } : Object.keys(rest).length ? rest : undefined;
   });
 
-// Start verhuizing (the user's click): from production's host to the new target.
-export async function startMove(root: string, from: HostTarget, to: { target: HostTarget; url: string }, now = Date.now()): Promise<void> {
+// The new address: https, or http for a bare IP (a VPS or homeserver without a certificate yet). No user or password: it lands in the config and in prompts.
+const hostOf = (url: string) => new URL(url).hostname.replace(/^\[|\]$/g, "");
+export function moveUrl(input: unknown): string {
+  const url = typeof input === "string" ? input.trim().replace(/\/+$/, "") : "";
+  if (!isUrl(url)) throw new Error("Het adres moet met https:// beginnen");
+  const u = new URL(url);
+  if (u.username || u.password) throw new Error("Het adres mag geen gebruikersnaam of wachtwoord bevatten");
+  if (u.protocol !== "https:" && !isIP(hostOf(url))) throw new Error("Het adres moet met https:// beginnen (http:// alleen voor een IP-adres)");
+  return url;
+}
+
+// Start verhuizing (the user's click): from production's host to the new target. `production`: the host production runs on now.
+export async function startMove(root: string, from: HostTarget, to: { target: HostTarget; url: string }, production: HostTarget | undefined, now = Date.now()): Promise<void> {
   if (!TARGETS.includes(from) || !TARGETS.includes(to?.target)) throw new Error("Onbekend doel");
+  if (from !== production) throw new Error("Productie draait niet (meer) op dat doel; laad Hosting opnieuw");
   if (from === to.target) throw new Error("Het nieuwe doel is hetzelfde als het huidige");
-  if (typeof to.url !== "string" || !isUrl(to.url.trim())) throw new Error("Het adres moet met https:// beginnen");
+  const url = moveUrl(to.url);
   await writeMove(root, (old) => {
     if (old) throw new Error("Er loopt al een verhuizing");
-    return { from, to: { target: to.target, url: to.url.trim().replace(/\/+$/, "") }, started: now, done: [] };
+    return { from, to: { target: to.target, url }, started: now, done: [] };
   });
 }
 export async function markMoveStep(root: string, step: MoveStepId, on: boolean): Promise<void> {
@@ -154,35 +166,51 @@ export async function markMoveStep(root: string, step: MoveStepId, on: boolean):
   });
 }
 export const stopMove = (root: string) => writeMove(root, () => undefined);
-// Verhuizing afronden (the user's click): the new target becomes production, with production's branch. Only when every step is klaar.
+// Verhuizing afronden (the user's click): the new target becomes production, and the move is cleared, in one write. Only when every step is klaar.
+// Production keeps its configured branch and address: the move's address is often a temporary one (an IP, x.vercel.app), the domain stays.
 export async function finishMove(root: string, o: HostingOverview): Promise<void> {
   if (!o.move) throw new Error("Er loopt geen verhuizing");
   if (o.move.steps.some((s) => s.state !== "klaar")) throw new Error("Nog niet alle stappen zijn klaar");
-  const branch = o.environments.find((e) => e.kind === "production")?.branch;
-  await addEnvironment(root, { kind: "production", target: o.move.to.target, url: o.move.to.url, ...(branch ? { branch } : {}) });
-  await stopMove(root);
+  const to = o.move.to;
+  await updateConfigKeys(root, (all) => {
+    const { move, ...hosting } = (all.hosting && typeof all.hosting === "object" ? all.hosting : {}) as { move?: unknown };
+    if (!isMove(move)) throw new Error("Er loopt geen verhuizing");
+    const envs = Array.isArray(all.environments) ? (all.environments as unknown[]) : [];
+    const old = envs.find((e): e is EnvironmentConfig => isEnv(e) && e.kind === "production");
+    const production: EnvironmentConfig = { kind: "production", target: to.target, ...(old?.branch ? { branch: old.branch } : {}), url: old?.url ?? to.url };
+    return { environments: [...envs.filter((e) => !(isEnv(e) && e.kind === "production")), production], hosting: Object.keys(hosting).length ? hosting : undefined };
+  });
 }
 
-// DNS omzetten: what each domain points to now, and what it should point to. Only reads (A and CNAME lookups); Rigora never writes DNS.
+// DNS omzetten: what each domain points to now, and what it should point to. Only reads (A, AAAA and CNAME lookups); Rigora never writes DNS.
 // shortcut: "needed" comes from the new target's address; hosts like Vercel name their own records in their dashboard, add those per host when asked.
-export async function moveDns(root: string, move: HostingMove, net: Pick<Net, "a" | "cname">, domains: string[]): Promise<DnsRow[]> {
-  const host = new URL(move.to.url).hostname;
+export async function moveDns(root: string, move: HostingMove, net: Pick<Net, "a" | "aaaa" | "cname">, domains: string[]): Promise<DnsRow[]> {
+  const host = hostOf(move.to.url);
   const production = (await readEnvironments(root)).find((e) => e.kind === "production")?.url;
   const names = [...new Set([...domains, ...(domains.length || !production ? [] : [domainOf(production)])])].filter((n): n is string => !!n && n !== host);
-  const ips = isIPv4(host) ? [host] : await net.a(host).catch(() => [] as string[]);
+  const none = () => [] as string[];
+  // The new host's own addresses, to see whether an apex ALIAS already lands there.
+  const [hostA, hostAaaa] = isIPv4(host) ? [[host], []] : isIPv6(host) ? [[], [host]] : await Promise.all([net.a(host).catch(none), net.aaaa(host).catch(none)]);
+  const clean = (v: string) => v.replace(/\.$/, "");
+  const same = (a: string[], b: string[]) => a.length > 0 && a.length === b.length && a.every((x) => b.includes(clean(x)));
+  const within = (a: string[], b: string[]) => a.every((x) => b.includes(x));
   return Promise.all(
     names.map(async (name): Promise<DnsRow> => {
-      const useA = apexOf(name) === name || isIPv4(host); // an apex cannot have a CNAME
-      const needed = useA ? ips : [host];
-      const row = { name, type: useA ? "A" : "CNAME", needed } as const;
+      const apex = apexOf(name) === name; // an apex cannot have a CNAME
+      const type = isIPv4(host) ? "A" : isIPv6(host) ? "AAAA" : apex ? "ALIAS" : "CNAME";
+      const needed = [host];
       try {
         const cname = await net.cname(name);
-        const now = cname.length ? cname : await net.a(name);
-        const same = (a: string[], b: string[]) => a.length > 0 && a.length === b.length && a.every((x) => b.includes(x.replace(/\.$/, "")));
-        return { ...row, now, ok: same(now, needed) && (useA ? !cname.length : cname.length > 0) };
+        if (cname.length) return { name, type, now: cname, needed, ok: type === "CNAME" && same(cname, needed) };
+        const [a, aaaa] = await Promise.all([net.a(name), net.aaaa(name)]);
+        // Records of the other family that would still send visitors to the old host.
+        const stale = [...(type === "AAAA" ? a.map((x) => `A ${x}`) : []), ...aaaa.filter((x) => !hostAaaa.includes(x)).map((x) => `AAAA ${x}`)];
+        const lands = type === "A" ? same(a, needed) : type === "AAAA" ? same(aaaa, needed) : type === "ALIAS" ? a.length > 0 && within(a, hostA) : false;
+        return { name, type, now: [...a, ...aaaa], needed, ...(stale.length ? { stale } : {}), ok: lands && !stale.length };
       } catch {
-        return { ...row, now: [], ok: false, error: "geen antwoord van DNS" };
+        return { name, type, now: [], needed, ok: false, error: "geen antwoord van DNS" };
       }
     }),
   );
 }
+

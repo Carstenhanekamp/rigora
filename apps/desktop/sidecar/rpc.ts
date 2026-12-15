@@ -427,8 +427,10 @@ const methods: Record<string, Handler> = {
   // Verhuizen (plan 0016): each change is the user's click; Rigora only keeps the checklist and reads DNS.
   "hosting.moveStart": async (params) => {
     const dir = projectRoot();
-    await startMove(dir, params?.from, params?.to);
-    return readHosting(dir, (await readGitOverview(dir, gh).catch(() => undefined))?.defaultBranch, gh);
+    const branch = (await readGitOverview(dir, gh).catch(() => undefined))?.defaultBranch;
+    const production = (await readHosting(dir, branch, gh)).environments.find((e) => e.kind === "production")?.target;
+    await startMove(dir, params?.from, params?.to, production);
+    return readHosting(dir, branch, gh);
   },
   "hosting.moveStep": async (params) => {
     const dir = projectRoot();

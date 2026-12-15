@@ -74,6 +74,7 @@ export const movePrompt = (project: string, m: Pick<HostingMove, "from" | "to">,
           "2. Schrijf een script of draaiboek voor export en import van de database (bijvoorbeeld pg_dump en pg_restore), met een controle achteraf.",
           "3. Schrijf hoe de uploads worden gekopieerd (bijvoorbeeld rsync of een sync van de bucket), en hoe je ziet dat alles over is.",
           "4. Zet het draaiboek in docs/ en noem in de PR wat de gebruiker zelf moet doen en in welke volgorde.",
+          "Maak geen verbinding met de productiedatabase en lees geen echte .env-bestanden.",
         ]
   )
     .concat([QUOTED, "Volg de werkwijze (eigen branch, checks), zet geen echte geheimen in de repo, verander geen DNS en rol niet zelf uit naar productie."])
@@ -99,8 +100,13 @@ function DnsRows({ load }: { load: DnsRow[] | "loading" | { error: string } }) {
             Nu <span className={mono}>{r.error ?? (r.now.join(", ") || "niets")}</span>
           </div>
           <div className={r.ok ? "text-live-fg" : "text-fg-2"}>
-            Nodig {r.type} <span className={mono}>{r.needed.join(", ") || "onbekend"}</span>
+            Nodig {r.type === "ALIAS" ? "ALIAS/ANAME naar" : r.type === "CNAME" ? "CNAME naar" : r.type} <span className={mono}>{r.needed.join(", ")}</span>
           </div>
+          {r.stale && (
+            <div className="text-fg-2">
+              Weghalen of omzetten <span className={mono}>{r.stale.join(", ")}</span>
+            </div>
+          )}
         </li>
       ))}
     </ul>
@@ -126,13 +132,13 @@ function MoveSteps({ project, move, onData, onProblem }: { project: Project; mov
     }
   };
   const send = (step: "ready" | "parallel" | "data", title: string) =>
-    tasks.send(title, movePrompt(project.name, move, step, move.ready.filter((r) => r.state === "error")), [`hosting:move:${step}`]).then(() => onProblem(undefined), (e: Error) => onProblem(e.message));
+    tasks.send(title, movePrompt(project.name, move, step, move.ready.filter((r) => r.state === "error")), [`hosting:move:${move.started}:${step}`]).then(() => onProblem(undefined), (e: Error) => onProblem(e.message));
   const allDone = move.steps.every((s) => s.state === "klaar");
   return (
     <>
       <ol className="m-0 mt-1.5 list-none p-0">
         {move.steps.map((s) => {
-          const task = s.id === "ready" || s.id === "parallel" || s.id === "data" ? taskOf(tasks.load, `hosting:move:${s.id}`) : undefined;
+          const task = s.id === "ready" || s.id === "parallel" || s.id === "data" ? taskOf(tasks.load, `hosting:move:${move.started}:${s.id}`) : undefined;
           const state = s.state === "open" && task && task.state !== "failed" ? "bezig" : s.state;
           const marked = move.done.includes(s.id);
           return (

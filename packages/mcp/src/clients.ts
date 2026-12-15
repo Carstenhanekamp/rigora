@@ -1,6 +1,6 @@
 import { findBin, ghRun, GhMissing } from "@rigora/adapters";
 import { writeJson } from "@rigora/core";
-import type { McpClient, McpClientId, McpOverview } from "@rigora/protocol";
+import type { EnvironmentConfig, McpClient, McpClientId, McpOverview, McpService } from "@rigora/protocol";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { isSea } from "node:sea";
 import { promisify } from "node:util";
+import { readHosts } from "./hosting.ts";
 import { readCalls } from "./index.ts";
 import { ADVISED_MAX, isActive, readMcpConfig, TOOLS, type McpConfig } from "./tools.ts";
 
@@ -108,19 +109,37 @@ export async function readMcpOverview(root: string): Promise<McpOverview> {
     if (id && call.at > (last.get(id) ?? 0)) last.set(id, call.at);
   }
   const ids: McpClientId[] = ["claude", "codex", "cursor"];
-  const [states, github, signedIn] = await Promise.all([
+  const [states, github, signedIn, hosts] = await Promise.all([
     Promise.all(ids.map((id) => stateOf(id, root))),
     ghRun(["auth", "status"], root).then(() => "ok" as const, (e) => (e instanceof GhMissing ? ("missing" as const) : ("login" as const))),
     claudeSignedIn(root),
+    readHosts(root).catch((e: Error) => e),
   ]);
   const [command, ...args] = rigoraCommand();
   return {
     ...mcpTools(config),
     advisedMax: ADVISED_MAX,
     clients: ids.map((id, i) => ({ id, name: NAMES[id], state: states[i], lastCall: last.get(id), ...(id === "claude" && signedIn !== undefined ? { signedIn } : {}) })),
-    github,
+    services: serviceStates(github, hosts),
     config: JSON.stringify({ mcpServers: { rigora: { command, args: [...args, "mcp", root] } } }, null, 2),
   };
+}
+
+// Diensten (plan 0046): GitHub by its CLI; a host is connected when an environment of the project uses it (Hosting, by
+// config or files). Rigora keeps no host token (decision 0070): deploys come through GitHub Deployments.
+export function serviceStates(github: "ok" | "missing" | "login", hosts: EnvironmentConfig[] | Error): McpService[] {
+  const host = (id: "vercel" | "homeserver", name: string): McpService => {
+    if (hosts instanceof Error) return { id, name, state: "error", reason: ".rigora/config.json onleesbaar" };
+    const envs = hosts.filter((e) => e.target === id);
+    if (!envs.length) return { id, name, state: "off" };
+    // A homeserver is reached through its address (health route, tunnel check); without one rigora_hosting cannot check it.
+    return id === "homeserver" && !envs.some((e) => e.url) ? { id, name, state: "error", reason: "geen adres ingesteld" } : { id, name, state: "ok" };
+  };
+  return [
+    github === "ok" ? { id: "github", name: "GitHub", state: "ok" } : { id: "github", name: "GitHub", state: "error", reason: github === "missing" ? "gh niet gevonden" : "niet ingelogd bij gh" },
+    host("vercel", "Vercel"),
+    host("homeserver", "Homeserver"),
+  ];
 }
 
 // Each client writes its own config through its CLI (decision 0012); Cursor has none, so one entry is merged into its file.

@@ -532,7 +532,7 @@ export function App() {
         ) : project && page === "packages" ? (
           <PackagesPage key={project.path} project={project} />
         ) : project && page === "mcp" ? (
-          <McpPage key={project.path} project={project} />
+          <McpPage key={project.path} project={project} onNavigate={navigate} />
         ) : project && page === "overview" ? (
           <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "decision") : undefined} onOpenIssues={() => navigate("issues")} onOpenMemory={(id) => (navigate("memory"), setMemoryFocus(id))} />
         ) : project && page === "components" ? (

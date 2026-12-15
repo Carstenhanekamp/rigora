@@ -1,0 +1,5 @@
+# 0070 Diensten shows hosts without host tokens
+
+The design board for MCP en AI-tools shows Diensten with GitHub, Vercel, Homeserver (SSH) and Aikido, each *Gekoppeld* or with *Koppelen*. Rigora stores no Vercel token and has no SSH or Coolify connection: Hosting reads deploys from GitHub Deployments through `gh` and keeps the environments (host, branch, address) in `.rigora/config.json` (plan 0014). Aikido reaches Rigora only through its own MCP server and `rigora_security_report`; there is no Aikido adapter.
+
+Decision: a host counts as connected when an environment of the project uses it, the same list Hosting and Overzicht read (`readHosts`). A homeserver without an address is *Fout*, since `rigora_hosting` checks it through that address. *Koppelen* opens Hosting, where *Nieuw doel* connects a host. There is no *Ontkoppelen*: there is no secret to remove, and removing an environment is *Verwijderen* on Hosting. Aikido is left out until there is an adapter. When a host token arrives (for env variables on the host), it goes in the OS keychain and Diensten gets *Ontkoppelen* for it.

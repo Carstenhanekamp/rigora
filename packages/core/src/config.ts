@@ -17,11 +17,13 @@ export async function readConfig(root: string): Promise<Record<string, unknown>>
 
 // One key changes; other settings stay as they are. Changes run one after another, so two quick clicks both land.
 let queue: Promise<unknown> = Promise.resolve();
-export function updateConfig<T>(root: string, key: string, change: (value: unknown) => T): Promise<T> {
+export const updateConfig = <T>(root: string, key: string, change: (value: unknown) => T): Promise<T> => updateConfigKeys(root, (all) => ({ [key]: change(all[key]) })).then((next) => next[key] as T);
+// Several keys in one write (a move that changes production and clears itself).
+export function updateConfigKeys(root: string, change: (all: Record<string, unknown>) => Record<string, unknown>): Promise<Record<string, unknown>> {
   const run = queue.then(async () => {
     const all = await readConfig(root);
-    const next = change(all[key]);
-    await writeJson(configFile(root), { ...all, [key]: next });
+    const next = change(all);
+    await writeJson(configFile(root), { ...all, ...next });
     return next;
   });
   queue = run.catch(() => {});

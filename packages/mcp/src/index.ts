@@ -628,7 +628,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_hosting",
     {
       description:
-        "Where the project's environments run (production, staging, previews): host, branch and the last deploy from GitHub Deployments, plus readiness (build, Node version, env variables in .env.example, health route, tunnel). Without environment, one line each; with one, its readiness list and last deploy log.",
+        "Where the project's environments run (production, staging, previews): host, branch and the last deploy from GitHub Deployments, plus readiness (build, Node version, env variables in .env.example, health route, tunnel). Without environment, one line each and one for a running move between hosts; with one, its readiness list and last deploy log.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         environment: z.string().optional().describe('"production", "staging" or "preview"'),
@@ -742,7 +742,7 @@ export { contentTargets, readContent, readRecord, readRecords, readSample, saveR
 export { createDraft, formatBlog, formatPost, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "./blog.ts";
 export { applyStaging, deployToStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";
-export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, readHosts, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";
+export { addEnvironment, finishMove, formatHosting, KINDS, kindLabel, markMoveStep, MOVE_STEPS, moveDns, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove, TARGETS, targetLabel } from "./hosting.ts";
 export { ciYaml, readCi, writeCi } from "./ci.ts";
 export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, startFeature, STEPS, stepLabel, syncAgents } from "./workflow.ts";
 export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, readVisitors } from "./visitors.ts";

@@ -32,6 +32,20 @@ Where each environment of the project runs (production, staging, previews), whet
 
 *Uitrollen naar staging* in the top bar appears once there is a staging environment with a branch. Pick a branch (the current one is chosen); Rigora merges it into the staging branch on GitHub, and the host deploys that push. If the staging branch already has it, nothing changes. When the branch conflicts with staging, nothing is merged and the dialog says so: let Claude solve it in a pull request.
 
+## Verhuizen
+
+The *Verhuizen* card moves production to another host, as a checklist. Pick the new target (Vercel, AWS Amplify, VPS or homeserver, not the current one) and its address (https, or http for a bare IP; no user or password), then *Start verhuizing*. The move is saved in `.rigora/config.json` under `hosting.move`. Rigora never moves data and never changes DNS; you and Claude do the work, Rigora keeps track.
+
+| Step | Klaar when | Action |
+|---|---|---|
+| Readiness-check op het nieuwe doel | the readiness checks above pass on the new address | *Naar Claude* with what is missing |
+| Parallel uitrollen en testen | you click *Klaar*, or GitHub shows a successful deploy on the new host since the start | *Naar Claude*: make the project deploy to the new target next to the old one |
+| Database en uploads overzetten | you click *Klaar* | *Naar Claude*: a runbook for export, import and copying uploads; Claude does not run it on production |
+| DNS omzetten | you click *Klaar* | Shows per domain (from Domeinen, else production's address) what it points to now and what it should point to: an A or AAAA record for an IP address, ALIAS/ANAME for an apex on a host name, else a CNAME. Old A or AAAA records that would still reach the old host are listed to remove. Change it at your DNS provider. |
+| Oude doel uitzetten | you click *Klaar* | Turn the old host off yourself |
+
+A step is *bezig* while its Claude task runs. *Heropenen* undoes a *Klaar*. *Verhuizing afronden* appears usable once all five are klaar: the new target becomes production, keeping production's branch and address (the move's address is often temporary), and the move is cleared. *Stoppen* asks once more, then clears the move; nothing else changes.
+
 ## Where it comes from
 
 - Deploys: **GitHub Deployments**, read with the GitHub CLI (`gh`). Vercel, Netlify and AWS Amplify write every deploy there when they are connected to the repository. Rigora needs no host token for this.
@@ -42,8 +56,8 @@ Where each environment of the project runs (production, staging, previews), whet
 
 - *Uitrollen naar productie*: production follows the main branch, through a pull request. A deploy without Git needs the host's API.
 - Env variables on the host itself, and whether the database is reachable: need a host token and a read-only database user.
-- Moving between hosts comes next.
+- Host-specific DNS values (for example Vercel's own records) in the DNS step.
 
 ## MCP
 
-`rigora_hosting` gives one line per environment; with `environment` (`production`, `staging`, `preview`) its readiness list and last deploy log.
+`rigora_hosting` gives one line per environment, plus one line for a running move (`Move: Vercel → VPS, step 2 of 5 (…)`); with `environment` (`production`, `staging`, `preview`) its readiness list and last deploy log.

@@ -1,6 +1,6 @@
 # 0029 Taken bij Claude
 
-step: check
+step: done
 
 ## Goal
 Show what Claude Code (or Codex) is doing for this project: a task sent with "Naar Claude" waits in a queue, runs with steps and progress, and ends with a PR. Boards: Overzicht ("Taken bij Claude") and Issues ("Bij Claude", "Claude bezig" / "In wachtrij" per issue).
@@ -27,4 +27,5 @@ Show what Claude Code (or Codex) is doing for this project: a task sent with "Na
 Sending an issue shows it as "In wachtrij"; a `rigora_task` start shows "Bezig" with steps on Overzicht and Issues within a few seconds; done with a PR shows "Klaar voor review" with a link; Stoppen works; loading, empty and error states; tests; docs.
 
 ## Out of scope
-Starting Claude from the app, reading Claude's own transcripts, tasks for the other "Naar Claude" buttons (structure, components, database: those ask the user to type their wish), notifications.
+Reading Claude's own transcripts, tasks for the other "Naar Claude" buttons (structure, components, database: those ask the user to type their wish), notifications.
+Starting Claude from the app came later in plan 0033.

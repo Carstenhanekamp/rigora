@@ -702,7 +702,7 @@ export { connectClient, loginClaude, mcpTools, readMcpOverview } from "./clients
 export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { createDraft, formatBlog, formatPost, readBlog, readPost, readTemplates, savePost } from "./blog.ts";
-export { applyStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
+export { applyStaging, deployToStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";
 export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";
 export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, STEPS, stepLabel, syncAgents } from "./workflow.ts";

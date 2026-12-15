@@ -1,6 +1,6 @@
 ---
 status: approved
-step: check
+step: done
 ---
 
 # 0018: Live component preview

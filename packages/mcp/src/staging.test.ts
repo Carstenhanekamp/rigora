@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { readEnvironments } from "./hosting.ts";
-import { applyStaging, groupEnv, planStaging } from "./staging.ts";
+import { applyStaging, deployToStaging, groupEnv, planStaging } from "./staging.ts";
 
 it("groups env names: secrets are never plain", () => {
   expect(
@@ -64,4 +64,20 @@ it("plans and sets up staging through gh, with the rules it sends", async () => 
     return "{}";
   });
   expect(again.map((s) => `${s.id}:${s.state}`)).toEqual(["branch:skipped", "target:done", "env:manual", "protect:skipped"]);
+});
+
+it("deploys a branch to staging through a GitHub merge", async () => {
+  const calls: string[][] = [];
+  const answer = (out: string | Error) => async (args: string[]) => {
+    calls.push(args);
+    if (out instanceof Error) throw out;
+    return out;
+  };
+  expect(await deployToStaging("/x", "staging", "rigora/abc", answer('{"sha":"1"}'))).toBe("rigora/abc staat op staging; de host rolt nu uit");
+  expect(calls[0]).toEqual(["api", "-X", "POST", "repos/{owner}/{repo}/merges", "-f", "base=staging", "-f", "head=rigora/abc", "-f", "commit_message=Uitrollen naar staging: rigora/abc"]);
+  expect(await deployToStaging("/x", "staging", "main", answer(""))).toBe("staging bevat main al");
+  await expect(deployToStaging("/x", "staging", "feat", answer(Object.assign(new Error("x"), { stderr: '{"message":"Merge conflict","status":"409"}' })))).rejects.toThrow("botst met staging");
+  await expect(deployToStaging("/x", "staging", "--help", answer(""))).rejects.toThrow("Ongeldige");
+  await expect(deployToStaging("/x", "staging", "staging", answer(""))).rejects.toThrow("andere branch");
+  expect(calls).toHaveLength(3);
 });

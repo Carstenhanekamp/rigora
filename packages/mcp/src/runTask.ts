@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { parseAuthStatus, rigoraCommand } from "./clients.ts";
 import { parseReview, reviewArgs, reviewPrompt } from "./reviewTask.ts";
-import { branchOf, isPackageTask, RUN_DEFAULTS, runOptionsOf, TASK_ID, taskPrompt, type RunOptions } from "./taskPrompt.ts";
+import { branchOf, isOurs, isPackageTask, RUN_DEFAULTS, runOptionsOf, TASK_ID, taskPrompt, type RunOptions } from "./taskPrompt.ts";
 import { readTasks, recheckTask, reportTask, retryTask, updateCheck, waitNote } from "./tasks.ts";
 import { git, isClean, verifyTask, type Pkg, type Review } from "./verifyTask.ts";
 
@@ -85,7 +85,10 @@ export const allowedTools = (branch: string, packages = false) => [
 // merge, force-push or deploy for Claude (AGENTS.md section 9). Rigora tools that write into the user's working copy are off too.
 export const DENIED = [
   ...["merge", "rebase", "reset", "checkout", "switch", "push --force", "push -f", "push --mirror", "push --all", "push --delete"].map((c) => `Bash(git ${c}:*)`),
-  ...["gh pr merge", "gh pr ready", "gh api", "gh release", "gh repo", "vercel", "netlify", "curl", "wget", "npm publish", "pnpm publish", "yarn publish", "yarn npm publish", "bun publish", "npm install -g", "npm install --global"].map((c) => `Bash(${c}:*)`),
+  ...["gh pr merge", "gh pr ready", "gh api", "gh release", "gh repo", "vercel", "netlify", "curl", "wget", "npm publish", "pnpm publish", "yarn publish", "yarn npm publish", "bun publish"].map((c) => `Bash(${c}:*)`),
+  // Never the user's global packages, wherever the flag stands. A `*` in the middle only works without `:*` at the end.
+  ...["npm", "pnpm", "yarn", "bun"].flatMap((pm) => ["install", "update", "uninstall", "add", "remove"].flatMap((c) => ["-g", "--global", "--location=global"].flatMap((flag) => [`Bash(${pm} ${c} ${flag}:*)`, `Bash(${pm} ${c} * ${flag})`, `Bash(${pm} ${c} * ${flag} *)`]))),
+  "Bash(yarn global:*)",
   "mcp__rigora__rigora_log_decision",
   "mcp__rigora__rigora_blog_draft",
 ];
@@ -264,7 +267,9 @@ async function folderOf(root: string, id: string, base: string): Promise<string>
 
 // Verder in Claude Code: the folder to open, made again when it was removed after Klaar voor review.
 export async function taskFolder(root: string, id: string): Promise<string> {
-  if (!(await readTasks(root)).some((t) => t.id === id)) throw new Error(`Geen taak ${id}`);
+  const task = (await readTasks(root)).find((t) => t.id === id);
+  if (!task) throw new Error(`Geen taak ${id}`);
+  if (!isOurs(task)) throw new Error(`Deze taak staat op een eigen branch (${task.branch ?? "onbekend"}), niet in een map van Rigora`);
   return folderOf(root, id, await baseOf(root));
 }
 

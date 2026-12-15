@@ -1,7 +1,7 @@
 import type { ClaudeTask, Project, TaskCheck } from "@rigora/protocol";
 import { Button, PanelSkeleton } from "@rigora/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { claudeLink, continuePrompt, newTaskId, taskPrompt } from "@rigora/mcp/task-prompt";
+import { claudeLink, continuePrompt, isOurs, newTaskId, taskPrompt } from "@rigora/mcp/task-prompt";
 import { loadSettings } from "./appSettings.ts";
 import { openClaude, openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
@@ -207,9 +207,9 @@ export function TasksSection({ load, onStop, onRetry, onCheck }: { load: TasksLo
               {(t.state === "run" || t.state === "queue" || t.state === "check") && act(t, "Stoppen", onStop)}
               {(t.state === "failed" || t.state === "draft") && act(t, "Weghalen", onStop)}
               {t.state === "failed" && act(t, "Opnieuw", onRetry)}
-              {t.state === "draft" && act(t, "Opnieuw controleren", onCheck)}
+              {(t.state === "draft" || (t.state === "pr" && isOurs(t))) && act(t, "Opnieuw controleren", onCheck)}
               {t.pr && <PrButton pr={t.pr} />}
-              {(t.state === "draft" || t.state === "pr") && <ResumeButton task={t} onFail={(message) => setFailed(message ? { id: t.id, message } : undefined)} />}
+              {(t.state === "draft" || t.state === "pr") && isOurs(t) && <ResumeButton task={t} onFail={(message) => setFailed(message ? { id: t.id, message } : undefined)} />}
               {t.state === "draft" && t.note && <div className="basis-full pl-5 text-(length:--text-sm) break-words">Open: {t.note}</div>}
               {!!t.deploy?.length && t.state !== "run" && (
                 <div className="basis-full pl-5 text-(length:--text-sm)">

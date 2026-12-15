@@ -101,7 +101,7 @@ export function formatSecurity(o: SecurityOverview, ignored: Set<string>, all = 
   const runs = o.runs.map((r) => `${sourceName[r.source]}: ${r.error ? `failed (${r.error})` : `${r.findings.length} found`}${r.ranAt ? `, ${new Date(r.ranAt).toISOString().slice(0, 16).replace("T", " ")}` : ""}`);
   const sorted = [...findings].sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
   const MAX = 40;
-  const lines = sorted.slice(0, MAX).map((f) => `${severityName[f.severity].padEnd(9)}${f.title}  ${placeOf(f)}  (${sourceName[f.source]}${ignored.has(`scanner:${f.key}`) ? ", ignored" : ""})`);
+  const lines = sorted.slice(0, MAX).map((f) => `${severityName[f.severity].padEnd(9)}${f.title}  ${placeOf(f)}  (${sourceName[f.source]}${ignored.has(`scanner:${f.key}`) ? ", ignored" : ""})${f.source === "osv" && f.fix ? `  ${f.fix}` : ""}`);
   if (sorted.length > MAX) lines.push(`… ${sorted.length - MAX} more.`);
   return [head, ...runs, ...(missing.length ? [`Not installed: ${missing.map((s) => sourceName[s]).join(", ")}.`] : []), ...lines].join("\n");
 }

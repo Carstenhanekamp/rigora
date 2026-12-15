@@ -34,7 +34,7 @@ What a person must do before the change goes live, such as a database migration,
 
 ## Verder in Claude Code
 
-On a task that is *Jij bent aan zet* or *Klaar voor review*. It copies a prompt with the task, what is open and what to do before the deploy, and opens Claude Code in the task's folder with that prompt filled in. Nothing is sent until you press Enter. Where it opens is in *Instellingen > AI-tools*: *Claude-app*, *Terminal*, or *Alleen kopiëren*. The terminal link works after you have used `claude` once in a terminal on this computer. Push to the same branch, then click *Opnieuw controleren*.
+On a task Rigora ran itself, when it is *Jij bent aan zet* or *Klaar voor review*. It copies a prompt with the task, what is open and what to do before the deploy, and opens Claude Code in the task's folder with that prompt filled in. Nothing is sent until you press Enter. Where it opens is in *Instellingen > AI-tools*: *Claude-app*, *Terminal*, or *Alleen kopiëren*. The terminal link works after you have used `claude` once in a terminal on this computer. Push to the same branch, then click *Opnieuw controleren*.
 
 ## Package updates
 

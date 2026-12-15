@@ -10,7 +10,7 @@ Second half of what the user asked for after the first real pull request (the fi
 
 ## 1. Second review
 
-After Rigora's checks are green, a fresh `claude -p` reads the branch: same model and effort, no memory of the first run, read only (`--tools Read,Grep,Glob,Bash` with only `git diff/log/show/status` allowed, no MCP, no edits). It gets the task, the check results and the base commit, and answers through `--json-schema`: `{ blocking: string[], deploy: string[] }`.
+After Rigora's checks are green, a fresh `claude -p` reads the branch: same model and effort, no memory of the first run, read only (`--tools Read,Grep,Glob,Bash` without any allow rule for Bash, so only commands Claude Code counts as reading; no MCP, no edits). It gets the task, the check results and the base commit, and answers through `--json-schema`: `{ blocking: string[], deploy: string[] }`.
 
 - blocking empty: PR ready. Else *Jij bent aan zet* with the points.
 - No answer (limit, signed out): *Jij bent aan zet*, with *de tweede review lukte niet*. Never ready without it while the switch is on.

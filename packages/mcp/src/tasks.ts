@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { join } from "node:path";
-import { newTaskId, oneLine, TASK_ID, taskPrompt } from "./taskPrompt.ts";
+import { isOurs, newTaskId, oneLine, TASK_ID, taskPrompt } from "./taskPrompt.ts";
 
 export { taskPrompt };
 
@@ -112,7 +112,8 @@ export const recheckTask = (root: string, id: string): Promise<ClaudeTask> =>
   serial(root, async () => {
     const tasks = await readTasks(root);
     const task = tasks.find((t) => t.id === id);
-    if (task?.state !== "draft") throw new Error("Alleen een concept kan opnieuw gecontroleerd worden");
+    // Also a ready PR: the user may have pushed to it since.
+    if (!task || !(task.state === "draft" || (task.state === "pr" && isOurs(task)))) throw new Error("Alleen een pull request van Rigora kan opnieuw gecontroleerd worden");
     for (const k of ["note", "checks"] as const) delete task[k];
     Object.assign(task, { state: "check", updated: Date.now() });
     await save(root, tasks);

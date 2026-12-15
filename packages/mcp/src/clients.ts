@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { isSea } from "node:sea";
 import { promisify } from "node:util";
-import { readHosts } from "./hosting.ts";
+import { readHosts, targetLabel } from "./hosting.ts";
 import { readCalls } from "./index.ts";
 import { ADVISED_MAX, isActive, readMcpConfig, TOOLS, type McpConfig } from "./tools.ts";
 
@@ -125,20 +125,17 @@ export async function readMcpOverview(root: string): Promise<McpOverview> {
   };
 }
 
-// Diensten (plan 0046): GitHub by its CLI; a host is connected when an environment of the project uses it (Hosting, by
-// config or files). Rigora keeps no host token (decision 0070): deploys come through GitHub Deployments.
+// Diensten (plan 0046): GitHub by its CLI; then each host an environment of the project uses (Hosting, by config or
+// files). Rigora keeps no host token (decision 0070): deploys come through GitHub Deployments.
 export function serviceStates(github: "ok" | "missing" | "login", hosts: EnvironmentConfig[] | Error): McpService[] {
-  const host = (id: "vercel" | "homeserver", name: string): McpService => {
-    if (hosts instanceof Error) return { id, name, state: "error", reason: ".rigora/config.json onleesbaar" };
-    const envs = hosts.filter((e) => e.target === id);
-    if (!envs.length) return { id, name, state: "off" };
-    // A homeserver is reached through its address (health route, tunnel check); without one rigora_hosting cannot check it.
-    return id === "homeserver" && !envs.some((e) => e.url) ? { id, name, state: "error", reason: "geen adres ingesteld" } : { id, name, state: "ok" };
-  };
+  const gh: McpService = github === "ok" ? { id: "github", name: "GitHub", state: "ok" } : { id: "github", name: "GitHub", state: "error", reason: github === "missing" ? "gh niet gevonden" : "niet ingelogd bij gh" };
+  if (hosts instanceof Error) return [gh, { id: "none", name: "Hosting", state: "error", reason: ".rigora/config.json onleesbaar" }];
+  const used = [...new Set(hosts.map((e) => e.target))];
+  if (!used.length) return [gh, { id: "none", name: "Geen host", state: "off" }];
   return [
-    github === "ok" ? { id: "github", name: "GitHub", state: "ok" } : { id: "github", name: "GitHub", state: "error", reason: github === "missing" ? "gh niet gevonden" : "niet ingelogd bij gh" },
-    host("vercel", "Vercel"),
-    host("homeserver", "Homeserver"),
+    gh,
+    // A homeserver is reached through its address (health route, tunnel check); without one rigora_hosting cannot check it.
+    ...used.map((id): McpService => (id === "homeserver" && !hosts.some((e) => e.target === id && e.url) ? { id, name: targetLabel[id], state: "error", reason: "geen adres ingesteld" } : { id, name: targetLabel[id], state: "ok" })),
   ];
 }
 

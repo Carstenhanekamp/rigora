@@ -7,9 +7,10 @@ Which `rigora_` tools an AI tool gets in this project, and which AI tools are co
 - **Claude Code, Codex, Cursor**: *Verbonden* with the last tool call, *Verbinden* when the tool is installed but not connected, *Niet gevonden* when it is not installed. Claude Code also shows *Niet ingelogd* with *Inloggen* when its own login is missing (`claude auth status`): *Naar Claude* starts Claude Code and needs it. *Inloggen* runs `claude auth login`, which opens the sign-in in your browser and waits up to 5 minutes.
 - **Tools**: every tool with its screen and the size of its answer. The profile switch (*Ontwerpen*, *Bouwen*, *Uitrollen*) picks the default set; a switch per tool changes it for that profile.
 - **Contextbudget**: active tools against the advised maximum of 15. More tools make an agent worse, not better.
-- **Diensten**: what the MCP tools reach beyond the project's files. *Gekoppeld*, *Koppelen*, or *Fout* with the reason.
-  - GitHub, through the `gh` CLI: *Fout* when `gh` is not installed or not signed in.
-  - Vercel and Homeserver: *Gekoppeld* when an environment of the project runs there, as on Hosting (`.rigora/config.json`, `vercel.json` or `.vercel/`). A homeserver without an address is *Fout*, since Rigora checks it through that address. *Koppelen* opens Hosting, where *Nieuw doel* adds it. Rigora keeps no host token, so there is nothing to disconnect here; *Verwijderen* on Hosting removes an environment (decision 0070).
+- **Diensten**: what the MCP tools reach beyond the project's files.
+  - GitHub, through the `gh` CLI: *Gekoppeld*, or *Fout* when `gh` is not installed or not signed in.
+  - Then each host an environment of the project uses, as on Hosting: *In gebruik*. The environments come from `.rigora/config.json`; `vercel.json`, `.vercel/project.json` or `amplify.yml` only count when no production environment is configured. A homeserver without an address is *Fout*, since Rigora checks it through that address; *Oplossen* opens Hosting. With no host, one row *Geen host* with *Koppelen*, which opens Hosting, where *Nieuw doel* adds one.
+  - Rigora keeps no host token, so there is nothing to disconnect here; *Verwijderen* on Hosting removes an environment (decision 0070).
   - Aikido is not listed: its findings come in through its own MCP server and `rigora_security_report` (see Beveiliging).
 - **Andere AI-tool**: for a tool without a *Verbinden* button (Claude Desktop, for example). Shows the server entry as JSON to put under `mcpServers` in that tool's MCP settings, with *Kopiëren*.
 

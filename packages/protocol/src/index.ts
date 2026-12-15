@@ -239,9 +239,9 @@ export interface McpTool {
   active: boolean;
 }
 
-// Diensten on the MCP screen (plan 0046): GitHub through gh, hosts from the project's environments.
+// Diensten on the MCP screen (plan 0046): GitHub through gh, the hosts the project's environments use.
 export interface McpService {
-  id: "github" | "vercel" | "homeserver";
+  id: "github" | HostTarget | "none"; // none: no host in use, or the config cannot be read
   name: string;
   state: "ok" | "off" | "error";
   reason?: string; // error only, a few words

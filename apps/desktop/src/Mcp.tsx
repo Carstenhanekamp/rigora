@@ -151,14 +151,17 @@ export function McpPage({ project, onNavigate }: { project: Project; onNavigate:
                 <div key={s.id} className="flex min-h-(--size-button) items-center justify-between gap-2 py-1">
                   <span>{s.name}</span>
                   {s.state === "ok" ? (
-                    <span className="text-live-fg">Gekoppeld</span>
-                  ) : s.state === "error" ? (
-                    <span className="text-error-fg">Fout · {s.reason}</span>
+                    <span className="text-live-fg">{s.id === "github" ? "Gekoppeld" : "In gebruik"}</span>
                   ) : (
-                    // Hosts are connected on Hosting (Nieuw doel); no second form here.
-                    <Button aria-label={`${s.name} koppelen`} onPress={() => onNavigate("hosting")}>
-                      Koppelen
-                    </Button>
+                    <span className="flex items-center gap-2">
+                      {s.state === "error" && <span className="text-error-fg">Fout · {s.reason}</span>}
+                      {/* Hosts are connected and fixed on Hosting (Nieuw doel, Wijzigen); no second form here. */}
+                      {s.id !== "github" && (
+                        <Button aria-label={s.id === "none" && s.state === "off" ? "Host koppelen" : `${s.name} ${s.state === "error" ? "oplossen" : "koppelen"}`} onPress={() => onNavigate("hosting")}>
+                          {s.state === "error" ? "Oplossen" : "Koppelen"}
+                        </Button>
+                      )}
+                    </span>
                   )}
                 </div>
               ))}

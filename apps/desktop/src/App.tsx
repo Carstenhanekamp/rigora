@@ -1,13 +1,17 @@
 import type { ComponentInfo, GitOverview, IndexStatus, Issue, Memory, Project } from "@rigora/protocol";
 import { Button, Palette, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { groupNav } from "./nav.ts";
 import { startNotices } from "./notifications.ts";
 import { addRecent, loadRecent } from "./recent.ts";
 import { filterPalette, paletteItems } from "./palette.ts";
-import { loadSettings } from "./appSettings.ts";
-import { matchShortcut, shortcutLabel } from "./shortcuts.ts";
+import { applyAppearance, loadSettings, saveSettings } from "./appSettings.ts";
+import { openFile, openUrl } from "./editor.ts";
+import { parseMenu } from "./menu.ts";
+import { isMac, matchShortcut, shortcutLabel, type ShortcutId } from "./shortcuts.ts";
 import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { BlogPage } from "./Blog.tsx";
@@ -27,7 +31,7 @@ import { WorkflowEditPage, type WorkflowDraft } from "./WorkflowEdit.tsx";
 import { Onboarding, type Step } from "./Onboarding.tsx";
 import { OverviewPage } from "./Overview.tsx";
 import { PackagesPage } from "./Packages.tsx";
-import { SettingsPage } from "./Settings.tsx";
+import { REPO, SettingsPage, type SectionId } from "./Settings.tsx";
 import { StructurePage } from "./Structure.tsx";
 
 export type State =
@@ -255,6 +259,9 @@ export function App() {
   const [memoryFocus, setMemoryFocus] = useState<string>(); // Aanvullen on Overzicht opens that decision
   const [palette, setPalette] = useState<"all" | "projects">(); // ⌘K, or ⌘P for projects only (plan 0035)
   const [query, setQuery] = useState("");
+  const [pending, setPending] = useState<"scan" | "deploy" | "feature">(); // a menu-bar action the page runs once it has loaded
+  const [settingsAt, setSettingsAt] = useState<{ section?: SectionId; n: number }>({ n: 0 }); // n remounts the page
+  const [settingsVersion, setSettingsVersion] = useState(0); // the menu changed a setting: Instellingen reads it again
 
   async function openProject(path: string) {
     const ticket = ++opening.current;
@@ -358,22 +365,61 @@ export function App() {
     memory: { count: memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "inbox").length : 0 },
   };
   const nav = groupNav(navItems.map((item) => ({ ...item, ...counts[item.id] })));
-  const navigate = (id: string) => (setFocus(undefined), setMemoryFocus(undefined), setPage(id));
+  const navigate = (id: string) => (setFocus(undefined), setMemoryFocus(undefined), setPending(undefined), setSettingsAt((s) => ({ n: s.n })), setPage(id));
   const projects = [...(project ? [{ path: project.path, name: project.name, current: true }] : []), ...recent.filter((r) => r.path !== project?.path)];
 
   // Shortcuts work everywhere in the window; Naar Claude presses the current screen's own top-bar button.
+  const runShortcut = (id: ShortcutId) => {
+    if (id === "search" || id === "project") (setQuery(""), setPalette(id === "search" ? "all" : "projects"));
+    else if (id === "settings") navigate("settings");
+    else if (!document.querySelector('[role="dialog"]')) [...document.querySelectorAll<HTMLButtonElement>("main header button")].find((b) => !b.disabled && /naar claude$/i.test(b.textContent?.trim() ?? ""))?.click();
+  };
+  // The macOS menu bar (plan 0040): each item runs the same code as its shortcut or button.
+  const runMenu = (id: string) => {
+    const action = parseMenu(id);
+    if (!action) return;
+    if (onboarding && !["theme", "docs", "report"].includes(action.kind)) return; // the onboarding steps stay in front
+    if (action.kind === "shortcut") runShortcut(action.id);
+    else if (action.kind === "screen") project && navigate(action.page);
+    else if (action.kind === "recent") action.path !== project?.path && openProject(action.path);
+    else if (action.kind === "open") setOnboarding(2); // like Project toevoegen… in the sidebar
+    else if (action.kind === "feature") project && (navigate("workflows"), setPending("feature"));
+    else if (action.kind === "editor") project && void openFile(project.path, "").catch(console.error); // the folder, like Open in editor on Overzicht
+    else if (action.kind === "reindex") project && openProject(project.path); // opening again rebuilds the index
+    else if (action.kind === "scan" || action.kind === "deploy") project && (navigate(action.kind === "scan" ? "security" : "hosting"), setPending(action.kind));
+    else if (action.kind === "docs") void openUrl(`${REPO}/tree/main/docs`).catch(console.error);
+    else if (action.kind === "report") void openUrl(`${REPO}/issues/new`).catch(console.error);
+    else if (action.kind === "shortcuts") (navigate("settings"), setSettingsAt((s) => ({ section: "shortcuts", n: s.n + 1 })));
+    else if (action.kind === "theme") {
+      const next = { ...loadSettings(), theme: action.theme }; // the same setting as Instellingen › Weergave
+      saveSettings(next);
+      applyAppearance(next);
+      setSettingsVersion((v) => v + 1); // an open Instellingen shows the new value, without losing what is typed there
+    }
+  };
+  const handlers = useRef({ runShortcut, runMenu });
+  handlers.current = { runShortcut, runMenu };
+
+  // On macOS the menu bar owns these keys as accelerators, so the JS handler stays off there and nothing fires twice.
   useEffect(() => {
+    if (isMac) return;
     const onKey = (e: KeyboardEvent) => {
       const id = matchShortcut(e);
       if (!id) return;
       e.preventDefault();
-      if (id === "search" || id === "project") (setQuery(""), setPalette(id === "search" ? "all" : "projects"));
-      else if (id === "settings") (setFocus(undefined), setPage("settings"));
-      else if (!document.querySelector('[role="dialog"]')) [...document.querySelectorAll<HTMLButtonElement>("main header button")].find((b) => !b.disabled && /naar claude$/i.test(b.textContent?.trim() ?? ""))?.click();
+      handlers.current.runShortcut(id);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
+  useEffect(() => {
+    const off = listen<string>("menu", (e) => handlers.current.runMenu(e.payload));
+    return () => void off.then((f) => f());
+  }, []);
+  // Grey out the project items and fill Recente projecten (a no-op on Windows and Linux).
+  useEffect(() => {
+    invoke("menu_state", { project: !!project, recent: recent.filter((r) => r.path !== project?.path).map((r) => [r.path, r.name]) }).catch(console.error);
+  }, [project, recent]);
 
   const pickResult = (id: string) => {
     setPalette(undefined);
@@ -428,7 +474,7 @@ export function App() {
       {/* Only the work area scrolls; relative keeps absolute (sr-only) text inside it, so the window itself never scrolls the sidebar away. */}
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-2 pb-2">
         {page === "settings" ? (
-          <SettingsPage onOpenMcp={project && (() => navigate("mcp"))} />
+          <SettingsPage key={settingsAt.n} section={settingsAt.section} version={settingsVersion} onOpenMcp={project && (() => navigate("mcp"))} />
         ) : project && page === "structure" ? (
           <StructurePage key={`${project.path}|${focus?.route}|${focus?.component}`} project={project} index={index} focus={focus} />
         ) : project && page === "git" ? (
@@ -459,7 +505,7 @@ export function App() {
         ) : project && page === "database" ? (
           <DatabasePage key={project.path} project={project} index={index} git={git} onLogin={() => navigate("content")} />
         ) : project && page === "workflows" ? (
-          <WorkflowsPage key={project.path} project={project} onEdit={() => setPage("workflow-edit")} onChange={() => (fetchGit(true), fetchMemory())} />
+          <WorkflowsPage key={project.path} project={project} onEdit={() => setPage("workflow-edit")} onChange={() => (fetchGit(true), fetchMemory())} requested={pending === "feature" ? () => setPending(undefined) : undefined} />
         ) : project && page === "workflow-edit" ? (
           <WorkflowEditPage
             key={project.path}
@@ -469,9 +515,9 @@ export function App() {
             onDone={() => setPage("workflows")}
           />
         ) : project && page === "security" ? (
-          <SecurityPage key={project.path} project={project} onChange={fetchIssues} />
+          <SecurityPage key={project.path} project={project} onChange={fetchIssues} requested={pending === "scan" ? () => setPending(undefined) : undefined} />
         ) : project && page === "hosting" ? (
-          <HostingPage key={project.path} project={project} />
+          <HostingPage key={project.path} project={project} requested={pending === "deploy" ? () => setPending(undefined) : undefined} />
         ) : project && page === "domains" ? (
           <DomainsPage key={project.path} project={project} onChange={fetchIssues} />
         ) : project && page === "blog" ? (

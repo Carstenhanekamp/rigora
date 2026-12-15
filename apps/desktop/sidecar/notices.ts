@@ -41,17 +41,24 @@ type Watch = { overview: () => Promise<GitOverview | undefined>; domains: () => 
 // cached gh runner, domains hourly from their cache (which refreshes itself once a day). Returns the stop function.
 export function watchNotices(on: { build: boolean; domain: boolean }, w: Watch, every = { build: 5 * 60_000, domain: 60 * 60_000 }): () => void {
   let before: Set<string> | undefined;
+  let stopped = false; // a check still running after stop (project switch, switch off) sends nothing
+  const send = (n: Notice) => void (stopped || w.send(n));
+  // .catch after .then: a throw inside the handler must not become an unhandled rejection that ends the sidecar.
   const build = () =>
-    w.overview().then(
-      (o) => {
-        if (o?.github.state !== "ok") return; // offline or no GitHub: keep the last baseline
+    w
+      .overview()
+      .then((o) => {
+        if (stopped || o?.github.state !== "ok") return; // offline or no GitHub: keep the last baseline
         const now = failing(o);
-        buildNotices(before, now).forEach(w.send);
+        buildNotices(before, now).forEach(send);
         before = now;
-      },
-      () => {},
-    );
-  const domain = () => w.domains().then((c) => domainNotices(c).forEach(w.send), () => {});
+      })
+      .catch(() => {});
+  const domain = () =>
+    w
+      .domains()
+      .then((c) => domainNotices(c).forEach(send))
+      .catch(() => {});
   const timers = [on.build && (build(), setInterval(build, every.build)), on.domain && (domain(), setInterval(domain, every.domain))].filter((t) => !!t);
-  return () => timers.forEach(clearInterval);
+  return () => ((stopped = true), timers.forEach(clearInterval));
 }

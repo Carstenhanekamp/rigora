@@ -345,7 +345,9 @@ const methods: Record<string, Handler> = {
     return after;
   },
   "notices.set": async (params, notify) => {
-    noticeOn = { build: params?.build === true, domain: params?.domain === true };
+    const next = { build: params?.build === true, domain: params?.domain === true };
+    if (next.build === noticeOn.build && next.domain === noticeOn.domain) return true; // other switches: keep the watchers and their baseline
+    noticeOn = next;
     restartNotices(notify);
     return true;
   },

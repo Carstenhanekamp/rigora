@@ -57,7 +57,7 @@ Notifications of the operating system (macOS Notification Center, Windows, the L
 | Er een beveiligingsissue met ernst hoog is | a scan finds a new finding of severity high or critical that is not ignored | compared with the findings before the scan |
 | Een domein of certificaat bijna verloopt | the Domeinen warning: registration within 30 days, certificate within 14 (most certificates renew themselves at 30) | the cached check, read hourly and refreshed once a day; each expiry date is told once |
 
-*Waar*: **Meldingen van de computer** is off until you switch it on; the first time, the OS asks for permission. When it refuses, the switch stays off and one line says to allow it in the system settings. The build and domain checks only run while their switch and this one are on.
+*Waar*: **Meldingen van de computer** is off until you switch it on; on macOS and Windows the system decides per app whether they show: if nothing arrives, allow Rigora under notifications in the system settings. On Linux a notification service must run. The build and domain checks only run while their switch and this one are on.
 
 The switches are kept per computer (in the app's local storage). *Melding bij problemen* on Domeinen is the same domain switch.
 

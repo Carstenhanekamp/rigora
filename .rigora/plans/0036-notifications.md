@@ -22,7 +22,7 @@ The computer tells you when something needs you while you work elsewhere: a buil
    - Domeinen: only while switched on, the cached check is read hourly and refreshed when older than a day (the same rule as the Domeinen screen); the Domeinen warnings: registration within 30 days, certificate within 14 (decision 0046).
    - `notices.set { build, domain }` tells the sidecar which of the two checks to run, so nothing runs when they are off.
 3. UI (`apps/desktop/src/notifications.ts`): settings per computer in `localStorage`; one listener shows a notice when *Meldingen van de computer* and its kind are on. A notice with a key (domains) is shown once per key, so an expiry date is not repeated every hour or start.
-4. Instellingen › Meldingen: *Meld het als* (four switches) and *Waar* (*Meldingen van de computer*). The first switch-on asks the OS for permission; when refused the switch stays off with one line why. The e-mail row of the board is left out (rigora-cloud).
+4. Instellingen › Meldingen: *Meld het als* (four switches) and *Waar* (*Meldingen van de computer*). The desktop plugin reports permission as granted; whether notifications show is the OS's per-app setting. The e-mail row of the board is left out (rigora-cloud).
 5. Domeinen: *Melding bij problemen* in the side panel is the same domain setting (and switches on computer notifications).
 6. Tests for the transitions and the dedupe; docs `docs/screens/settings.md`, `docs/screens/domains.md`.
 

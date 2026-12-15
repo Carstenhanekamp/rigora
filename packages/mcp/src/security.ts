@@ -4,7 +4,7 @@ import { cacheDir } from "@rigora/index";
 import type { Finding, SecurityOverview, SecuritySource, Severity, SourceRun } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 
 // Beveiliging (plan 0011): the last run per source stays on this computer, never in the repo.
@@ -38,15 +38,16 @@ export async function readSecurity(root: string): Promise<SecurityOverview> {
 const saveRuns = (root: string, fresh: SourceRun[]) => Promise.all(fresh.map((r) => writeJson(cacheFile(root, r.source), r)));
 
 // A finding of the run before that is gone now is resolved. A failed run keeps the last findings and says why.
-function nextRun(previous: SourceRun | undefined, source: SecuritySource, result: { findings: Finding[] } | { error: string }): SourceRun {
-  if ("error" in result) return { source, ranAt: Date.now(), error: result.error, findings: previous?.findings ?? [], resolved: previous?.resolved ?? [] };
+function nextRun(previous: SourceRun | undefined, source: SecuritySource, result: { findings: Finding[] } | { error: string }, ranAt = Date.now()): SourceRun {
+  if ("error" in result) return { source, ranAt, error: result.error, findings: previous?.findings ?? [], resolved: previous?.resolved ?? [] };
   const keys = new Set(result.findings.map((f) => f.key));
-  return { source, ranAt: Date.now(), findings: result.findings, resolved: (previous?.findings ?? []).filter((f) => !keys.has(f.key)) };
+  return { source, ranAt, findings: result.findings, resolved: (previous?.findings ?? []).filter((f) => !keys.has(f.key)) };
 }
 
 // Runs every installed scanner, side by side.
 export async function scanSecurity(root: string, exec?: Exec, paths: Partial<Record<Scanner, string | undefined>> = {}): Promise<SecurityOverview> {
   const old = await readRuns(root);
+  const started = Date.now(); // a lockfile that changes during the scan is newer than the scan
   const bins = SCANNERS.map((s) => [s, s in paths ? paths[s] : scannerPath(s)] as const).filter(([, bin]) => bin);
   if (!bins.length) throw new Error("Geen scanner geïnstalleerd. Installeer Semgrep CE, Gitleaks of OSV-Scanner en scan opnieuw.");
   const fresh = await Promise.all(
@@ -58,11 +59,31 @@ export async function scanSecurity(root: string, exec?: Exec, paths: Partial<Rec
           (findings) => ({ findings }),
           (e: Error) => ({ error: e.message }),
         ),
+        started,
       ),
     ),
   );
   await saveRuns(root, fresh);
   return readSecurity(root);
+}
+
+const LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"];
+const RETRY = 10 * 60_000;
+// The known leaks are from before the last change of a lockfile (decision 0075). Only after the user has scanned once.
+// shortcut: lockfiles in the root and those with a leak in the last scan; a new one in a subfolder waits for Scan nu.
+export async function leaksOutdated(root: string, bin = scannerPath("osv"), now = Date.now()): Promise<boolean> {
+  const run = (await readSecurity(root)).runs.find((r) => r.source === "osv");
+  if (!run?.ranAt || !bin) return false;
+  if (run.error) return now - run.ranAt > RETRY;
+  const files = new Set([...LOCKFILES, ...run.findings.flatMap((f) => f.file ?? [])]);
+  const times = await Promise.all([...files].map((f) => stat(join(root, ...f.split("/"))).then((s) => s.mtimeMs, () => 0)));
+  return times.some((t) => t > run.ranAt! && t <= now); // a time in the future would scan forever
+}
+export const scanLeaks = (root: string, exec?: Exec, bin = scannerPath("osv")) => scanSecurity(root, exec, { semgrep: undefined, gitleaks: undefined, osv: bin });
+// After a merge: every scanner the user has run before, and no other.
+export async function scanAgain(root: string, exec?: Exec, find: (s: Scanner) => string | undefined = scannerPath): Promise<SecurityOverview> {
+  const ran = new Set<string>((await readRuns(root)).map((r) => r.source));
+  return scanSecurity(root, exec, Object.fromEntries(SCANNERS.map((s) => [s, ran.has(s) ? find(s) : undefined])));
 }
 
 export type Reported = { title: string; severity: Severity; file?: string; line?: number; rule?: string; detail?: string; fix?: string };

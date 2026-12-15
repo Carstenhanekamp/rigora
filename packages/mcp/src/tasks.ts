@@ -131,6 +131,17 @@ export const updateCheck = (root: string, id: string, change: Partial<Pick<Claud
     return task;
   });
 
+// What GitHub says about a task's pull request (plan 0050). Under the lock it must still be in the state that was asked about.
+export const settleTask = (root: string, id: string, from: ClaudeTask["state"], change: Partial<Pick<ClaudeTask, "state" | "merged" | "behind">>): Promise<ClaudeTask | undefined> =>
+  serial(root, async () => {
+    const tasks = await readTasks(root);
+    const task = tasks.find((t) => t.id === id);
+    if (task?.state !== from) return undefined;
+    Object.assign(task, change, change.state ? { updated: Date.now() } : {});
+    await save(root, tasks);
+    return task;
+  });
+
 // own: only Rigora sets it; rigora_task has no such field.
 export type TaskReport = { own?: boolean; start?: boolean; steps?: string[]; step?: number; done?: boolean; pr?: string; branch?: string; failed?: string; deploy?: string[] };
 
@@ -163,7 +174,7 @@ const STATE: Record<ClaudeTask["state"], string> = { queue: "waiting", run: "run
 
 export function formatTask(t: ClaudeTask): string {
   const steps = t.steps?.length ? ` · step ${Math.min((t.done ?? 0) + 1, t.steps.length)} of ${t.steps.length}` : "";
-  return `${t.id} · ${STATE[t.state]}${t.state === "run" ? steps : ""} · ${t.title}${t.pr ? ` · ${t.pr}` : ""}${t.note ? ` · ${t.note}` : ""}`;
+  return `${t.id} · ${t.merged ? `merged${t.behind ? `, not in the user's folder yet (${t.behind})` : ""}` : STATE[t.state]}${t.state === "run" ? steps : ""} · ${t.title}${t.pr ? ` · ${t.pr}` : ""}${t.note ? ` · ${t.note}` : ""}`;
 }
 
 // Short answer: the open tasks first (running, then waiting, oldest first), then up to 5 finished ones.

@@ -1,5 +1,5 @@
 // Taken bij Claude (plan 0029). No Node imports: the app builds the prompt itself, so it can copy it inside the click (WebKit needs that).
-import type { ClaudeTask } from "@rigora/protocol";
+import type { ClaudeTask, Issue } from "@rigora/protocol";
 
 export const TASK_ID = /^t[a-z0-9]{6}$/;
 export const newTaskId = () => "t" + Math.random().toString(36).slice(2, 8).padEnd(6, "0");
@@ -35,6 +35,8 @@ export const runOptionsOf = (v: { model?: unknown; effort?: unknown; review?: un
 
 // Known leaks in packages (OSV-Scanner) are a task of their own: only there may Claude change package versions.
 export const isPackageIssue = (key: string) => key.startsWith("scanner:osv:");
+// A package row on Issues stands for all its leaks; tasks and ignores use their keys (plan 0050).
+export const keysOf = (i: Pick<Issue, "key" | "leaks">) => i.leaks?.map((l) => l.key) ?? [i.key];
 export const isPackageTask = (t: { issues: string[] }) => t.issues.length > 0 && t.issues.every(isPackageIssue);
 
 // Verder in Claude Code (plan 0049): what the user takes over. Under 5000 characters, the limit of Claude Code's link.

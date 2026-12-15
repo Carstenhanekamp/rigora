@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Exec } from "@rigora/adapters";
 import { buildIssues } from "@rigora/core";
 import { expect, it } from "vitest";
-import { formatSecurity, ownFile, readSecurity, reportFindings, scanSecurity } from "./security.ts";
+import { formatSecurity, leaksOutdated, ownFile, readSecurity, reportFindings, scanAgain, scanLeaks, scanSecurity } from "./security.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-sec-cache-"));
 
@@ -71,4 +71,29 @@ it("leaves out files inside a nested worktree or repo", () => {
   expect(own(undefined)).toBe(true);
   expect(own(".claude/worktrees/a/package-lock.json")).toBe(false);
   expect(own(".claude/worktrees/a/src/x.ts")).toBe(false);
+});
+
+it("wants a new scan for leaks only after a scan, and only when a lockfile changed since", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rigora-leaks-"));
+  const lock = join(root, "package-lock.json");
+  writeFileSync(lock, "{}");
+  expect(await leaksOutdated(root, "/bin/osv")).toBe(false); // never scanned: nothing goes to osv.dev by itself
+  let code = 0;
+  const ran: string[] = [];
+  const exec: Exec = async (file) => (ran.push(file), { code, stdout: "{}", stderr: "x" });
+  const at = (ms: number) => utimesSync(lock, new Date(ms), new Date(ms));
+  at(Date.now() - 60_000);
+  await scanLeaks(root, exec, "/bin/osv");
+  expect(new Set(ran)).toEqual(new Set(["/bin/osv"])); // not Semgrep or Gitleaks
+  await scanAgain(root, exec, (s) => `/bin/${s}`);
+  expect(new Set(ran)).toEqual(new Set(["/bin/osv"])); // Semgrep and Gitleaks never ran here, so they do not start by themselves
+  at(Date.now() - 60_000);
+  expect(await leaksOutdated(root, "/bin/osv")).toBe(false);
+  at(Date.now() + 5000);
+  expect(await leaksOutdated(root, "/bin/osv")).toBe(false); // a time in the future does not scan forever
+  expect(await leaksOutdated(root, "/bin/osv", Date.now() + 10_000)).toBe(true);
+  code = 127;
+  await scanLeaks(root, exec, "/bin/osv");
+  expect(await leaksOutdated(root, "/bin/osv", Date.now() + 10_000)).toBe(false); // failed just now
+  expect(await leaksOutdated(root, "/bin/osv", Date.now() + 11 * 60_000)).toBe(true);
 });

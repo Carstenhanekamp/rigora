@@ -89,7 +89,39 @@ export const findingIssue = (f: Finding): Issue => ({
   title: [f.title, f.package, f.commit && `commit ${f.commit}`].filter(Boolean).join(" · "),
   place: { file: f.file, line: f.line },
   area: "security",
+  ...(f.source === "osv" && f.package ? { package: packageOf(f) } : {}),
 });
+
+const packageOf = (f: Finding): Issue["package"] => {
+  const at = f.package!.lastIndexOf("@");
+  const fix = f.fix?.match(/ naar (\S+) of nieuwer/)?.[1]; // written by parseOsv; a saved scan has only the sentence
+  return { name: f.package!.slice(0, at), version: f.package!.slice(at + 1), ...(fix ? { fix } : {}) };
+};
+
+// One row per package version and lockfile (plan 0050): 29 leaks in undici are one thing to update. Ignored leaks are a row of
+// their own. The row stands where its worst leak stood; `fix` is the lowest version without any of its leaks.
+export function groupPackages(issues: Issue[]): Issue[] {
+  const rows = new Map<string, Issue>();
+  for (const i of issues) {
+    if (!i.package) {
+      rows.set(i.key, i);
+      continue;
+    }
+    const { name, version } = i.package;
+    const key = `scanner:osv:package:${i.place.file ?? ""}:${name}@${version}${i.ignored ? ":ignored" : ""}`;
+    const row = rows.get(key);
+    const leaks = [...(row?.leaks ?? []), i];
+    const fixes = leaks.map((l) => l.package!.fix);
+    rows.set(key, {
+      ...(row ?? i),
+      key,
+      title: `${name} ${version} · ${leaks.length} ${leaks.length === 1 ? "lek" : "lekken"}`,
+      package: { name, version, ...(fixes.every((f) => f) ? { fix: fixes.sort((a, b) => a!.localeCompare(b!, "en", { numeric: true })).at(-1) } : {}) },
+      leaks,
+    });
+  }
+  return [...rows.values()];
+}
 
 type Ignored = { key: string; at: number }[];
 const file = (root: string) => join(root, ".rigora", "ignored.json");
@@ -108,16 +140,17 @@ export async function readIgnored(root: string): Promise<Ignored> {
 // Writes run one after another, so two quick clicks never lose one. A broken file (a merge conflict, say)
 // is left alone with an error instead of being replaced by a list of one.
 let queue: Promise<unknown> = Promise.resolve();
-export function setIgnored(root: string, key: string, ignored: boolean): Promise<void> {
+export function setIgnored(root: string, key: string | string[], ignored: boolean): Promise<void> {
+  const keys = new Set([key].flat());
   const run = queue.then(async () => {
     const text = await readFile(file(root), "utf8").catch((e) => (e.code === "ENOENT" ? "[]" : Promise.reject(e)));
     let list: Ignored;
     try {
-      list = parse(text).filter((x) => x.key !== key);
+      list = parse(text).filter((x) => !keys.has(x.key));
     } catch {
       throw new Error(`${file(root)} kan niet worden gelezen; los het eerst op (bijvoorbeeld een mergeconflict)`);
     }
-    if (ignored) list.push({ key, at: Date.now() });
+    if (ignored) for (const k of keys) list.push({ key: k, at: Date.now() });
     await writeJson(file(root), list);
   });
   queue = run.catch(() => {});

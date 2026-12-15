@@ -1,15 +1,23 @@
 # Taken bij Claude
 
-Rigora shows what Claude Code (or Codex) is doing for your project, but only what the AI tool reports itself (decision 0032). Rigora never starts or stops the tool and never reads its private session files.
+*Naar Claude* starts Claude Code in the background (decision 0035). Rigora shows what Claude is doing only from what Claude reports itself (decision 0032); it never reads Claude's private session files.
 
 ## How a task moves
 
-1. **In wachtrij**: you click *Naar Claude* on an issue (Issues) or in the top bar (Overzicht, Issues). Rigora adds a task and copies a prompt that starts with `Rigora-taak <id>`. Paste it in Claude Code or Codex.
+1. **In wachtrij**: you click *Naar Claude* on an issue (Issues) or in the top bar (Overzicht, Issues). Rigora adds a task, copies a prompt that starts with `Rigora-taak <id>`, and starts Claude Code (below). Without Claude Code or Git the task waits: paste the prompt in Claude Code or Codex yourself.
 2. **Bezig**: the AI tool calls `rigora_task` with `start` and its steps. Each finished step moves the progress bar.
 3. **Klaar voor review**: the tool calls `rigora_task` with `done` and the PR. The PR button opens it. Without a PR the task is *Klaar*.
 4. **Mislukt**: the tool calls `rigora_task` with `failed` and the reason.
 
-*Stoppen* marks a waiting or running task as stopped. The AI tool learns this at its next `rigora_task` call and stops. A task stays *In wachtrij* until the tool reports, so a tool without Rigora's MCP server never moves it: stop it yourself.
+## How Rigora starts Claude Code
+
+- One task at a time per project; the next waiting task starts after it. Tasks still waiting when you open a project start then.
+- Claude works in its own Git worktree (in Rigora's cache folder) on branch `rigora/<id>`, made from the default branch. Your own working copy is never touched.
+- `claude -p` runs with your own Claude login and only Rigora's MCP server. Allowed without asking: editing files, `git status/diff/log/show/add/commit`, pushing its own branch, `gh pr create`, installing dependencies from the lockfile, and the project's `test`/`run` scripts. Everything else is refused. Merging stays your click.
+- It ends with a pull request (*Klaar voor review*), or *Klaar* when pushing or the PR was not possible; the branch then has the work. When Claude stops without reporting, the task is *Mislukt* with Claude's last line.
+- After *Klaar* the worktree folder is removed; after *Mislukt* or *Stoppen* it stays, so nothing is lost.
+
+*Stoppen* marks a waiting or running task as stopped and ends the Claude Code that Rigora started. A tool you started yourself learns it at its next `rigora_task` call and stops. A task stays *In wachtrij* until the tool reports, so a tool without Rigora's MCP server never moves it: stop it yourself.
 
 Finished tasks disappear after a week. Tasks are kept on this computer only, in the cache folder, not in your repo.
 

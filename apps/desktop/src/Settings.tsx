@@ -18,7 +18,7 @@ type Load = { state: "loading" } | { state: "ready"; set: Record<string, boolean
 
 const card = "rounded-(--radius-md) border border-line bg-bg";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)); // invoke rejects with a string
-const REPO = "https://github.com/Carstenhanekamp/rigora";
+export const REPO = "https://github.com/Carstenhanekamp/rigora";
 // A new section is one entry here and one line in SettingsPage (Meldingen goes after Koppelingen).
 const SECTIONS = [
   {
@@ -74,7 +74,7 @@ const SECTIONS = [
     ),
   },
 ] as const;
-type SectionId = (typeof SECTIONS)[number]["id"];
+export type SectionId = (typeof SECTIONS)[number]["id"];
 const GROUPS = [
   { id: "findability", title: "Vindbaarheid" },
   { id: "ai", title: "AI-testvragen", detail: "Elke testvraag kost een klein bedrag op je eigen account" },
@@ -158,8 +158,9 @@ function KeyDialog({ service, onClose, onSaved }: { service?: KeyService; onClos
 }
 
 // Koppelingen first: Vindbaarheid and AI-testvragen send the user here to set a key.
-export function SettingsPage({ onOpenMcp }: { onOpenMcp?: () => void }) {
-  const [section, setSection] = useState<SectionId>("keys");
+// `section`: where to start, for Help › Sneltoetsen and Weergave › Thema in the menu bar (plan 0040).
+export function SettingsPage({ onOpenMcp, section: start = "keys" }: { onOpenMcp?: () => void; section?: SectionId }) {
+  const [section, setSection] = useState<SectionId>(start);
   const current = SECTIONS.find((s) => s.id === section)!;
   const [settings, setSettings] = useState(loadSettings);
   const update = (change: Partial<AppSettings>) => {

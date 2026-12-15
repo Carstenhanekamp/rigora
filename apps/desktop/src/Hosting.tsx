@@ -118,7 +118,8 @@ function DeployDialog({ staging, onClose, onDone }: { staging?: string; onClose:
 }
 
 // Board Hosting (4.5): environments with their host and last deploy, and readiness per environment.
-export function HostingPage({ project }: { project: Project }) {
+// `requested`: Project › Uitrollen naar staging… in the menu bar (plan 0040). Called once the overview is there.
+export function HostingPage({ project, requested }: { project: Project; requested?: () => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [selected, setSelected] = useState<EnvKind>();
   const [adding, setAdding] = useState<false | "new" | "edit">(false);
@@ -159,6 +160,11 @@ export function HostingPage({ project }: { project: Project }) {
   const current = d?.environments.find((e) => e.kind === selected) ?? d?.environments[0];
   const open = current?.ready.filter((r) => r.state === "error") ?? [];
   const stagingBranch = d?.environments.find((e) => e.kind === "staging")?.branch;
+  useEffect(() => {
+    if (!requested || !d) return;
+    requested();
+    if (d.github.state === "ok" && stagingBranch) setDeploying(true); // no staging yet: the page shows Staging instellen
+  }, [requested, d]);
 
   const addForm = (
     <form onSubmit={add} className={`${card} flex flex-col gap-2.5 px-4 py-3.5`}>

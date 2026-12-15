@@ -26,7 +26,8 @@ const promptFor = (project: string, list: Finding[]) =>
   ].join("\n");
 
 // Board Beveiliging (6.1): findings of local scanners and AI audits, worst first.
-export function SecurityPage({ project, onChange }: { project: Project; onChange: () => void }) {
+// `requested`: Project › Beveiligingsscan starten in the menu bar (plan 0040). Called once the overview is there.
+export function SecurityPage({ project, onChange, requested }: { project: Project; onChange: () => void; requested?: () => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [filter, setFilter] = useState<"open" | "all">("open");
   const [selected, setSelected] = useState<string>();
@@ -96,6 +97,11 @@ export function SecurityPage({ project, onChange }: { project: Project; onChange
   const lastRun = Math.max(0, ...(d?.runs.map((r) => r.ranAt ?? 0) ?? []));
   const runOf = (s: SecuritySource) => d?.runs.find((r) => r.source === s);
   const anyInstalled = d && Object.values(d.installed).some(Boolean);
+  useEffect(() => {
+    if (!requested || !d) return;
+    requested();
+    if (anyInstalled && !scanning && !installing) void scan(); // no scanner yet: the page shows how to install one
+  }, [requested, d]);
   const detail = d && (d.runs.length ? `${open.length} open · laatste scan ${ago(lastRun)}` : "nog niet gescand");
 
   const sources = d && (

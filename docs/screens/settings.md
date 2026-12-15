@@ -22,6 +22,8 @@ Algemeen, Weergave and the default profile are stored per computer in the app's 
 | ⌘⇧C | Naar Claude: presses the *Naar Claude* button in the current screen's top bar, if it has one |
 | ⌘, | Instellingen |
 
+On macOS these keys belong to the menu bar, which has a few more (⌘O, ⌘1 to ⌘4, ⌘⇧I, ⌘/): see [the menu bar](../menu.md).
+
 In the search, arrows move through the results, Enter opens one; Escape clears the search, and a second Escape closes it. A route opens on Structuur; a component opens on Structuur on a page that uses it (or on Componenten when no page does); an issue opens Issues. The search uses only what the app already loaded, so a route shows up once a component is used on it.
 
 ## Where the keys live

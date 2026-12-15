@@ -30,7 +30,7 @@ function Lines({ items, numbered, code }: { items: ReactNode[]; numbered?: boole
               {i + 1}
             </span>
           )}
-          <span className="min-w-0">{t}</span>
+          <span className="min-w-0 flex-1">{t}</span>
         </li>
       ))}
     </ol>
@@ -114,11 +114,20 @@ function ConfirmDialog({ r, onClose, onConfirm }: { r?: RecipeStatus; onClose: (
             Dit recept komt uit het project (<span className={mono}>{r.file}</span>), niet van Rigora.
           </p>
           <Section title="Wat het doet">
-            <Lines items={r.changes.map((c, i) => <Change key={i} c={c} />)} />
+            <Lines
+              items={r.changes.map((c, i) => (
+                <span key={i}>
+                  <Change c={c} />
+                  {/* the exact text the key pins, not the recipe template */}
+                  {c.kind === "create" && <pre className={`m-0 mt-1.5 max-h-64 overflow-auto rounded-(--radius-sm) bg-surface p-2.5 text-(length:--text-xs) leading-relaxed ${mono}`}>{c.text}</pre>}
+                </span>
+              ))}
+            />
           </Section>
           {packages.length > 0 && (
             <Section title="Pakketten">
               <Lines code items={packages.map((p) => `${p}@latest`)} />
+              <p className="m-0 mt-1.5 text-(length:--text-sm) text-fg-2">Bij het installeren draaien de installatiescripts van deze pakketten.</p>
             </Section>
           )}
           <div className="flex justify-end gap-2">

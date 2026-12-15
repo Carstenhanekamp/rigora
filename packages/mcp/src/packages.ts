@@ -34,16 +34,17 @@ export interface Recipe {
 const PACKAGE = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/;
 const strings = (v: unknown, ok = (_: string) => true) => v === undefined || (Array.isArray(v) && v.every((s) => typeof s === "string" && ok(s)));
 // Checked when a recipe is loaded, so a bad path refuses that recipe only; checked again after the placeholders are filled in.
-const pathOk = (p: string) => {
+const pathOk = (p: string, own = false) => {
   try {
-    return !!safePath(p.replace(/\{\{src\}\}/g, ""));
+    return !!safePath(p.replace(/\{\{src\}\}/g, ""), own);
   } catch {
     return false;
   }
 };
-const blocks = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((b) => typeof b?.path === "string" && pathOk(b.path) && strings(b.lines)));
+const blocks = (v: unknown, own: boolean) => v === undefined || (Array.isArray(v) && v.every((b) => typeof b?.path === "string" && pathOk(b.path, own) && strings(b.lines)));
 
-export function checkRecipe(r: any): Recipe {
+// own: a recipe of the project, which may not write files that make tools run code (decision 0067).
+export function checkRecipe(r: any, own = false): Recipe {
   const o = r && typeof r === "object" && !Array.isArray(r) ? r : {};
   const bad = Object.entries({
     id: typeof o.id === "string" && /^[a-z0-9-]+$/.test(o.id),
@@ -53,8 +54,8 @@ export function checkRecipe(r: any): Recipe {
     packages: strings(o.packages, (s) => PACKAGE.test(s)),
     devPackages: strings(o.devPackages, (s) => PACKAGE.test(s)),
     scripts: o.scripts === undefined || (typeof o.scripts === "object" && Object.entries(o.scripts).every(([k, v]) => /^[\w:-]+$/.test(k) && typeof v === "string")),
-    files: blocks(o.files),
-    append: blocks(o.append),
+    files: blocks(o.files, own),
+    append: blocks(o.append, own),
     env: strings(o.env, (s) => /^[A-Z][A-Z0-9_]*$/.test(s)),
     exec: o.exec === undefined || (Array.isArray(o.exec) && o.exec.every((c: unknown) => Array.isArray(c) && c.length > 0 && strings(c, (a) => /^[\w@.:=/-]+$/.test(a)))),
     manual: strings(o.manual),
@@ -64,7 +65,7 @@ export function checkRecipe(r: any): Recipe {
   return r;
 }
 
-export const RECIPES: Recipe[] = [sitemapRobots, llmsTxt, playwright, rybbit].map(checkRecipe);
+export const RECIPES: Recipe[] = [sitemapRobots, llmsTxt, playwright, rybbit].map((r) => checkRecipe(r));
 
 export type Refused = PackagesOverview["refused"][number];
 const builtIn = (id: string, name: string) => RECIPES.find((b) => b.id === id || b.name.toLowerCase() === name.trim().toLowerCase());
@@ -78,7 +79,7 @@ export async function projectRecipes(root: string): Promise<{ recipes: Recipe[];
     const file = `.rigora/recipes/${name}`;
     try {
       if (!(await inside(root, file))) throw new Error("wijst naar een map buiten het project");
-      const r = checkRecipe(JSON.parse(await readFile(at(root, file), "utf8")));
+      const r = checkRecipe(JSON.parse(await readFile(at(root, file), "utf8")), true);
       if (r.exec || r.scripts) throw new Error("exec en scripts zijn niet toegestaan in een eigen recept");
       const same = builtIn(r.id, r.name);
       if (same) throw new Error(`Rigora heeft al het recept ${same.name}; dat gaat voor`);
@@ -107,12 +108,20 @@ export async function addRecipe(root: string, input: { name?: unknown; category?
   return file;
 }
 
-// Relative with forward slashes, no "..", nothing in .git, and no env file other than .env.example.
-function safePath(p: string): string {
-  const parts = p.split("/");
-  if (!/^[\w@.()[\]-]+(\/[\w@.()[\]-]+)*$/.test(p) || parts.some((s) => s === ".." || s === ".") || parts[0] === ".git" || /(^|\/)\.env(?!\.example$)/.test(p)) throw new Error(`Pad niet toegestaan: ${p}`);
+// Relative with forward slashes, no "..", nothing in .git or node_modules, and no env file other than .env.example.
+// Segments are compared as the file system sees them: case-insensitive (APFS, NTFS) and without trailing dots (Windows),
+// so .Git/config or .git./config cannot reach .git/config.
+function safePath(p: string, own = false): string {
+  const parts = p.split("/").map((s) => s.toLowerCase().replace(/[. ]+$/, ""));
+  const refused =
+    !/^[\w@.()[\]-]+(\/[\w@.()[\]-]+)*$/.test(p) ||
+    parts.some((s, i) => s === "" || s === ".git" || s === "node_modules" || (s.startsWith(".env") && s !== ".env.example") || (own && ownRefused(s, parts[i + 1])));
+  if (refused) throw new Error(`Pad niet toegestaan: ${p}`);
   return p;
 }
+// Files through which a package manager, git hook, editor or AI tool runs code: not from a project recipe.
+const ownRefused = (s: string, next?: string) =>
+  [".npmrc", ".pnpmfile.cjs", ".yarn", ".husky", ".claude", ".cursor", ".mcp.json", "package.json"].includes(s) || s.startsWith(".yarnrc") || (s === ".vscode" && next === "tasks.json") || (s === ".github" && next === "workflows");
 const at = (root: string, path: string) => join(root, ...path.split("/"));
 // Only a missing file counts as empty; any other read error fails, so the file is never rewritten from nothing.
 const read = (file: string) => readFile(file, "utf8").catch((e) => (e.code === "ENOENT" ? undefined : Promise.reject(e)));
@@ -123,12 +132,14 @@ async function inside(root: string, path: string): Promise<boolean> {
   const base = await realpath(root);
   for (let p = at(root, path); ; p = dirname(p)) {
     const real = await realpath(p).catch((e) => (e.code === "ENOENT" ? undefined : Promise.reject(e)));
-    if (real !== undefined) return real === base || real.startsWith(base + sep);
+    // Never into .git, however the path is spelled or linked.
+    const git = join(base, ".git");
+    if (real !== undefined) return (real === base || real.startsWith(base + sep)) && real !== git && !real.startsWith(git + sep);
     if (dirname(p) === p) return false;
   }
 }
 const mustBeInside = async (root: string, path: string) => {
-  if (!(await inside(root, path))) throw new Error(`${path} wijst naar een map buiten het project; niets geschreven`);
+  if (!(await inside(root, path))) throw new Error(`${path} wijst naar een map buiten het project of in .git; niets geschreven`);
 };
 type Pm = PackagesOverview["packageManager"];
 
@@ -150,12 +161,12 @@ const addCommand = (pm: Pm, dev: boolean, names: string[]) => (pm === "npm" ? ["
 async function plan(root: string, r: Recipe, pkg: Record<string, any>, deps: Record<string, unknown>, fill: (s: string) => string, pm: Pm): Promise<RecipeChange[]> {
   const changes: RecipeChange[] = [];
   for (const f of r.files ?? []) {
-    const path = safePath(fill(f.path));
+    const path = safePath(fill(f.path), !!r.file);
     changes.push(existsSync(at(root, path)) ? { kind: "keep", path } : { kind: "create", path, text: f.lines.map(fill).join("\n") + "\n" });
   }
   const append = [...(r.append ?? []).map((a) => ({ path: a.path, lines: a.lines })), ...(r.env?.length ? [{ path: ".env.example", lines: r.env.map((n) => `${n}=`) }] : [])];
   for (const a of append) {
-    const path = safePath(fill(a.path));
+    const path = safePath(fill(a.path), !!r.file);
     const text = (await inside(root, path)) ? ((await read(at(root, path))) ?? "") : "";
     const have = new Set([...text.split(/\r?\n/).map((l) => l.trim()), ...exampleNames(text).map((n) => `${n}=`)]);
     const lines = a.lines.map(fill).filter((l) => !have.has(l.trim()));
@@ -285,14 +296,18 @@ export async function installRecipe(root: string, id: string, key: string, route
 const changeLine = (c: RecipeChange) =>
   c.kind === "create" ? `create ${c.path}` : c.kind === "keep" ? `keep ${c.path} (exists)` : c.kind === "append" ? `append to ${c.path}: ${c.lines.join(", ")}` : c.kind === "script" ? `add script ${c.name}: ${c.command}` : c.kind === "install" || c.kind === "exec" ? `run ${c.command.join(" ")}` : `by hand: ${c.text}`;
 
+// shortcut: local copy of taskPrompt's oneLine (PR 66, not on main yet); switch to it once merged.
+// Project recipes are repository text: no control characters or line breaks that could pose as more of the answer.
+const oneLine = (s: string) => s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ");
+
 // Without an id: a summary and one line per recipe. With one: what installing it would change.
 export function formatPackages(o: PackagesOverview, id?: string): string {
   if (id) {
     const r = o.recipes.find((x) => x.id === id);
     if (!r) throw new Error(`No recipe ${id}. Call without an id for the list.`);
     const from = r.file ? `, from the project (${r.file})` : "";
-    if (r.installed) return `${r.name}${from}: installed (${r.found}).`;
-    return [`${r.name} (${r.category}${from}) would:`, ...r.changes.map((c) => `- ${changeLine(c)}`), "Installing is a click in Rigora's Pakketten screen."].join("\n");
+    if (r.installed) return oneLine(`${r.name}${from}: installed (${r.found}).`);
+    return [`${r.name} (${r.category}${from}) would:`, ...r.changes.map((c) => `- ${changeLine(c)}`), "Installing is a click in Rigora's Pakketten screen."].map(oneLine).join("\n");
   }
   const width = Math.max(...o.recipes.map((r) => r.id.length));
   const own = o.recipes.filter((r) => r.file).length;
@@ -300,5 +315,7 @@ export function formatPackages(o: PackagesOverview, id?: string): string {
     `${o.recipes.length} recipes${own ? ` (${own} from the project)` : ""} · ${o.recipes.filter((r) => r.installed).length} installed · ${o.packageManager}`,
     ...o.recipes.map((r) => `${(r.installed ? "installed" : "available").padEnd(10)}${r.id.padEnd(width + 2)}${r.name} (${r.category})${r.file ? " · project" : ""}${r.installed ? ` · ${r.found}` : ""}`),
     ...o.refused.map((x) => `refused   ${x.file}: ${x.reason}`),
-  ].join("\n");
+  ]
+    .map(oneLine)
+    .join("\n");
 }

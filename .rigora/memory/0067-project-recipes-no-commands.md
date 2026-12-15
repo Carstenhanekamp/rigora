@@ -7,6 +7,8 @@ Recipes from `.rigora/recipes/` in the project use the format and validator of R
 
 Installing a project recipe first shows a confirm dialog with every file it writes, every package (`name@latest`) and the package manager command, and says the recipe comes from the project, not from Rigora. The install itself is the same code as for Rigora's recipes: same key check (exactly the changes shown), same path rules (relative, no `..`, no `.git/`, no `.env` files other than `.env.example`, nothing through a link outside the project), checked when the recipe is loaded and again when it is applied.
 
+A project recipe also may not write files through which a package manager, git hook, editor task, CI or AI tool runs code: `package.json`, `.npmrc`, `.pnpmfile.cjs`, `.yarnrc*`, `.yarn/`, `.husky/`, `.vscode/tasks.json`, `.claude/`, `.cursor/`, `.mcp.json`, `.github/workflows/`, in any folder. Refusing them is simpler and safer than a warning. For every recipe, path segments are compared case-insensitively and without trailing dots (APFS, NTFS), `.git` and `node_modules` are refused in any position, and nothing is written under the real `.git` folder even through a link.
+
 A project recipe with the id or name of one of Rigora's recipes is refused: Rigora's wins.
 
 ## Why

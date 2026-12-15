@@ -16,7 +16,8 @@ The quick installer: recipes that add a common piece to a Next.js (+ Payload) pr
 Put a recipe in `.rigora/recipes/<id>.json` of the project, in the format below. Anyone who can push to the repository can add or change one, so (decision 0067):
 
 - `exec` and `scripts` are not allowed: a project recipe only creates files, adds lines and installs packages. A file with either is refused.
-- *Installeer* first shows a dialog with every change, every package as `name@latest` and the package manager command, and says that the recipe comes from the project, not from Rigora. Nothing happens before *Installeren*.
+- It may not write files through which tools run code: `package.json`, `.npmrc`, `.pnpmfile.cjs`, `.yarnrc*`, `.yarn/`, `.husky/`, `.vscode/tasks.json`, `.claude/`, `.cursor/`, `.mcp.json`, `.github/workflows/` (in any folder).
+- *Installeer* first shows a dialog with every change and the full text of every new file, every package as `name@latest` (whose install scripts run) and the package manager command, and says that the recipe comes from the project, not from Rigora. Nothing happens before *Installeren*.
 - The same path rules as for Rigora's recipes, checked when the file is read and again when it is applied. A recipe file that is a link to outside the project is refused.
 - A recipe with the id or name of one of Rigora's recipes is refused: Rigora's wins. Two files with the same id: the second is refused.
 - A file that is not valid JSON or not a valid recipe is refused with the field that is wrong.
@@ -66,7 +67,7 @@ One JSON file per recipe in `recipes/` of the Rigora repository (decision 0023).
 
 - `steps` describes the recipe in words for *Bekijk recept*; it does nothing itself.
 - Package names are bare names (no versions); env names are upper case. `exec` runs a tool from the recipe's packages after the install; its arguments are plain words (no shell characters).
-- Paths are relative with `/`; `..`, `.git/` and `.env` files other than `.env.example` are refused.
+- Paths are relative with `/`; `..`, `.git` and `node_modules` (in any folder) and `.env` files other than `.env.example` are refused. Names are compared as the file system does: without case and trailing dots, so `.Git/config` counts as `.git/config`. Nothing is written into `.git`, also not through a linked folder.
 - Placeholders in paths and lines: `{{src}}` (`src/` or empty), `{{name}}` (from `package.json`), `{{routes}}` (static page routes as a JSON array), `{{routeLinks}}` (the same as a Markdown list), `{{devCommand}}` (`pnpm dev`, `npm run dev`, …).
 
 A new recipe is also imported in `packages/mcp/src/packages.ts`, so it is bundled into the app.

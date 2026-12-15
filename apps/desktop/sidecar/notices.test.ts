@@ -57,4 +57,5 @@ it("tells domains by the Domeinen warnings, with a key per expiry date", () => {
 it("names the task and how it ended", () => {
   expect(taskNotice({ title: "Fix de meta-titel", state: "failed" } as never)).toMatchObject({ kind: "claude", title: "Claude is vastgelopen", body: "Fix de meta-titel" });
   expect(taskNotice({ title: "X", state: "pr" } as never)).toMatchObject({ title: "Claude is klaar", body: "X · klaar voor review" });
+  expect(taskNotice({ title: "X", state: "draft", note: "test faalt" } as never)).toMatchObject({ title: "Jij bent aan zet", body: "X · test faalt" });
 });

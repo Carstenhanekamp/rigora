@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { join } from "node:path";
-import { newTaskId, oneLine, TASK_ID, taskPrompt } from "./taskPrompt.ts";
+import { branchOf, newTaskId, oneLine, TASK_ID, taskPrompt } from "./taskPrompt.ts";
 
 export { taskPrompt };
 
@@ -13,7 +13,7 @@ export { taskPrompt };
 // The app and `rigora mcp` both write it while Claude runs a task (plan 0033), so each read-modify-write holds a lock file.
 const tasksFile = (root: string) => join(cacheDir(), `tasks-${createHash("sha256").update(root).digest("hex").slice(0, 16)}.json`);
 const WEEK = 7 * 24 * 3600_000;
-const OPEN = new Set<ClaudeTask["state"]>(["queue", "run"]);
+const OPEN = new Set<ClaudeTask["state"]>(["queue", "run", "check"]);
 
 export async function readTasks(root: string): Promise<ClaudeTask[]> {
   // Only a missing file means no tasks: a locked or broken file must not be overwritten by the next write.
@@ -58,7 +58,7 @@ const serial = <T>(root: string, run: () => Promise<T>): Promise<T> => {
   chain = next.catch(() => {});
   return next;
 };
-const FINISHED = new Set<ClaudeTask["state"]>(["pr", "done", "failed"]);
+const FINISHED = new Set<ClaudeTask["state"]>(["check", "draft", "pr", "done", "failed"]); // for the client: nothing it reports changes these
 
 // id: made by the app (it copies the prompt before this call); a new one when left out.
 export const addTask = (root: string, title: string, prompt: string, issues: string[] = [], id = newTaskId()): Promise<ClaudeTask> =>
@@ -78,8 +78,8 @@ async function stopOne(root: string, id: string): Promise<void> {
   const tasks = await readTasks(root);
   const task = tasks.find((t) => t.id === id);
   if (!task) throw new Error(`Geen taak ${id}`);
-  // A failed task can be cleared too (Weghalen), so its issues can go to Claude again.
-  if (OPEN.has(task.state) || task.state === "failed") Object.assign(task, { state: "stopped", updated: Date.now() });
+  // A failed task or a draft can be cleared too (Weghalen), so its issues can go to Claude again.
+  if (OPEN.has(task.state) || task.state === "failed" || task.state === "draft") Object.assign(task, { state: "stopped", updated: Date.now() });
   await save(root, tasks);
 }
 
@@ -90,7 +90,7 @@ export const retryTask = (root: string, id: string): Promise<ClaudeTask> =>
     const task = tasks.find((t) => t.id === id);
     if (!task) throw new Error(`Geen taak ${id}`);
     if (task.state !== "failed" && task.state !== "stopped") throw new Error("Alleen een mislukte of gestopte taak kan opnieuw");
-    for (const k of ["note", "steps", "done", "pr"] as const) delete task[k];
+    for (const k of ["note", "steps", "done", "pr", "checks"] as const) delete task[k];
     Object.assign(task, { state: "queue", updated: Date.now() });
     await save(root, tasks);
     return task;
@@ -104,6 +104,29 @@ export const waitNote = (root: string, id: string, note: string): Promise<void> 
     if (task?.state !== "queue" || task.note === note) return;
     Object.assign(task, { note, updated: Date.now() });
     await save(root, tasks);
+  });
+
+// Opnieuw controleren: a draft goes back to Rigora's checks, on the user's click.
+export const recheckTask = (root: string, id: string): Promise<ClaudeTask> =>
+  serial(root, async () => {
+    const tasks = await readTasks(root);
+    const task = tasks.find((t) => t.id === id);
+    if (task?.state !== "draft") throw new Error("Alleen een concept kan opnieuw gecontroleerd worden");
+    for (const k of ["note", "checks"] as const) delete task[k];
+    Object.assign(task, { state: "check", updated: Date.now() });
+    await save(root, tasks);
+    return task;
+  });
+
+// What Rigora's own checks found, and which one runs now. Only while it checks, so a stopped task stays stopped.
+export const updateCheck = (root: string, id: string, change: Partial<Pick<ClaudeTask, "state" | "note" | "checks">>): Promise<ClaudeTask | undefined> =>
+  serial(root, async () => {
+    const tasks = await readTasks(root);
+    const task = tasks.find((t) => t.id === id);
+    if (task?.state !== "check") return task;
+    Object.assign(task, change, { updated: Date.now() });
+    await save(root, tasks);
+    return task;
   });
 
 export type TaskReport = { start?: boolean; steps?: string[]; step?: number; done?: boolean; pr?: string; branch?: string; failed?: string };
@@ -123,14 +146,15 @@ async function reportOne(root: string, id: string, report: TaskReport, client?: 
   }
   if (typeof report.step === "number") Object.assign(task, { state: "run", done: Math.max(0, Math.min(report.step, task.steps?.length ?? report.step)) });
   if (report.branch) task.branch = oneLine(report.branch);
-  if (report.done) Object.assign(task, { state: report.pr ? "pr" : "done", done: task.steps?.length ?? task.done, ...(report.pr ? { pr: oneLine(report.pr) } : {}) });
+  // On a branch Rigora made, done means Rigora checks it first (plan 0048).
+  if (report.done) Object.assign(task, { state: task.branch === branchOf(id) ? "check" : report.pr ? "pr" : "done", done: task.steps?.length ?? task.done, ...(report.pr ? { pr: oneLine(report.pr) } : {}) });
   if (report.failed) Object.assign(task, { state: "failed", note: oneLine(report.failed) });
   Object.assign(task, { updated: Date.now(), ...(client ? { client } : {}) });
   await save(root, tasks);
   return { task };
 }
 
-const STATE: Record<ClaudeTask["state"], string> = { queue: "waiting", run: "running", pr: "ready for review", done: "done", failed: "failed", stopped: "stopped by the user" };
+const STATE: Record<ClaudeTask["state"], string> = { queue: "waiting", run: "running", check: "Rigora runs the checks", draft: "draft, the user is next", pr: "ready for review", done: "done", failed: "failed", stopped: "stopped by the user" };
 
 export function formatTask(t: ClaudeTask): string {
   const steps = t.steps?.length ? ` · step ${Math.min((t.done ?? 0) + 1, t.steps.length)} of ${t.steps.length}` : "";

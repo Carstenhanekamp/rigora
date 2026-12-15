@@ -9,8 +9,8 @@ const days = (d: number) => (d < 0 ? "verlopen" : d === 0 ? "vandaag" : d === 1 
 
 export const taskNotice = (t: ClaudeTask): Notice => ({
   kind: "claude",
-  title: t.state === "failed" ? "Claude is vastgelopen" : "Claude is klaar",
-  body: t.state === "pr" ? `${t.title} · klaar voor review` : t.title,
+  title: t.state === "failed" ? "Claude is vastgelopen" : t.state === "draft" ? "Jij bent aan zet" : "Claude is klaar",
+  body: t.state === "pr" ? `${t.title} · klaar voor review` : t.state === "draft" && t.note ? `${t.title} · ${t.note}` : t.title,
 });
 
 // Branch heads whose CI failed. A head that was not failing at the last look is new; the first look is only the baseline.

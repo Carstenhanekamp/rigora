@@ -203,7 +203,14 @@ export interface Issue {
 }
 
 // Plan 0029: a task sent to Claude Code or Codex with "Naar Claude"; the client reports progress through rigora_task.
-export type ClaudeTaskState = "queue" | "run" | "pr" | "done" | "failed" | "stopped";
+// check: Rigora runs the project's checks on the branch; draft: something is open, the user is next (plan 0048).
+export type ClaudeTaskState = "queue" | "run" | "check" | "draft" | "pr" | "done" | "failed" | "stopped";
+export interface TaskCheck {
+  name: string; // the script, e.g. "typecheck"
+  ok: boolean;
+  before?: boolean; // it failed before the task too, so it does not hold the PR back
+  place?: string; // file:line
+}
 export interface ClaudeTask {
   id: string; // "t" + base36, short enough to type
   title: string;
@@ -215,7 +222,8 @@ export interface ClaudeTask {
   done?: number; // steps finished
   branch?: string;
   pr?: string; // URL or "#17"
-  note?: string; // why it failed
+  note?: string; // why it failed, what is open, or the check that runs now
+  checks?: TaskCheck[]; // what Rigora ran itself
   created: number; // ms
   updated: number; // ms
 }

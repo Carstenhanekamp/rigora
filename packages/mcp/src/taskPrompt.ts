@@ -13,3 +13,17 @@ export const promptData = (v: unknown, max = 120) => JSON.stringify(oneLine(v).s
 // The text the user copies: the task id and how to report, then the work itself.
 export const taskPrompt = (t: { id: string; prompt: string }) =>
   `Rigora-taak ${t.id}.\n${t.prompt}\n\nMeld je voortgang met de MCP-tool rigora_task (task "${t.id}"): eerst start met je stappen, na elke stap step, aan het eind done met de PR of failed met de reden. Zegt rigora_task dat de taak gestopt is, stop dan.`;
+
+// The branch Rigora makes for a task it starts itself; a task on it is checked by Rigora before it counts as ready (plan 0048).
+export const branchOf = (id: string) => `rigora/${id}`;
+
+// Model and effort of the runs Rigora starts (Instellingen). Aliases, so Claude Code takes the newest of each.
+export const MODELS = ["opus", "sonnet", "haiku", "fable"] as const;
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type RunOptions = { model: (typeof MODELS)[number]; effort: (typeof EFFORTS)[number] };
+export const RUN_DEFAULTS: RunOptions = { model: "opus", effort: "high" };
+// Only listed values: they end up on a command line.
+export const runOptionsOf = (v: { model?: unknown; effort?: unknown } | null | undefined): RunOptions => ({
+  model: MODELS.find((m) => m === v?.model) ?? RUN_DEFAULTS.model,
+  effort: EFFORTS.find((e) => e === v?.effort) ?? RUN_DEFAULTS.effort,
+});

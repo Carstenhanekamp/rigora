@@ -1,4 +1,4 @@
-import { packageManager } from "@rigora/adapters";
+import { installOf, packageManager } from "@rigora/adapters";
 import { writeText } from "@rigora/core";
 import type { WorkflowOverview } from "@rigora/protocol";
 import { existsSync } from "node:fs";
@@ -35,7 +35,7 @@ export function ciYaml(i: CiInput): string {
   const before = i.pm === "pnpm" ? ["- uses: pnpm/action-setup@v4", ...(pmField.startsWith("pnpm@") ? [] : ["  with:", "    version: 10"])] : i.pm === "bun" ? ["- uses: oven-sh/setup-bun@v2"] : [];
   // Node 25+ no longer ships corepack.
   const after = i.pm === "yarn" && berry ? ["- run: npm i -g corepack && corepack enable"] : [];
-  const install = { pnpm: "pnpm install --frozen-lockfile", bun: "bun install --frozen-lockfile", yarn: berry ? "yarn install --immutable" : "yarn install --frozen-lockfile" }[i.pm] ?? (i.files.includes("package-lock.json") ? "npm ci" : "npm install");
+  const install = installOf(i.pm, berry, i.files.includes("package-lock.json"));
   const steps = ["- uses: actions/checkout@v4", ...before, "- uses: actions/setup-node@v4", "  with:", ...node.map((l) => `    ${l}`), ...after, `- run: ${install}`, ...ciScripts(i).map((s) => `- run: ${q(`${i.pm} run ${s}`)}`)];
   return [
     MARK,

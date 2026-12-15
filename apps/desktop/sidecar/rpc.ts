@@ -7,7 +7,7 @@ import { contentTargets, readContent, readRecord, readRecords, readSample, saveR
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { addTask, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
+import { addTask, checkTask, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, setRunOptions, startTask, stopTask } from "@rigora/mcp";
 import { claudeState, connectClient, isStale, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, writeCi, runChecksOnce, saveSteps, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
@@ -192,6 +192,9 @@ const methods: Record<string, Handler> = {
     void startTask(dir, task.id).catch(() => {});
     return task;
   },
+  // Opnieuw controleren: Rigora's own checks again, without Claude (plan 0048).
+  "tasks.check": async (params) => checkTask(projectRoot(), String(params?.id ?? "")),
+  "tasks.options": async (params) => (setRunOptions(params), true),
   "tasks.log": async (params) => readTaskLog(projectRoot(), String(params?.id ?? "")),
   "tasks.stop": async (params) => {
     const id = String(params?.id ?? "");

@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 // Werkwijzen (plan 0012): the project's own check scripts, run with its package manager on a click.
 
@@ -17,16 +17,46 @@ export const packageManager = (root: string) =>
   existsSync(join(root, "pnpm-lock.yaml")) ? "pnpm" : existsSync(join(root, "yarn.lock")) ? "yarn" : existsSync(join(root, "bun.lockb")) || existsSync(join(root, "bun.lock")) ? "bun" : "npm";
 
 export type ScriptResult = { script: string; ok: boolean; place?: string; tail: string; ms: number };
-export type RunScript = (pm: string, script: string, cwd: string) => Promise<{ code: number; output: string }>;
+export type RunScript = (pm: string, script: string, cwd: string, signal?: AbortSignal) => Promise<{ code: number; output: string }>;
 
-// shortcut: the timeout kills the package manager, not its children (tsc, vitest); kill the process tree if orphans show up.
-const liveRun: RunScript = (pm, script, cwd) =>
-  new Promise((resolve) =>
-    // Windows: pnpm and npm are .cmd shims that need a shell; the script name is checked above, so nothing is injected.
-    execFile(pm, ["run", script], { cwd, timeout: 10 * 60_000, maxBuffer: 64 * 1024 * 1024, shell: process.platform === "win32", env: { ...process.env, CI: "1", FORCE_COLOR: "0" } }, (error, stdout, stderr) =>
-      resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, output: `${stdout}\n${stderr}` }),
-    ),
-  );
+// The whole tree: a package manager starts tsc, vitest and Next. Unix: its own process group; Windows: taskkill /T.
+export const killTree = (pid: number | undefined) => {
+  if (!pid) return;
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true });
+  else
+    try {
+      process.kill(-pid, "SIGTERM");
+    } catch {}
+};
+
+// One command of the package manager. Stops after 10 minutes or with the signal, children included.
+// shortcut: a GUI app on macOS lacks the shell's PATH; Homebrew is added, nvm/fnm installs are not found yet (as in devserver.ts).
+export const runPackage = (pm: string, args: string[], cwd: string, signal?: AbortSignal): Promise<{ code: number; output: string }> =>
+  new Promise((resolve) => {
+    const PATH = [process.env.PATH, "/opt/homebrew/bin", "/usr/local/bin"].filter(Boolean).join(delimiter);
+    // Windows: pnpm and npm are .cmd shims that need a shell; callers pass fixed or checked arguments, so nothing is injected.
+    const child = spawn(pm, args, { cwd, env: { ...process.env, PATH, CI: "1", FORCE_COLOR: "0" }, shell: process.platform === "win32", detached: process.platform !== "win32", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    const add = (chunk: string) => void (output = (output + chunk).slice(-1024 * 1024));
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", add);
+    const stop = () => killTree(child.pid);
+    const timer = setTimeout(stop, 10 * 60_000);
+    if (signal?.aborted) stop();
+    signal?.addEventListener("abort", stop, { once: true });
+    const end = (code: number, more = "") => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+      resolve({ code, output: output + more });
+    };
+    child.on("error", (e: NodeJS.ErrnoException) => end(127, e.code === "ENOENT" ? `${pm} niet gevonden` : e.message));
+    child.on("close", (code) => end(code ?? 1));
+  });
+
+const liveRun: RunScript = (pm, script, cwd, signal) => runPackage(pm, ["run", script], cwd, signal);
+
+// Install what the lockfile says, without changing it. berry: Yarn 2 and newer.
+export const installOf = (pm: string, berry: boolean, npmLock: boolean): string =>
+  ({ pnpm: "pnpm install --frozen-lockfile", bun: "bun install --frozen-lockfile", yarn: berry ? "yarn install --immutable" : "yarn install --frozen-lockfile" })[pm] ?? (npmLock ? "npm ci" : "npm install");
 
 // The first file:line in the output, as TypeScript, ESLint and test runners print it.
 export function placeOf(output: string): string | undefined {
@@ -34,10 +64,10 @@ export function placeOf(output: string): string | undefined {
   return m ? `${m[1].replace(/^\.\//, "")}:${m[2]}` : undefined;
 }
 
-export async function runScript(root: string, script: string, run: RunScript = liveRun): Promise<ScriptResult> {
+export async function runScript(root: string, script: string, run: RunScript = liveRun, signal?: AbortSignal): Promise<ScriptResult> {
   if (!/^[\w:-]+$/.test(script)) throw new Error(`Onbekend script: ${script}`);
   const start = Date.now();
-  const { code, output } = await run(packageManager(root), script, root);
+  const { code, output } = await run(packageManager(root), script, root, signal);
   const clean = output.replace(/\u001b\[[0-9;]*m/g, "").trim();
   const ok = code === 0;
   return { script, ok, ...(ok ? {} : { place: placeOf(clean) }), tail: clean.split("\n").slice(-15).join("\n").slice(-2000), ms: Date.now() - start };

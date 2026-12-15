@@ -1,8 +1,13 @@
-import type { GitOverview, IndexStatus, Issue, Project } from "@rigora/protocol";
+import type { EnvKind, GitOverview, HostingOverview, IndexStatus, Issue, McpOverview, MemoryItem, Project } from "@rigora/protocol";
 import { Badge, Button, PanelSkeleton, TopBar } from "@rigora/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { changeText } from "./activity.ts";
+import { openFile } from "./editor.ts";
 import { ago, type GitLoad } from "./Git.tsx";
+import { targetLabel } from "./Hosting.tsx";
 import { issuesPrompt, placeOf, SeverityIcon, type IssuesLoad } from "./Issues.tsx";
+import { profileLabel } from "./Mcp.tsx";
+import { call } from "./sidecar.ts";
 import { TaskChip, TasksCard, taskOf, useTasks } from "./Tasks.tsx";
 
 const DAYS = 14;
@@ -17,13 +22,15 @@ export function OverviewPage({
   issues,
   decisions,
   onOpenIssues,
+  onOpenMemory,
 }: {
   project: Project;
   index?: IndexStatus;
   git: GitLoad;
   issues: IssuesLoad;
-  decisions?: number;
+  decisions?: MemoryItem[];
   onOpenIssues: () => void;
+  onOpenMemory: (id: string) => void;
 }) {
   const summary = index?.state === "ready" ? index.summary : undefined;
   const overview = git.state === "ready" ? git.git : undefined;
@@ -31,6 +38,18 @@ export function OverviewPage({
   const [copied, setCopied] = useState(false);
   const tasks = useTasks(project);
   const [sendFailed, setSendFailed] = useState<string>();
+  // The tools answer at once; whether Claude Code is connected asks its CLI and comes later.
+  const [tools, setTools] = useState<Pick<McpOverview, "profile" | "tools" | "advisedMax"> | null>();
+  const [claude, setClaude] = useState(false);
+  const [hosting, setHosting] = useState<HostingOverview | null>();
+  useEffect(() => {
+    call<typeof tools>("mcp.tools").then(setTools, () => setTools(null));
+    call<McpOverview | null>("mcp.get").then((m) => setClaude(m?.clients.some((c) => c.id === "claude" && c.state === "connected") === true), () => undefined);
+    call<HostingOverview | null>("hosting.get").then(setHosting, () => undefined);
+  }, []);
+  const failing = overview?.branches.filter((b) => b.ci === "failed").length ?? 0;
+  const near = open.filter((i) => i.key.startsWith("index:near-duplicate:")).length;
+  const latest = decisions?.length ? Math.max(...decisions.map((d) => d.date)) : undefined;
   const toClaude = open.filter((i) => !taskOf(tasks.load, i.key));
   const head = overview?.branches.find((b) => b.current);
   const detail = [
@@ -39,16 +58,18 @@ export function OverviewPage({
   ]
     .filter(Boolean)
     .join(" · ");
-  const stats: [string, number | undefined][] = [
-    ["Routes", summary?.routes],
-    ["Componenten", summary?.components],
-    ["Branches", git.state === "ready" ? (overview?.branches.length ?? 0) : undefined],
-    ["Besluiten", decisions],
+  const stats: [string, number | undefined, string | undefined][] = [
+    ["Routes", summary?.routes, summary?.pages !== undefined ? `${summary.pages} pagina's · ${summary.api ?? 0} API` : undefined],
+    ["Componenten", summary?.components, near ? `${near} bijna-dubbel` : undefined],
+    ["Branches", git.state === "ready" ? (overview?.branches.length ?? 0) : undefined, failing ? `${failing} CI-run${failing === 1 ? "" : "s"} mislukt` : undefined],
+    ["Besluiten", decisions?.length, latest ? `laatste ${ago(latest)}` : undefined],
   ];
 
   return (
     <>
       <TopBar crumbs={[project.name, "Overzicht"]} detail={detail || undefined}>
+        {claude && <Badge tone="live">Claude Code verbonden</Badge>}
+        <Button onPress={() => openFile(project.path, "").catch((e) => setSendFailed(String(e)))}>Open in editor</Button>
         <Button
           variant="primary"
           isDisabled={!toClaude.length || tasks.sending}
@@ -71,10 +92,11 @@ export function OverviewPage({
           </div>
         )}
         <section aria-label="Kerncijfers" className={`${card} grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))]`}>
-          {stats.map(([label, value], i) => (
+          {stats.map(([label, value, sub], i) => (
             <div key={label} className={`px-4 py-3.5 ${i ? "border-l border-line" : ""}`}>
               <div className="text-(length:--text-sm) text-fg-2">{label}</div>
               <div className="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums">{value === undefined ? <span className="text-fg-3">–</span> : value.toLocaleString("nl-NL")}</div>
+              {sub && <div className={`truncate text-(length:--text-sm) ${label === "Branches" ? "text-error-fg" : "text-fg-2"}`}>{sub}</div>}
             </div>
           ))}
         </section>
@@ -115,6 +137,7 @@ export function OverviewPage({
                     {placeOf(i) && <div className="truncate text-(length:--text-sm) text-fg-2">{placeOf(i)}</div>}
                   </div>
                   {taskOf(tasks.load, i.key) && <TaskChip task={taskOf(tasks.load, i.key)!} />}
+                  {i.source === "memory" && i.place.file && <Button onPress={() => onOpenMemory(i.place.file!)}>Aanvullen</Button>}
                 </li>
               ))}
             </ul>
@@ -122,7 +145,8 @@ export function OverviewPage({
         </section>
           <section className={`${card} flex min-w-0 flex-[1_1_320px] flex-col p-4`}>
             <h2 className="m-0 mb-2 text-(length:--text-ui) font-semibold">Omgevingen</h2>
-            {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <Environments git={overview} /> : <Empty text="Geen Git-repository" />}
+            {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <Environments git={overview} hosting={hosting} /> : <Empty text="Geen Git-repository" />}
+            {tools && <McpTools tools={tools} />}
           </section>
         </div>
       </div>
@@ -132,22 +156,48 @@ export function OverviewPage({
 
 const Empty = ({ text }: { text: string }) => <div className="py-6 text-center text-(length:--text-sm) text-fg-2">{text}</div>;
 
-function Environments({ git }: { git: GitOverview }) {
+// The ring fills to the advised maximum of tools; more than that is the problem the MCP screen explains.
+function McpTools({ tools }: { tools: Pick<McpOverview, "profile" | "tools" | "advisedMax"> }) {
+  const active = tools.tools.filter((t) => t.active).length;
+  const r = 23;
+  const full = 2 * Math.PI * r;
+  return (
+    <div className="mt-auto flex items-center gap-3.5 px-1 pt-3">
+      <svg aria-hidden="true" width="56" height="56" viewBox="0 0 56 56" className="shrink-0">
+        <circle cx="28" cy="28" r={r} fill="none" stroke="var(--color-surface-hover)" strokeWidth="6" />
+        <circle cx="28" cy="28" r={r} fill="none" stroke={active > tools.advisedMax ? "var(--color-error-fg)" : "var(--color-fg)"} strokeWidth="6" strokeLinecap="round" strokeDasharray={`${Math.min(1, active / tools.advisedMax) * full} ${full}`} transform="rotate(-90 28 28)" />
+      </svg>
+      <div className="min-w-0">
+        <div className="font-semibold">MCP-tools</div>
+        <div className="truncate text-(length:--text-sm) text-fg-2">
+          {active} van max. {tools.advisedMax} actief · profiel {profileLabel[tools.profile]}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Environments({ git, hosting }: { git: GitOverview; hosting?: HostingOverview | null }) {
   const rows = [
-    ["Productie", git.branches.find((b) => b.name === git.defaultBranch)],
-    ["Staging", git.branches.find((b) => b.name === "staging")],
+    ["Productie", "production", git.branches.find((b) => b.name === git.defaultBranch)],
+    ["Staging", "staging", git.branches.find((b) => b.name === "staging")],
   ] as const;
+  const host = (kind: EnvKind) => {
+    const target = hosting?.environments.find((e) => e.kind === kind)?.target;
+    return target ? ` · ${targetLabel[target]}` : "";
+  };
   const tone = { passed: "live", failed: "error", running: "warning" } as const;
   const label = { passed: "Geslaagd", failed: "Mislukt", running: "Bezig" };
   return (
     <ul className="m-0 list-none rounded-(--radius-sm) bg-surface p-1">
-      {rows.map(([name, b]) =>
+      {rows.map(([name, kind, b]) =>
         b ? (
           <li key={name} className="flex items-center gap-3 px-2.5 py-2">
             <div className="min-w-0 flex-1">
               <div className="font-medium">{name}</div>
               <div className="truncate text-(length:--text-sm) text-fg-2">
                 {b.name} · {b.head.slice(0, 7)} · {name === "Staging" ? `${b.ahead} ${b.ahead === 1 ? "commit" : "commits"} voor` : ago(b.date)}
+                {host(kind)}
               </div>
             </div>
             {b.ci && <Badge tone={tone[b.ci]}>{label[b.ci]}</Badge>}
@@ -176,10 +226,21 @@ function CommitChart({ git }: { git: GitOverview }) {
   const line = (vals: number[]) => vals.map((v, i) => (i ? `C${(i - 0.5) * step} ${y(vals[i - 1])} ${(i - 0.5) * step} ${y(v)} ${i * step} ${y(v)}` : `M0 ${y(v)}`)).join(" ");
   const fmt = (d: number) => new Date(d).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
   const total = you.reduce((a, b) => a + b, 0) + claude.reduce((a, b) => a + b, 0);
+  // The app reads 90 days of commits, so the 14 days before are there too.
+  const before = git.commits.filter((c) => c.date >= day(2 * DAYS - 1) && c.date < day(DAYS - 1)).length;
+  const change = changeText(total, before);
 
   return (
     <div className="mt-2">
-      <div className="text-2xl font-semibold tabular-nums">{total}</div>
+      <div className="flex items-baseline gap-2">
+        <span className="text-2xl font-semibold tabular-nums">{total}</span>
+        {change && (
+          <>
+            <Badge tone={change.startsWith("↑") ? "live" : "neutral"}>{change}</Badge>
+            <span className="text-(length:--text-sm) text-fg-2">t.o.v. de {DAYS} dagen ervoor</span>
+          </>
+        )}
+      </div>
       <div className="relative mt-2">
         <svg aria-hidden="true" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block h-36 w-full">
           <path d={line(you)} fill="none" stroke="var(--color-fg)" strokeWidth={2} vectorEffect="non-scaling-stroke" />

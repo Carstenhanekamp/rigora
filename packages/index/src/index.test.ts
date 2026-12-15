@@ -45,7 +45,7 @@ describe("ProjectIndex", () => {
       { slug: "products", file: "collections/Products.ts", fields: [{ name: "title", type: "text", required: true }, { name: "price", type: "number" }] },
       { slug: "settings", file: "globals/Settings.ts", fields: [{ name: "shopName", type: "text" }], global: true },
     ]);
-    expect(index.summary()).toMatchObject({ files: 15, routes: 5, components: 9, collections: 2 });
+    expect(index.summary()).toMatchObject({ files: 15, routes: 5, pages: 3, api: 1, components: 9, collections: 2 });
   });
 
   it("parses only changed files when a project is opened again", async () => {

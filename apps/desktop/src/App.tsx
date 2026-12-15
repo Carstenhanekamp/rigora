@@ -234,6 +234,7 @@ export function App() {
   const [drafts, setDrafts] = useState<Drafts>({}); // unsaved edits survive a page or project switch
   const [workflowDrafts, setWorkflowDrafts] = useState<Record<string, WorkflowDraft>>({});
   const [focus, setFocus] = useState<{ route: string; component: string }>();
+  const [memoryFocus, setMemoryFocus] = useState<string>(); // Aanvullen on Overzicht opens that decision
 
   async function openProject(path: string) {
     const ticket = ++opening.current;
@@ -280,7 +281,7 @@ export function App() {
   async function fetchGit(fresh = false) {
     const ticket = opening.current;
     try {
-      const overview = await call<GitOverview | null>("git.get", { fresh });
+      const overview = await call<GitOverview | null>("git.get", { fresh, days: 90 }); // Overzicht compares 14 days with the 14 before
       if (ticket === opening.current) setGit({ state: "ready", git: overview });
     } catch (error) {
       if (ticket === opening.current) setGit({ state: "error", message: (error as Error).message });
@@ -336,7 +337,7 @@ export function App() {
     memory: { count: memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "inbox").length : 0 },
   };
   const nav = groupNav(navItems.map((item) => ({ ...item, ...counts[item.id] })));
-  const navigate = (id: string) => (setFocus(undefined), setPage(id));
+  const navigate = (id: string) => (setFocus(undefined), setMemoryFocus(undefined), setPage(id));
 
   return (
     <div className="flex h-full gap-4 overflow-hidden p-3">
@@ -382,7 +383,7 @@ export function App() {
             onOpenArea={navigate}
           />
         ) : project && page === "memory" ? (
-          <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} onRetry={fetchMemory} onChange={(m) => setMemory({ state: "ready", memory: m })} />
+          <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} focus={memoryFocus} onRetry={fetchMemory} onChange={(m) => (setMemory({ state: "ready", memory: m }), fetchIssues())} />
         ) : project && page === "database" ? (
           <DatabasePage key={project.path} project={project} index={index} git={git} />
         ) : project && page === "workflows" ? (
@@ -412,7 +413,7 @@ export function App() {
         ) : project && page === "mcp" ? (
           <McpPage key={project.path} project={project} />
         ) : project && page === "overview" ? (
-          <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "decision").length : undefined} onOpenIssues={() => navigate("issues")} />
+          <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "decision") : undefined} onOpenIssues={() => navigate("issues")} onOpenMemory={(id) => (navigate("memory"), setMemoryFocus(id))} />
         ) : project && page === "components" ? (
           <ComponentsPage
             key={project.path}

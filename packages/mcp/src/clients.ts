@@ -87,6 +87,9 @@ export const mcpTools = (config: McpConfig): Pick<McpOverview, "profile" | "tool
   tools: TOOLS.map((t) => ({ name: t.name, module: t.module, answer: t.answer, active: isActive(config, t) })),
 });
 
+// Overzicht's MCP card: the profile and tools without asking the clients' CLIs, which takes seconds.
+export const readMcpTools = async (root: string): Promise<Pick<McpOverview, "profile" | "tools" | "advisedMax">> => ({ ...mcpTools(await readMcpConfig(root)), advisedMax: ADVISED_MAX });
+
 export async function readMcpOverview(root: string): Promise<McpOverview> {
   const [config, calls] = await Promise.all([readMcpConfig(root), readCalls()]);
   const last = new Map<McpClientId, number>();

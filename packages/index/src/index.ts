@@ -256,7 +256,9 @@ export class ProjectIndex {
 
   summary(): IndexSummary {
     const collections = this.collections.filter((c) => !c.global).length;
-    return { files: this.files.size, routes: this.routes.length, components: this.components.length, collections, indexedAt: this.indexedAt };
+    const routes = this.routes;
+    const count = (kind: Route["kind"]) => routes.filter((r) => r.kind === kind).length;
+    return { files: this.files.size, routes: routes.length, pages: count("page"), api: count("api"), components: this.components.length, collections, indexedAt: this.indexedAt };
   }
 
   close(): void {

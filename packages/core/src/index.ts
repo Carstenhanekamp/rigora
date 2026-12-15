@@ -8,7 +8,8 @@ export type { Framework, Project } from "@rigora/protocol";
 export { buildIssues, domainIssues, readIgnored, setIgnored, withIgnored } from "./issues.ts";
 export { writeJson, writeText } from "./write.ts";
 export { configFile, readConfig, updateConfig } from "./config.ts";
-export { ADVISED_BUDGET, addNote, fileOf, inboxKey, frontmatter, inboxDir, logDecision, noteOf, readMemory, withLoad } from "./memory.ts";
+export { ADVISED_BUDGET, addNote, fileOf, inboxKey, frontmatter, inboxDir, logDecision, newMemoryFile, noteOf, readMemory, UNFILLED, withLoad } from "./memory.ts";
+export { slugOf } from "./slug.ts";
 
 // Folders that are generated or installed, not written by the user.
 const skipDirs = new Set([

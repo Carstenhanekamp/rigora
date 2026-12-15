@@ -1,6 +1,8 @@
 import type { CheckItem, Feature, Project, StepId, WorkflowOverview } from "@rigora/protocol";
 import { Badge, Button, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
+import { slugOf } from "@rigora/core/slug";
 import { useEffect, useState } from "react";
+import { NewDialog } from "./Memory.tsx";
 import { call } from "./sidecar.ts";
 
 type Load = { state: "loading" } | { state: "ready"; data: WorkflowOverview } | { state: "error"; message: string };
@@ -37,6 +39,7 @@ export function WorkflowsPage({ project, onEdit }: { project: Project; onEdit: (
   const [runningPlan, setRunningPlan] = useState<string>();
   const [failed, setFailed] = useState<string>();
   const [copied, setCopied] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   const fetch = () =>
     call<WorkflowOverview | null>("workflow.get").then(
@@ -108,7 +111,28 @@ export function WorkflowsPage({ project, onEdit }: { project: Project; onEdit: (
     <>
       <TopBar crumbs={[project.name, "Werkwijzen"]} detail={d && `${d.features.length === 1 ? "1 lopende feature" : `${d.features.length} lopende features`}`}>
         {d && <Button onPress={onEdit}>Bewerk werkwijze</Button>}
+        {d && (
+          <Button variant="primary" onPress={() => setAdding(true)}>
+            Nieuwe feature
+          </Button>
+        )}
       </TopBar>
+      {adding && (
+        <NewDialog
+          title="Nieuwe feature"
+          submit="Maken en wisselen"
+          detail={(name) => (
+            <>
+              Branch <span className={mono}>feature/{slugOf(name)}</span> en een plan in <span className={mono}>.rigora/plans</span>
+            </>
+          )}
+          onSubmit={async (title) => {
+            setSelected(await call<string>("workflow.feature", { title }));
+            await fetch();
+          }}
+          onClose={() => setAdding(false)}
+        />
+      )}
       {load.state === "loading" ? (
         <Panel title="Werkwijzen">
           <PanelSkeleton />

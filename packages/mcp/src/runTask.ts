@@ -1,0 +1,142 @@
+import { findBin, readGit } from "@rigora/adapters";
+import { cacheDir } from "@rigora/index";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { rigoraCommand } from "./clients.ts";
+import { taskPrompt } from "./taskPrompt.ts";
+import { readTasks, reportTask } from "./tasks.ts";
+
+// Naar Claude starts Claude Code (plan 0033, decision 0035): `claude -p` in its own worktree, with a fixed list of allowed tools.
+
+export const branchOf = (id: string) => `rigora/${id}`;
+const worktreeOf = (root: string, id: string) => join(cacheDir(), "worktrees", `${createHash("sha256").update(root).digest("hex").slice(0, 16)}-${id}`);
+
+// Nobody is there to answer a question, so everything outside this list is refused. It guards against mistakes, not against a
+// hostile prompt: Claude may edit a script and then run it through `npm run` (decision 0035).
+export const allowedTools = (branch: string) => [
+  "mcp__rigora",
+  ...["status", "diff", "log", "show", "add", "commit"].map((c) => `Bash(git ${c}:*)`),
+  `Bash(git push -u origin ${branch})`,
+  `Bash(git push origin ${branch})`,
+  "Bash(gh pr create:*)",
+  ...["npm ci", "npm install", "pnpm install", "pnpm install --frozen-lockfile", "yarn", "yarn install", "yarn install --frozen-lockfile", "bun install"].map((c) => `Bash(${c})`),
+  ...["npm test", "npm run", "pnpm test", "pnpm run", "pnpm typecheck", "pnpm lint", "yarn test", "yarn run", "bun test", "bun run"].map((c) => `Bash(${c}:*)`),
+];
+
+// Deny rules win over allow rules from every settings file, so a broad `Bash(git push:*)` in the project's settings cannot
+// merge, force-push or deploy for Claude (AGENTS.md section 9). Rigora tools that write into the user's working copy are off too.
+export const DENIED = [
+  ...["merge", "rebase", "reset", "checkout", "switch", "push --force", "push -f", "push --mirror", "push --all", "push --delete"].map((c) => `Bash(git ${c}:*)`),
+  ...["gh pr merge", "gh api", "gh release", "gh repo", "vercel", "netlify", "curl", "wget"].map((c) => `Bash(${c}:*)`),
+  "mcp__rigora__rigora_log_decision",
+  "mcp__rigora__rigora_blog_draft",
+];
+
+export function claudeArgs(root: string, branch: string): string[] {
+  const [command, ...args] = rigoraCommand();
+  const mcp = JSON.stringify({ mcpServers: { rigora: { command, args: [...args, "mcp", root] } } });
+  // Only the project's settings: allow rules in the user's own settings do not reach a run nobody watches.
+  return ["-p", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--setting-sources", "project", "--strict-mcp-config", "--mcp-config", mcp, "--disallowedTools", ...DENIED, "--allowedTools", ...allowedTools(branch)];
+}
+
+export const runPrompt = (task: { id: string; prompt: string }) => {
+  const branch = branchOf(task.id);
+  return `${taskPrompt(task)}\n\nRigora heeft je zelf gestart; er kijkt niemand mee, dus vraag niets en kies zelf. Roep rigora_task aan zonder path. Je werkt in een eigen worktree op branch ${branch}. Commit je werk, push met \`git push -u origin ${branch}\` en open een pull request met \`gh pr create\`. Merge niet. Lukt pushen of de PR niet, meld dan done met branch ${branch} zonder pr.`;
+};
+
+export type Spawn = (bin: string, args: string[], cwd: string, input: string) => { done: Promise<{ code: number | null; output: string }>; kill: () => void };
+
+// The whole tree: Claude starts the MCP server, bash and test runners. Unix: its own process group; Windows: taskkill /T.
+const killTree = (pid: number | undefined) => {
+  if (!pid) return;
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true });
+  else
+    try {
+      process.kill(-pid, "SIGTERM");
+    } catch {}
+};
+
+const liveSpawn: Spawn = (bin, args, cwd, input) => {
+  const child = spawn(bin, args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true });
+  child.stdin.on("error", () => {}); // Claude may exit before it read the prompt
+  let output = "";
+  const keep = (b: Buffer) => (output = (output + b.toString()).slice(-4000));
+  child.stdout.on("data", keep);
+  child.stderr.on("data", keep);
+  child.stdin.end(input); // -p reads the prompt from stdin: no length or quoting limits of the command line
+  const timer = setTimeout(() => killTree(child.pid), 60 * 60_000);
+  const done = new Promise<{ code: number | null; output: string }>((resolve) => {
+    child.on("error", (e) => (clearTimeout(timer), resolve({ code: -1, output: e.message })));
+    child.on("close", (code) => (clearTimeout(timer), resolve({ code, output })));
+  });
+  return { done, kill: () => killTree(child.pid) };
+};
+
+const git = (cwd: string, args: string[]) => promisify(execFile)("git", args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+const lastLine = (s: string) => s.trim().split("\n").pop()?.trim().slice(0, 200) ?? "";
+
+const queues = new Map<string, Promise<unknown>>(); // one run per project at a time
+const scheduled = new Set<string>();
+const running = new Map<string, () => void>();
+
+// Queues a task for Claude. Returns false when Claude Code or Git is missing: the task then waits for a client the user starts.
+export async function startTask(root: string, id: string, deps: { bin?: string; spawn?: Spawn } = {}): Promise<boolean> {
+  const bin = deps.bin ?? findBin("claude");
+  if (!bin || !(await readGit(root))) return false;
+  if (scheduled.has(id)) return true;
+  scheduled.add(id);
+  const next = (queues.get(root) ?? Promise.resolve()).then(() => runOne(root, id, bin, deps.spawn ?? liveSpawn)).finally(() => scheduled.delete(id));
+  queues.set(root, next.catch(() => {}));
+  return true;
+}
+
+// When a project opens: a run Rigora started that is not running now was cut off by closing the app; waiting tasks start.
+export async function pickUpTasks(root: string, deps?: { bin?: string; spawn?: Spawn }): Promise<void> {
+  for (const t of await readTasks(root)) {
+    if (t.state === "run" && t.branch === branchOf(t.id) && !scheduled.has(t.id)) await reportTask(root, t.id, { failed: "Onderbroken: Rigora werd gesloten. Het werk tot dan staat op de branch." });
+    if (t.state === "queue") await startTask(root, t.id, deps);
+  }
+}
+
+export const killTask = (id: string) => running.get(id)?.();
+// shortcut: a sidecar that is killed hard leaves Claude running; it only stops on a normal quit. Add a guard process like devserver's if that shows up.
+export const killAllTasks = () => [...running.values()].forEach((kill) => kill());
+
+// Any error after the task was taken makes it Mislukt, so it never stays waiting or running for nothing.
+const runOne = (root: string, id: string, bin: string, run: Spawn) =>
+  runTaskOnce(root, id, bin, run).catch((e: Error) => reportTask(root, id, { failed: lastLine(e.message) || "Onbekende fout" }).catch(() => {}));
+
+async function runTaskOnce(root: string, id: string, bin: string, run: Spawn): Promise<void> {
+  const task = (await readTasks(root)).find((t) => t.id === id);
+  if (task?.state !== "queue") return; // stopped meanwhile, or a client the user started took it
+  const branch = branchOf(id);
+  const dir = worktreeOf(root, id);
+  try {
+    const main = (await readGit(root))?.defaultBranch ?? "HEAD";
+    // From GitHub's copy when there is one, so the PR does not start from an old local main.
+    const base = await git(root, ["rev-parse", "--verify", "--quiet", `origin/${main}`]).then(() => `origin/${main}`, () => main);
+    await git(root, ["worktree", "add", "--no-track", "-b", branch, dir, base]);
+  } catch (e) {
+    await reportTask(root, id, { failed: `Geen worktree: ${lastLine(String((e as { stderr?: string }).stderr || (e as Error).message))}` });
+    return;
+  }
+  // Running from here on, so no other client takes it as "next"; a stop click during `worktree add` ends it here.
+  if ((await reportTask(root, id, { start: true, branch }, "claude-code")).closed) return;
+  const child = run(bin, claudeArgs(root, branch), dir, runPrompt(task));
+  running.set(id, child.kill);
+  const { code, output } = await child.done.finally(() => running.delete(id));
+  const after = (await readTasks(root)).find((t) => t.id === id);
+  if (after && (after.state === "queue" || after.state === "run")) await reportTask(root, id, { failed: lastLine(output) || `Claude Code stopte zonder te melden (code ${code})` });
+  // The branch keeps the work; the folder only goes when the task finished with nothing uncommitted, so no edit is lost.
+  // Delete and prune rather than `worktree remove`: on Windows git may not match a short (8.3) temp path to the worktree.
+  // shortcut: folders of failed and stopped runs stay in the cache folder; add Opruimen when they pile up.
+  const clean = await git(dir, ["status", "--porcelain"]).then((r) => !r.stdout.trim(), () => false);
+  if ((after?.state === "pr" || after?.state === "done") && clean && existsSync(dir)) {
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+    await git(root, ["worktree", "prune"]).catch(() => {});
+  }
+}

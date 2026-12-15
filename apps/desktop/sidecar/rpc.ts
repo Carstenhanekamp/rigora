@@ -6,7 +6,7 @@ import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigor
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { addTask, readTasks, stopTask } from "@rigora/mcp";
+import { addTask, killTask, pickUpTasks, readTasks, startTask, stopTask } from "@rigora/mcp";
 import { connectClient, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
@@ -105,6 +105,7 @@ const methods: Record<string, Handler> = {
       stopDevServers(project.path);
       clearPreviews();
       startIndex(project.path, notify);
+      void pickUpTasks(project.path).catch(() => {}); // tasks sent before the app was closed (plan 0033)
     } // else a newer open won the race
     return project;
   },
@@ -153,13 +154,21 @@ const methods: Record<string, Handler> = {
     const findability = await readFindabilityReports(root);
     return withIgnored(buildIssues(components, overview, domains, findings, findability), await readIgnored(root));
   },
-  // Taken bij Claude (plan 0029): the app adds and stops; the client reports through rigora_task.
+  // Taken bij Claude (plan 0029, 0033): the app adds, starts Claude Code and stops; Claude reports through rigora_task.
   "tasks.get": async () => (root ? readTasks(root) : []),
   "tasks.add": async (params) => {
+    const dir = projectRoot();
     const issues = Array.isArray(params?.issues) ? params.issues.map(String) : [];
-    return addTask(projectRoot(), params?.title, params?.prompt, issues, typeof params?.id === "string" ? params.id : undefined);
+    const task = await addTask(dir, params?.title, params?.prompt, issues, typeof params?.id === "string" ? params.id : undefined);
+    void startTask(dir, task.id).catch(() => {}); // without Claude Code or Git the task waits, as before
+    return task;
   },
-  "tasks.stop": async (params) => stopTask(projectRoot(), String(params?.id ?? "")).then(() => true),
+  "tasks.stop": async (params) => {
+    const id = String(params?.id ?? "");
+    await stopTask(projectRoot(), id);
+    killTask(id);
+    return true;
+  },
   "issues.ignore": async (params) => {
     const key = String(params?.key ?? "");
     if (!root || !key) throw new Error("No project or no issue key");

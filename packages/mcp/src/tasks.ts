@@ -2,14 +2,15 @@ import { writeJson } from "@rigora/core";
 import { cacheDir } from "@rigora/index";
 import type { ClaudeTask } from "@rigora/protocol";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import { join } from "node:path";
 import { newTaskId, TASK_ID, taskPrompt } from "./taskPrompt.ts";
 
 export { taskPrompt };
 
 // Taken bij Claude (plan 0029, decision 0032): one file per project in the cache folder, written by the app (add, stop) and by `rigora mcp` (report).
-// shortcut: plain read-modify-write across two processes; a lost update needs two writes within milliseconds. Add a lock file if that ever shows up.
+// The app and `rigora mcp` both write it while Claude runs a task (plan 0033), so each read-modify-write holds a lock file.
 const tasksFile = (root: string) => join(cacheDir(), `tasks-${createHash("sha256").update(root).digest("hex").slice(0, 16)}.json`);
 const WEEK = 7 * 24 * 3600_000;
 const OPEN = new Set<ClaudeTask["state"]>(["queue", "run"]);
@@ -27,9 +28,32 @@ export async function readTasks(root: string): Promise<ClaudeTask[]> {
 }
 
 const save = (root: string, tasks: ClaudeTask[]) => writeJson(tasksFile(root), tasks);
-// Writes in one process go one after another, so a double click never drops a task.
+// A lock older than 10 s was left by a process that died while writing.
+async function locked<T>(root: string, work: () => Promise<T>): Promise<T> {
+  const lock = `${tasksFile(root)}.lock`;
+  await mkdir(dirname(lock), { recursive: true });
+  for (let i = 0; ; i++) {
+    const handle = await open(lock, "wx").catch((e: NodeJS.ErrnoException) => (e.code === "EEXIST" ? undefined : Promise.reject(e)));
+    if (handle) {
+      await handle.close();
+      break;
+    }
+    const age = await stat(lock).then((st) => Date.now() - st.mtimeMs, () => 0);
+    if (age > 10_000) await rm(lock, { force: true });
+    else if (i > 250) throw new Error("De takenlijst is bezet; probeer het opnieuw");
+    else await new Promise((r) => setTimeout(r, 20));
+  }
+  try {
+    return await work();
+  } finally {
+    await rm(lock, { force: true });
+  }
+}
+
+// Writes in one process go one after another, so a double click never drops a task; the lock covers the other process.
 let chain: Promise<unknown> = Promise.resolve();
-const serial = <T>(work: () => Promise<T>): Promise<T> => {
+const serial = <T>(root: string, run: () => Promise<T>): Promise<T> => {
+  const work = () => locked(root, run);
   const next = chain.then(work, work);
   chain = next.catch(() => {});
   return next;
@@ -38,7 +62,7 @@ const FINISHED = new Set<ClaudeTask["state"]>(["pr", "done", "failed"]);
 
 // id: made by the app (it copies the prompt before this call); a new one when left out.
 export const addTask = (root: string, title: string, prompt: string, issues: string[] = [], id = newTaskId()): Promise<ClaudeTask> =>
-  serial(async () => {
+  serial(root, async () => {
     if (typeof title !== "string" || !title.trim() || typeof prompt !== "string" || !prompt.trim()) throw new Error("Een taak heeft een titel en een opdracht");
     if (!TASK_ID.test(id)) throw new Error(`Geen geldige taak-id: ${id}`);
     const tasks = await readTasks(root);
@@ -49,7 +73,7 @@ export const addTask = (root: string, title: string, prompt: string, issues: str
     return task;
   });
 
-export const stopTask = (root: string, id: string): Promise<void> => serial(() => stopOne(root, id));
+export const stopTask = (root: string, id: string): Promise<void> => serial(root, () => stopOne(root, id));
 async function stopOne(root: string, id: string): Promise<void> {
   const tasks = await readTasks(root);
   const task = tasks.find((t) => t.id === id);
@@ -62,7 +86,7 @@ export type TaskReport = { start?: boolean; steps?: string[]; step?: number; don
 
 // What a client tells about a task. A stopped or finished task does not change: the answer says so.
 export const reportTask = (root: string, id: string, report: TaskReport, client?: string): Promise<{ task: ClaudeTask; closed?: "stopped" | "finished" }> =>
-  serial(() => reportOne(root, id, report, client));
+  serial(root, () => reportOne(root, id, report, client));
 async function reportOne(root: string, id: string, report: TaskReport, client?: string): Promise<{ task: ClaudeTask; closed?: "stopped" | "finished" }> {
   const tasks = await readTasks(root);
   const task = tasks.find((t) => t.id === id);

@@ -116,13 +116,13 @@ function safePath(p: string, own = false): string {
   const parts = p.split("/").map((s) => s.toLowerCase().replace(/[. ]+$/, ""));
   const refused =
     !/^[\w@.()[\]-]+(\/[\w@.()[\]-]+)*$/.test(p) ||
-    parts.some((s, i) => s === "" || s === ".git" || s === "node_modules" || (s.startsWith(".env") && s !== ".env.example") || (own && ownRefused(s, parts[i + 1])));
+    parts.some((s, i) => s === "" || s === ".git" || s === "node_modules" || (s.startsWith(".env") && s !== ".env.example") || (own && ownRefused(s)));
   if (refused) throw new Error(`Pad niet toegestaan: ${p}`);
   return p;
 }
 // Files through which a package manager, git hook, editor or AI tool runs code: not from a project recipe.
-const ownRefused = (s: string, next?: string) =>
-  [".npmrc", ".pnpmfile.cjs", ".yarn", ".husky", ".claude", ".cursor", ".mcp.json", "package.json"].includes(s) || s.startsWith(".yarnrc") || (s === ".vscode" && next === "tasks.json") || (s === ".github" && next === "workflows");
+const ownRefused = (s: string) =>
+  [".npmrc", ".yarn", ".husky", ".claude", ".cursor", ".mcp.json", "package.json", "pnpm-workspace.yaml", "bunfig.toml", ".vscode", ".idea", ".devcontainer", "lefthook.yml", ".gitlab-ci.yml", ".github"].includes(s) || s.startsWith(".yarnrc") || s.startsWith(".pnpmfile.");
 const at = (root: string, path: string) => join(root, ...path.split("/"));
 // Only a missing file counts as empty; any other read error fails, so the file is never rewritten from nothing.
 const read = (file: string) => readFile(file, "utf8").catch((e) => (e.code === "ENOENT" ? undefined : Promise.reject(e)));
@@ -193,30 +193,36 @@ export async function readPackages(root: string, routes: Route[] = [], recipes?:
   const vars = varsOf(root, pkg, routes, pm);
   const fill = (s: string) => s.replace(/\{\{(\w+)\}\}/g, (m, k) => vars[k] ?? m);
   const own = recipes ? { recipes: [], refused: [] } : await projectRecipes(root);
-  return {
-    packageManager: pm,
-    refused: own.refused,
-    recipes: await Promise.all(
-      [...(recipes ?? RECIPES), ...own.recipes].map(async (r): Promise<RecipeStatus> => {
-        const d = r.detect ?? {};
-        const files = await Promise.all((d.files ?? []).map(async (f) => (existsSync(at(root, safePath(fill(f)))) && (await inside(root, fill(f))) ? fill(f) : undefined)));
-        // A recipe package that is missing (its install failed) keeps the recipe installable, so a retry finishes it.
-        const complete = [...(r.packages ?? []), ...(r.devPackages ?? [])].every((n) => n in deps);
-        const found = complete ? (d.packages?.find((p) => p in deps) ?? files.find((f) => f) ?? d.routes?.find((p) => routes.some((x) => x.path === p))) : undefined;
-        const changes = found ? [] : await plan(root, r, pkg, deps, fill, pm);
-        const key = createHash("sha256").update(JSON.stringify(changes)).digest("hex").slice(0, 16);
-        const detail = {
-          steps: r.steps ?? [],
-          files: (r.files ?? []).map((f) => ({ path: fill(f.path), text: f.lines.map(fill).join("\n") + "\n" })),
-          append: [...(r.append ?? []).map((a) => ({ path: fill(a.path), lines: a.lines.map(fill) })), ...(r.env?.length ? [{ path: ".env.example", lines: r.env.map((n) => `${n}=`) }] : [])],
-          packages: [...(r.packages ?? []), ...(r.devPackages ?? []).map((n) => `${n} (dev)`)],
-          commands: [...Object.entries(r.scripts ?? {}).map(([k, v]) => `script ${k}: ${v}`), ...(r.exec ?? []).map((c) => execCommand(pm, c).join(" "))],
-          manual: r.manual ?? [],
-        };
-        return { id: r.id, name: r.name, category: r.category, installed: !!found, ...(found ? { found } : {}), env: r.env ?? [], changes, key, ...(r.file ? { file: r.file } : {}), detail };
+  const refused = [...own.refused];
+  const statuses = await Promise.all(
+    [...(recipes ?? RECIPES), ...own.recipes].map((r) =>
+      status(r).catch((e) => {
+        if (!r.file) throw e; // Rigora's own: a bug, not a bad file
+        refused.push({ file: r.file, reason: (e as Error).message }); // one bad project recipe (a path that fails once filled in) leaves the rest
+        return undefined;
       }),
     ),
-  };
+  );
+  return { packageManager: pm, refused: refused.sort((x, y) => x.file.localeCompare(y.file)), recipes: statuses.filter((r) => r !== undefined) };
+
+  async function status(r: Recipe): Promise<RecipeStatus> {
+    const d = r.detect ?? {};
+    const files = await Promise.all((d.files ?? []).map(async (f) => (existsSync(at(root, safePath(fill(f)))) && (await inside(root, fill(f))) ? fill(f) : undefined)));
+    // A recipe package that is missing (its install failed) keeps the recipe installable, so a retry finishes it.
+    const complete = [...(r.packages ?? []), ...(r.devPackages ?? [])].every((n) => n in deps);
+    const found = complete ? (d.packages?.find((p) => p in deps) ?? files.find((f) => f) ?? d.routes?.find((p) => routes.some((x) => x.path === p))) : undefined;
+    const changes = found ? [] : await plan(root, r, pkg, deps, fill, pm);
+    const key = createHash("sha256").update(JSON.stringify(changes)).digest("hex").slice(0, 16);
+    const detail = {
+      steps: r.steps ?? [],
+      files: (r.files ?? []).map((f) => ({ path: fill(f.path), text: f.lines.map(fill).join("\n") + "\n" })),
+      append: [...(r.append ?? []).map((a) => ({ path: fill(a.path), lines: a.lines.map(fill) })), ...(r.env?.length ? [{ path: ".env.example", lines: r.env.map((n) => `${n}=`) }] : [])],
+      packages: [...(r.packages ?? []), ...(r.devPackages ?? []).map((n) => `${n} (dev)`)],
+      commands: [...Object.entries(r.scripts ?? {}).map(([k, v]) => `script ${k}: ${v}`), ...(r.exec ?? []).map((c) => execCommand(pm, c).join(" "))],
+      manual: r.manual ?? [],
+    };
+    return { id: r.id, name: r.name, category: r.category, installed: !!found, ...(found ? { found } : {}), env: r.env ?? [], changes, key, ...(r.file ? { file: r.file } : {}), detail };
+  }
 }
 
 export type Install = (command: string[], cwd: string) => Promise<{ code: number; output: string }>;

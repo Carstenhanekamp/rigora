@@ -16,11 +16,11 @@ The quick installer: recipes that add a common piece to a Next.js (+ Payload) pr
 Put a recipe in `.rigora/recipes/<id>.json` of the project, in the format below. Anyone who can push to the repository can add or change one, so (decision 0067):
 
 - `exec` and `scripts` are not allowed: a project recipe only creates files, adds lines and installs packages. A file with either is refused.
-- It may not write files through which tools run code: `package.json`, `.npmrc`, `.pnpmfile.cjs`, `.yarnrc*`, `.yarn/`, `.husky/`, `.vscode/tasks.json`, `.claude/`, `.cursor/`, `.mcp.json`, `.github/workflows/` (in any folder).
-- *Installeer* first shows a dialog with every change and the full text of every new file, every package as `name@latest` (whose install scripts run) and the package manager command, and says that the recipe comes from the project, not from Rigora. Nothing happens before *Installeren*.
+- It may not write files through which tools run code: `package.json`, `pnpm-workspace.yaml`, `.npmrc`, `.pnpmfile.*`, `.yarnrc*`, `.yarn/`, `bunfig.toml`, `.husky/`, `lefthook.yml`, `.vscode/`, `.idea/`, `.devcontainer/`, `.claude/`, `.cursor/`, `.mcp.json`, `.github/`, `.gitlab-ci.yml` (in any folder).
+- *Installeer* first shows a dialog with every change, the full text of every new file and every added line (hidden characters such as text-direction marks shown as `⟨U+202E⟩`), every package as `name@latest` (whose install scripts run) and the package manager command, and says that the recipe comes from the project, not from Rigora. Nothing happens before *Installeren*.
 - The same path rules as for Rigora's recipes, checked when the file is read and again when it is applied. A recipe file that is a link to outside the project is refused.
 - A recipe with the id or name of one of Rigora's recipes is refused: Rigora's wins. Two files with the same id: the second is refused.
-- A file that is not valid JSON or not a valid recipe is refused with the field that is wrong.
+- A file that is not valid JSON or not a valid recipe is refused with the field that is wrong, and so is one whose path is only wrong once the placeholders are filled in.
 
 ## What installing does and does not do
 

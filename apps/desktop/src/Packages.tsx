@@ -1,4 +1,5 @@
 import type { InstallStep, PackagesOverview, Project, RecipeChange, RecipeStatus } from "@rigora/protocol";
+import { HIDDEN } from "@rigora/mcp/task-prompt";
 import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { openFile } from "./editor.ts";
@@ -10,6 +11,9 @@ const card = "rounded-(--radius-md) border border-line bg-bg";
 const mono = "font-(family-name:--font-mono)";
 const field = "w-full rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4";
 const label = "mb-1 block text-(length:--text-sm) font-medium text-fg-2";
+const pre = `m-0 mt-1.5 max-h-64 overflow-auto rounded-(--radius-sm) bg-surface p-2.5 text-(length:--text-xs) leading-relaxed whitespace-pre-wrap break-all ${mono}`;
+// The characters the MCP answer strips (zero-width, text direction, control) shown as a token, so a recipe cannot hide text here.
+const visible = (s: string) => s.replace(HIDDEN, (c) => (c === "\n" || c === "\t" ? c : `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`));
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -107,7 +111,7 @@ function ConfirmDialog({ r, onClose, onConfirm }: { r?: RecipeStatus; onClose: (
   // install commands are [pm, add|install, ...flags, ...names]; names are bare, so the package manager takes the latest version
   const packages = r?.changes.flatMap((c) => (c.kind === "install" ? c.command.slice(2).filter((a) => !a.startsWith("-")) : [])) ?? [];
   return (
-    <Dialog title={r ? `${r.name} installeren` : ""} isOpen={!!r} onClose={onClose}>
+    <Dialog title={r ? `${visible(r.name)} installeren` : ""} isOpen={!!r} onClose={onClose}>
       {r && (
         <div className="mt-3 flex flex-col gap-4">
           <p className="m-0">
@@ -117,9 +121,17 @@ function ConfirmDialog({ r, onClose, onConfirm }: { r?: RecipeStatus; onClose: (
             <Lines
               items={r.changes.map((c, i) => (
                 <span key={i}>
-                  <Change c={c} />
-                  {/* the exact text the key pins, not the recipe template */}
-                  {c.kind === "create" && <pre className={`m-0 mt-1.5 max-h-64 overflow-auto rounded-(--radius-sm) bg-surface p-2.5 text-(length:--text-xs) leading-relaxed ${mono}`}>{c.text}</pre>}
+                  {c.kind === "append" ? (
+                    <>
+                      Voegt aan <span className={mono}>{c.path}</span> toe:
+                    </>
+                  ) : c.kind === "manual" ? (
+                    <>Zelf doen: {visible(c.text)}</>
+                  ) : (
+                    <Change c={c} />
+                  )}
+                  {/* the exact text the key pins, not the recipe template; one line per line */}
+                  {(c.kind === "create" || c.kind === "append") && <pre className={pre}>{visible(c.kind === "create" ? c.text : c.lines.join("\n"))}</pre>}
                 </span>
               ))}
             />

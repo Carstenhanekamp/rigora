@@ -8,7 +8,7 @@ import { appendFile, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { parseAuthStatus, rigoraCommand } from "./clients.ts";
-import { taskPrompt } from "./taskPrompt.ts";
+import { TASK_ID, taskPrompt } from "./taskPrompt.ts";
 import { readTasks, reportTask, retryTask, waitNote } from "./tasks.ts";
 
 // Naar Claude starts Claude Code (plan 0033, decision 0035): `claude -p` in its own worktree, with a fixed list of allowed tools.
@@ -42,18 +42,19 @@ export function logLines(line: string): string[] {
 
 // The last lines of a task's log, for Log on the task.
 export const readTaskLog = async (root: string, id: string, max = 200): Promise<string[]> =>
-  (await readFile(logOf(root, id), "utf8").catch(() => "")).split("\n").filter(Boolean).slice(-max);
+  TASK_ID.test(id) ? (await readFile(logOf(root, id), "utf8").catch(() => "")).split("\n").filter(Boolean).slice(-max) : [];
 
 // Folders of tasks that left the list (a week after they ended) go, unless they hold uncommitted work; the branch keeps the commits.
 export async function sweepWorktrees(root: string): Promise<void> {
   const base = join(cacheDir(), "worktrees");
   const ids = new Set((await readTasks(root)).map((t) => t.id));
-  const gone = (await readdir(base).catch(() => [] as string[])).filter((n) => n.startsWith(prefixOf(root)) && !ids.has(n.slice(prefixOf(root).length)));
+  const ours = (await readdir(base).catch(() => [] as string[])).filter((n) => n.startsWith(prefixOf(root)) && !ids.has(n.slice(prefixOf(root).length).replace(/\.log$/, "")));
+  for (const log of ours.filter((n) => n.endsWith(".log"))) await rm(join(base, log), { force: true }).catch(() => {});
+  const gone = ours.filter((n) => !n.endsWith(".log"));
   for (const name of gone) {
     const dir = join(base, name);
     const clean = await git(dir, ["status", "--porcelain"]).then((r) => !r.stdout.trim(), () => false);
     if (clean) await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
-    await rm(`${dir}.log`, { force: true }).catch(() => {});
   }
   if (gone.length) await git(root, ["worktree", "prune"]).catch(() => {});
 }
@@ -91,8 +92,9 @@ export const runPrompt = (task: { id: string; prompt: string }) => {
   return `${taskPrompt(task)}\n\nRigora heeft je zelf gestart; er kijkt niemand mee, dus vraag niets en kies zelf. Roep rigora_task aan zonder path. Je werkt in een eigen worktree op branch ${branch}. Commit je werk, push met \`git push -u origin ${branch}\` en open een pull request met \`gh pr create\`. Merge niet. Lukt pushen of de PR niet, meld dan done met branch ${branch} zonder pr.`;
 };
 
-// output: the last log lines, readable; log gets each line as it comes.
-export type Spawn = (bin: string, args: string[], cwd: string, input: string, log?: (line: string) => void) => { done: Promise<{ code: number | null; output: string }>; kill: () => void };
+// output: the last log lines, readable; status: only the result and lines that are not Claude's events (errors of Claude Code
+// itself), so a sign-in error is not read from Claude's own words; log gets each line as it comes.
+export type Spawn = (bin: string, args: string[], cwd: string, input: string, log?: (line: string) => void) => { done: Promise<{ code: number | null; output: string; status?: string }>; kill: () => void };
 
 // The whole tree: Claude starts the MCP server, bash and test runners. Unix: its own process group; Windows: taskkill /T.
 const killTree = (pid: number | undefined) => {
@@ -108,15 +110,23 @@ const liveSpawn: Spawn = (bin, args, cwd, input, log = () => {}) => {
   const child = spawn(bin, args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true });
   child.stdin.on("error", () => {}); // Claude may exit before it read the prompt
   let output = "";
+  let status = "";
   const lines = (stream: NodeJS.ReadableStream) => {
     let rest = "";
-    const take = (line: string) =>
+    const take = (line: string) => {
+      let own = true;
+      try {
+        own = JSON.parse(line)?.type === "result";
+      } catch {}
       logLines(line).forEach((l) => {
         output = `${output}${l}\n`.slice(-4000);
+        if (own) status = `${status}${l}\n`.slice(-4000);
         log(l);
       });
-    stream.on("data", (b: Buffer) => {
-      const parts = (rest + b.toString()).split("\n");
+    };
+    stream.setEncoding("utf8"); // a character split over two chunks stays whole
+    stream.on("data", (b: string) => {
+      const parts = (rest + b).split("\n");
       rest = parts.pop() ?? "";
       parts.forEach(take);
     });
@@ -126,9 +136,9 @@ const liveSpawn: Spawn = (bin, args, cwd, input, log = () => {}) => {
   lines(child.stderr);
   child.stdin.end(input); // -p reads the prompt from stdin: no length or quoting limits of the command line
   const timer = setTimeout(() => killTree(child.pid), 60 * 60_000);
-  const done = new Promise<{ code: number | null; output: string }>((resolve) => {
-    child.on("error", (e) => (clearTimeout(timer), resolve({ code: -1, output: e.message })));
-    child.on("close", (code) => (clearTimeout(timer), resolve({ code, output })));
+  const done = new Promise<{ code: number | null; output: string; status: string }>((resolve) => {
+    child.on("error", (e) => (clearTimeout(timer), resolve({ code: -1, output: e.message, status: e.message })));
+    child.on("close", (code) => (clearTimeout(timer), resolve({ code, output, status })));
   });
   return { done, kill: () => killTree(child.pid) };
 };
@@ -225,12 +235,12 @@ async function runTaskOnce(root: string, id: string, bin: string, run: Spawn): P
   let writing = appendFile(file, `— ${new Date().toLocaleString("nl-NL")} gestart\n`).catch(() => {});
   const child = run(bin, claudeArgs(root, branch), dir, runPrompt(task), (line) => void (writing = writing.then(() => appendFile(file, `${line}\n`)).catch(() => {})));
   running.set(id, child.kill);
-  const { code, output } = await child.done.finally(() => running.delete(id));
+  const { code, output, status } = await child.done.finally(() => running.delete(id));
   await writing;
   let after = (await readTasks(root)).find((t) => t.id === id);
-  if (after && (after.state === "queue" || after.state === "run")) after = (await reportTask(root, id, { failed: lastLine(output) || `Claude Code stopte zonder te melden (code ${code})` })).task;
+  if (after && (after.state === "queue" || after.state === "run")) after = (await reportTask(root, id, { failed: lastLine(output.replace(/^Klaar$/gm, "")) || `Claude Code stopte zonder te melden (code ${code})` })).task;
   // Signed out: not the task's fault. It waits again and starts after Inloggen, like a task sent while signed out.
-  if (after?.state === "failed" && code !== 0 && isSignedOut(output)) {
+  if (after?.state === "failed" && code !== 0 && isSignedOut(status ?? output)) {
     await retryTask(root, id);
     await waitNote(root, id, SIGNED_OUT);
     return;

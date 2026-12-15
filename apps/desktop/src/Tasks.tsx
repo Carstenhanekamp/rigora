@@ -226,6 +226,7 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
   const running = tasks.find((t) => t.state === "run");
   const rest = tasks.filter((t) => t !== running && t.state !== "done").slice(0, 3);
   const [log, setLog] = useState(false);
+  useEffect(() => setLog(false), [running?.id]); // the next task starts closed
   return (
     <section className="flex min-w-0 flex-[1_1_320px] flex-col rounded-(--radius-md) border border-line bg-bg p-4">
       <div className="flex items-start justify-between pb-2">

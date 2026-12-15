@@ -155,7 +155,11 @@ it("removes worktree folders of tasks that left the list, but never one with unc
   const kept = await addTask(root, "Blijft", "Doe X.");
   const live = worktreeOf(root, kept.id);
   git("worktree", "add", "-q", "-b", `rigora/${kept.id}`, live);
+  writeFileSync(`${gone}.log`, "x\n");
+  writeFileSync(`${live}.log`, "Bash: ls\n");
   await sweepWorktrees(root);
+  expect(existsSync(`${gone}.log`)).toBe(false);
+  expect(existsSync(`${live}.log`)).toBe(true);
   expect(existsSync(gone)).toBe(false);
   expect(existsSync(dirty)).toBe(true);
   expect(existsSync(live)).toBe(true);
@@ -173,4 +177,16 @@ it("turns Claude's stream into short log lines", () => {
   expect(logLines(JSON.stringify({ type: "result", is_error: false, result: "x" }))).toEqual(["Klaar"]);
   expect(logLines("gewone regel")).toEqual(["gewone regel"]);
   expect(logLines("  ")).toEqual([]);
+});
+
+it("reads a log only for a real task id", async () => {
+  expect(await readTaskLog("/p", "/../../../../etc/x")).toEqual([]);
+});
+
+it("does not read a sign-in error from Claude's own words, and never notes Klaar on a failed task", async () => {
+  const { root } = repo();
+  const t = await addTask(root, "Login", "Fix de loginpagina.");
+  const run: Spawn = () => ({ done: Promise.resolve({ code: 1, output: "Ik zoek op not logged in\nKlaar\n", status: "Klaar\n" }), kill: () => {} });
+  await startTask(root, t.id, { bin: "claude", spawn: run, signedIn });
+  expect(await settled(root, t.id)).toMatchObject({ state: "failed", note: "Ik zoek op not logged in" });
 });

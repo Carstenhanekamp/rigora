@@ -120,7 +120,7 @@ export const recheckTask = (root: string, id: string): Promise<ClaudeTask> =>
   });
 
 // What Rigora's own checks found, and which one runs now. Only while it checks, so a stopped task stays stopped.
-export const updateCheck = (root: string, id: string, change: Partial<Pick<ClaudeTask, "state" | "note" | "checks">>): Promise<ClaudeTask | undefined> =>
+export const updateCheck = (root: string, id: string, change: Partial<Pick<ClaudeTask, "state" | "note" | "checks" | "pr">>): Promise<ClaudeTask | undefined> =>
   serial(root, async () => {
     const tasks = await readTasks(root);
     const task = tasks.find((t) => t.id === id);

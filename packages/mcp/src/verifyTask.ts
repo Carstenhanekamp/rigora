@@ -119,6 +119,7 @@ export async function verifyTask(dir: string, on: { base: string; branch: string
       await say("Rigora: kijken of dit al faalde", "kijken of dit al faalde");
       const from = (await git(at, ["merge-base", on.base, commit])).stdout.trim();
       await git(at, ["checkout", "--force", "--detach", from]);
+      await git(at, ["clean", "-ffdx", "--quiet"]); // build output of the new commit would make the old one fail
       const names = await scriptsOf(project);
       if (await install(project)) return failed;
       for (const s of scripts) if (names.includes(s) && !signal?.aborted && !(await script(project, s)).ok) failed.add(s);

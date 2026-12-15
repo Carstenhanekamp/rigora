@@ -1,4 +1,4 @@
-import { findBin, ghRun, killTree, readGit, type Run } from "@rigora/adapters";
+import { findBin, GhMissing, ghRun, killTree, readGit, type Run } from "@rigora/adapters";
 import type { ClaudeTask } from "@rigora/protocol";
 import { cacheDir } from "@rigora/index";
 import { execFile, spawn } from "node:child_process";
@@ -270,11 +270,8 @@ async function runTaskOnce(root: string, id: string, bin: string, deps: Deps): P
   const { code, output, status } = await child.done.finally(() => running.delete(id));
   await log("— Claude Code is gestopt");
   let after = (await readTasks(root)).find((t) => t.id === id);
-  // Claude ended well and left commits but forgot to report: the work counts, so Rigora looks up the PR and checks it.
-  if (after?.state === "run" && code === 0 && (await aheadOf(dir, await baseOf(root)))) {
-    const pr = (await (deps.gh ?? ghRun)(["pr", "view", branch, "--json", "url", "--jq", ".url"], dir).catch(() => "")).trim();
-    after = (await reportTask(root, id, { done: true, ...(pr && { pr }) })).task;
-  }
+  // Claude ended well and left commits but forgot to report: the work counts, so Rigora checks it.
+  if (after?.state === "run" && code === 0 && (await aheadOf(dir, await baseOf(root)))) after = (await reportTask(root, id, { done: true })).task;
   if (after && (after.state === "queue" || after.state === "run")) after = (await reportTask(root, id, { failed: lastLine(output.replace(/^Klaar$/gm, "")) || `Claude Code stopte zonder te melden (code ${code})` })).task;
   // Signed out: not the task's fault. It waits again and starts after Inloggen, like a task sent while signed out.
   if (after?.state === "failed" && code !== 0 && isSignedOut(status ?? output)) {
@@ -318,10 +315,22 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
       if (now) await updateCheck(root, id, { note: now });
     };
     const prefix = (await git(root, ["rev-parse", "--show-prefix"])).stdout.trim();
+    // The branch, not what Claude reported as PR: a value from a client never becomes an argument of gh.
+    const gh = deps.gh ?? ghRun;
+    const mark = (...undo: string[]) => gh(["pr", "ready", branch, ...undo], dir);
+    let unsure: string | undefined;
+    if (!task.pr) {
+      // Claude did not name a PR; there may be one, and then it is still a draft.
+      const found = await gh(["pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // \"\""], dir).catch((e: Error) => {
+        if (!(e instanceof GhMissing) && !/no git remotes|none of the git remotes/i.test(e.message)) unsure = "niet zeker of er een PR is: GitHub antwoordt niet";
+        return "";
+      });
+      task.pr = found.trim() || undefined;
+      if (task.pr) await updateCheck(root, id, { pr: task.pr });
+    }
     const { checks, open } = await verifyTask(dir, { base, branch, pr: !!task.pr, prefix }, say, deps.pkg, stop.signal);
     if (stop.signal.aborted) return undefined;
-    // The branch, not what Claude reported as PR: a value from a client never becomes an argument of gh.
-    const mark = (...undo: string[]) => (deps.gh ?? ghRun)(["pr", "ready", branch, ...undo], dir);
+    if (unsure) open.push(unsure);
     if (!open.length && task.pr) await mark().catch((e: Error) => open.push(`de checks zijn groen, maar de PR op klaar zetten lukte niet: ${lastLine(e.message)}`));
     else if (task.pr) await mark("--undo").catch(() => {}); // a repository without drafts; the task says it is not ready
     return await end(open.length ? "draft" : task.pr ? "pr" : "done", open.length ? open.join(" · ") : undefined, checks);

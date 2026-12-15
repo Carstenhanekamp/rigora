@@ -42,6 +42,7 @@ export const runPackage = (pm: string, args: string[], cwd: string, signal?: Abo
     const end = (code: number, more = "") => {
       for (const t of timers) clearTimeout(t);
       signal?.removeEventListener("abort", stop);
+      if (process.platform !== "win32") killTree(child.pid, "SIGKILL"); // what is left of the group: a server in the background, a deaf child
       child.stdout.destroy(); // a child that left the process group may still hold the pipe
       child.stderr.destroy();
       resolve({ code, output: output + more });

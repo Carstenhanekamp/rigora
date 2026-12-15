@@ -41,6 +41,12 @@ const claude =
       return { code: 0, output: "" };
     })(),
   });
+const commit = async (cwd: string) => {
+  writeFileSync(join(cwd, "fix.txt"), "x");
+  git(cwd, "add", ".");
+  git(cwd, "commit", "-q", "-m", "fix");
+  return { code: 0, output: "Klaar" };
+};
 const ended = (root: string, id: string) =>
   new Promise<Awaited<ReturnType<typeof readTasks>>[number]>((done) => onTaskEnd((r, t) => r === root && t.id === id && done(t)));
 
@@ -264,6 +270,28 @@ it("checks the work of a Claude that forgot to report", async () => {
       return { code: 0, output: "Klaar" };
     })(),
   });
-  await startTask(root, id, { ...t.deps, spawn: quiet, gh: async (a) => (t.gh.push(a), a[1] === "view" ? "https://github.com/x/y/pull/9\n" : "") });
+  await startTask(root, id, { ...t.deps, spawn: quiet, gh: async (a) => (t.gh.push(a), a[1] === "list" ? "https://github.com/x/y/pull/9\n" : "") });
   expect(await end).toMatchObject({ state: "pr", pr: "https://github.com/x/y/pull/9" });
+
+  // Not sure if there is a PR: no Klaar while one may still be a draft. Without a GitHub remote there is none.
+  for (const [error, state] of [["error connecting to api.github.com", "draft"], ["none of the git remotes configured for this repository point to a known GitHub host", "done"]] as const) {
+    const b = await addTask(root, "Nog een", "Los het op.");
+    const stop = ended(root, b.id);
+    await startTask(root, b.id, { ...tools().deps, spawn: (_b, _a, cwd) => ({ kill: () => {}, done: commit(cwd) }), gh: () => Promise.reject(new Error(error)) });
+    expect((await stop).state).toBe(state);
+  }
+});
+
+it("compares with the old commit without build output of the new one", async () => {
+  const root = project();
+  const { id } = await addTask(root, "Fix", "Los het op.");
+  const end = ended(root, id);
+  // build leaves a file Git does not track; typecheck fails on it, whatever the commit
+  const pkg: Pkg = async (_pm, args, cwd) => {
+    if (args.at(-1) === "build") writeFileSync(join(cwd, "types.gen"), "x");
+    const wrong = existsSync(join(cwd, "fix.txt")) || existsSync(join(cwd, "types.gen"));
+    return { code: args.at(-1) === "typecheck" && wrong ? 1 : 0, output: "" };
+  };
+  await startTask(root, id, { ...tools().deps, pkg, spawn: claude(root, id) });
+  expect(await end).toMatchObject({ state: "draft", note: "typecheck faalt" });
 });

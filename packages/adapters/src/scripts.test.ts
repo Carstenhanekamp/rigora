@@ -28,10 +28,15 @@ it.skipIf(process.platform === "win32")("never hangs on a script that ignores th
   const root = mkdtempSync(join(tmpdir(), "rigora-hang-"));
   writeFileSync(join(root, "deaf.mjs"), `process.on("SIGTERM", () => {}); setTimeout(() => {}, 60_000);`);
   writeFileSync(join(root, "left.mjs"), `import { spawn } from "node:child_process"; spawn(process.execPath, ["-e", "setTimeout(() => {}, 12_000)"], { detached: true, stdio: "inherit" }).unref(); console.log("klaar");`);
+  // A server left in the background goes when the script is done, so it holds no port for the next one.
+  writeFileSync(join(root, "server.mjs"), `import { writeFileSync } from "node:fs"; setTimeout(() => writeFileSync("server.txt", "x"), 5000);`);
+  await runPackage("sh", ["-c", `"${process.execPath}" server.mjs & echo klaar`], root);
   const stop = new AbortController();
   setTimeout(() => stop.abort(), 800);
   const start = Date.now();
   expect((await runPackage(process.execPath, ["deaf.mjs"], root, stop.signal)).code).not.toBe(0);
   expect(await runPackage(process.execPath, ["left.mjs"], root)).toMatchObject({ code: 0, output: "klaar\n" });
   expect(Date.now() - start).toBeLessThan(10_000);
+  await new Promise((r) => setTimeout(r, 2500));
+  expect(existsSync(join(root, "server.txt"))).toBe(false);
 }, 30_000);

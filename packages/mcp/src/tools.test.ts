@@ -6,16 +6,17 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createMcpServer, memoryInstructions, readCalls, startMcpServer } from "./index.ts";
 import { connectClient, parseAuthStatus } from "./clients.ts";
-import { activeTools, readMcpConfig, setDefaultProfile, setTool, TOOLS, updateMcpConfig, writeMcpConfig } from "./tools.ts";
+import { activeTools, ADVISED_MAX, PROFILES, readMcpConfig, setDefaultProfile, setTool, TOOLS, updateMcpConfig, writeMcpConfig } from "./tools.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-mcp-"));
 
 describe("profiles", () => {
-  it("defaults to Bouwen with every tool but the off-by-default writers, and keeps only real choices", async () => {
+  it("defaults to Bouwen with at most the advised number of tools, and keeps only real choices", async () => {
     const root = mkdtempSync(join(tmpdir(), "rigora-profile-"));
     const config = await readMcpConfig(root);
     expect(config).toEqual({ profile: "build", overrides: {} });
-    expect([...activeTools(config, undefined)]).toEqual(TOOLS.filter((t) => t.profiles.length).map((t) => t.name));
+    expect([...activeTools(config, undefined)]).toEqual(TOOLS.filter((t) => t.profiles.includes("build")).map((t) => t.name));
+    for (const p of PROFILES) expect(TOOLS.filter((t) => t.profiles.includes(p)).length).toBeLessThanOrEqual(ADVISED_MAX);
     expect(activeTools(config, undefined).has("rigora_blog_draft")).toBe(false); // writes posts: off until the user switches it on
     expect(activeTools(setTool(config, "rigora_blog_draft", true), undefined).has("rigora_blog_draft")).toBe(true);
 

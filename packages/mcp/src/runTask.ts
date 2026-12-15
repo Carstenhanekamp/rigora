@@ -4,7 +4,7 @@ import { cacheDir } from "@rigora/index";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { parseAuthStatus, rigoraCommand } from "./clients.ts";
@@ -14,7 +14,21 @@ import { readTasks, reportTask, waitNote } from "./tasks.ts";
 // Naar Claude starts Claude Code (plan 0033, decision 0035): `claude -p` in its own worktree, with a fixed list of allowed tools.
 
 export const branchOf = (id: string) => `rigora/${id}`;
-const worktreeOf = (root: string, id: string) => join(cacheDir(), "worktrees", `${createHash("sha256").update(root).digest("hex").slice(0, 16)}-${id}`);
+const prefixOf = (root: string) => `${createHash("sha256").update(root).digest("hex").slice(0, 16)}-`;
+export const worktreeOf = (root: string, id: string) => join(cacheDir(), "worktrees", prefixOf(root) + id);
+
+// Folders of tasks that left the list (a week after they ended) go, unless they hold uncommitted work; the branch keeps the commits.
+export async function sweepWorktrees(root: string): Promise<void> {
+  const base = join(cacheDir(), "worktrees");
+  const ids = new Set((await readTasks(root)).map((t) => t.id));
+  const gone = (await readdir(base).catch(() => [] as string[])).filter((n) => n.startsWith(prefixOf(root)) && !ids.has(n.slice(prefixOf(root).length)));
+  for (const name of gone) {
+    const dir = join(base, name);
+    const clean = await git(dir, ["status", "--porcelain"]).then((r) => !r.stdout.trim(), () => false);
+    if (clean) await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+  }
+  if (gone.length) await git(root, ["worktree", "prune"]).catch(() => {});
+}
 
 // Nobody is there to answer a question, so everything outside this list is refused. It guards against mistakes, not against a
 // hostile prompt: Claude may edit a script and then run it through `npm run` (decision 0035).
@@ -145,6 +159,7 @@ const runOne = (root: string, id: string, bin: string, run: Spawn) =>
 async function runTaskOnce(root: string, id: string, bin: string, run: Spawn): Promise<void> {
   const task = (await readTasks(root)).find((t) => t.id === id);
   if (task?.state !== "queue") return; // stopped meanwhile, or a client the user started took it
+  await sweepWorktrees(root).catch(() => {});
   const branch = branchOf(id);
   const dir = worktreeOf(root, id);
   try {
@@ -168,7 +183,7 @@ async function runTaskOnce(root: string, id: string, bin: string, run: Spawn): P
   tellEnd(root, after);
   // The branch keeps the work; the folder only goes when the task finished with nothing uncommitted, so no edit is lost.
   // Delete and prune rather than `worktree remove`: on Windows git may not match a short (8.3) temp path to the worktree.
-  // shortcut: folders of failed and stopped runs stay in the cache folder; add Opruimen when they pile up.
+  // Folders of failed and stopped runs stay for Opnieuw; sweepWorktrees removes them once the task has left the list.
   const clean = await git(dir, ["status", "--porcelain"]).then((r) => !r.stdout.trim(), () => false);
   if ((after?.state === "pr" || after?.state === "done") && clean && existsSync(dir)) {
     await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});

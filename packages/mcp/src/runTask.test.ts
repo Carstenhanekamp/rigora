@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { allowedTools, claudeArgs, DENIED, onTaskEnd, pickUpTasks, runPrompt, startTask, type Spawn } from "./runTask.ts";
+import { allowedTools, claudeArgs, DENIED, onTaskEnd, pickUpTasks, runPrompt, startTask, sweepWorktrees, worktreeOf, type Spawn } from "./runTask.ts";
 import { addTask, readTasks, reportTask, retryTask } from "./tasks.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-run-"));
@@ -122,4 +122,21 @@ it("leaves the task waiting without Claude Code or Git", async () => {
   expect(await startTask(root, t.id, { bin: "claude" })).toBe(false);
   expect(await startTask(repo().root, t.id, { bin: "" })).toBe(false);
   expect((await readTasks(root))[0].state).toBe("queue");
+});
+
+it("removes worktree folders of tasks that left the list, but never one with uncommitted work", async () => {
+  const { root, git } = repo();
+  const gone = worktreeOf(root, "tgone01");
+  const dirty = worktreeOf(root, "tdirty1");
+  git("worktree", "add", "-q", "-b", "rigora/tgone01", gone);
+  git("worktree", "add", "-q", "-b", "rigora/tdirty1", dirty);
+  writeFileSync(join(dirty, "b.txt"), "work\n");
+  const kept = await addTask(root, "Blijft", "Doe X.");
+  const live = worktreeOf(root, kept.id);
+  git("worktree", "add", "-q", "-b", `rigora/${kept.id}`, live);
+  await sweepWorktrees(root);
+  expect(existsSync(gone)).toBe(false);
+  expect(existsSync(dirty)).toBe(true);
+  expect(existsSync(live)).toBe(true);
+  expect(execFileSync("git", ["branch", "--list", "rigora/tgone01"], { cwd: root }).toString()).toContain("rigora/tgone01"); // the branch keeps the work
 });

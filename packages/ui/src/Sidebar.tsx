@@ -26,7 +26,7 @@ export interface SidebarProps {
   user?: string;
   onSettings?: () => void; // the gear on the account card (board Instellingen)
   search?: { onPress: () => void; shortcut: string }; // the Zoeken field, opens the search palette
-  status?: { tone: "busy" | "ok" | "error"; text: string; detail?: string; title?: string };
+  status?: { tone: "busy" | "ok" | "error"; text: string; detail?: string; title?: string; onPress?: () => void; action?: string }; // action: what a press does
 }
 
 const dots = { busy: "bg-fg-3 animate-pulse", ok: "bg-live-dot", error: "bg-error-fg" };
@@ -147,12 +147,20 @@ export function Sidebar(props: SidebarProps) {
       </nav>
 
       {props.status && (
-        <div role="status" title={props.status.title} className="flex items-center gap-2.5 rounded-(--radius-md) bg-inner px-3 py-2.5">
+        <div role="status" title={props.status.title} className="group relative flex items-center gap-2.5 rounded-(--radius-md) bg-inner px-3 py-2.5">
           <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dots[props.status.tone]}`} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-(length:--text-ui) font-medium">{props.status.text}</span>
             {props.status.detail && <span className="block truncate text-(length:--text-sm) text-fg-2">{props.status.detail}</span>}
           </span>
+          {props.status.onPress && (
+            <>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-fg-3 group-hover:text-fg">
+                <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9L13.5 5.7M13.5 2.5v3.2h-3.2" />
+              </svg>
+              <button type="button" aria-label={props.status.action} title={props.status.title} onClick={props.status.onPress} className="absolute inset-0 cursor-pointer rounded-(--radius-md) outline-none focus-visible:ring-2 focus-visible:ring-accent-4" />
+            </>
+          )}
         </div>
       )}
 

@@ -132,6 +132,8 @@ const methods: Record<string, Handler> = {
   // Onboarding (plan 0039): clone into parent/<repo name> with the user's own git access; the app then opens it.
   "project.clone": async (params) => cloneRepo(String(params?.url ?? ""), String(params?.parent ?? "")),
   "index.status": async () => status,
+  // Opnieuw indexeren: a new index and new file watchers, and nothing else of the open project starts over.
+  "index.refresh": async (_params, notify) => (startIndex(projectRoot(), notify), true),
   "structure.get": async () => index?.structure() ?? null,
   "structure.changed": async () => (root ? changedFiles(root, (await readGitOverview(root, gh).catch(() => undefined))?.defaultBranch ?? "main") : []),
   "components.get": async () => index?.componentInfo() ?? null,

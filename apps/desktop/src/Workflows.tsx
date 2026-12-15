@@ -32,7 +32,8 @@ const promptFor = (project: string, f: Feature) =>
   ].join("\n");
 
 // Board Werkwijzen (4.3): running features, the step each is in, and the checklist of that step.
-export function WorkflowsPage({ project, onEdit, onChange }: { project: Project; onEdit: () => void; onChange: () => void }) {
+// `requested`: Archief › Nieuwe feature in the menu bar (plan 0040). Called once the overview is there.
+export function WorkflowsPage({ project, onEdit, onChange, requested }: { project: Project; onEdit: () => void; onChange: () => void; requested?: () => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [selected, setSelected] = useState<string>();
   const [busy, setBusy] = useState<"run" | "sync">();
@@ -62,6 +63,12 @@ export function WorkflowsPage({ project, onEdit, onChange }: { project: Project;
   };
 
   const d = load.state === "ready" ? load.data : undefined;
+  useEffect(() => {
+    // Runs when the request or the data arrives; requested() clears it in App first, so the action runs once.
+    if (!requested || !d) return;
+    requested();
+    setAdding(true);
+  }, [requested, d]);
   const current = d?.features.find((f) => f.plan === selected) ?? d?.features[0];
   const failing = current?.checks.filter((c) => c.state === "error") ?? [];
   const hasScripts = current?.checks.some((c) => c.id.startsWith("script:"));

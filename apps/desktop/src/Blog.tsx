@@ -9,6 +9,7 @@ import { openUrl } from "./editor.ts";
 import { call } from "./sidecar.ts";
 import { StartDevServer } from "./StartDevServer.tsx";
 import { TaskChip, taskOf, useTasks } from "./Tasks.tsx";
+import { promptData } from "@rigora/mcp/task-prompt";
 
 export type Secret = { email: string; password: string } | { apiKey: string };
 type Load = { state: "loading" } | { state: "ready"; blog: Blog } | { state: "error"; message: string };
@@ -41,7 +42,7 @@ export function postPath(routes: StructureRoute[], collection: string, slug?: st
 }
 
 // Values from Payload are written by anyone with an account: in a prompt only as short, quoted data on one line.
-const data = (v: unknown, max = 120) => JSON.stringify(String(v).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ").slice(0, max));
+const data = promptData;
 
 // Laat Claude aanvullen (plan 0042): what is missing for search engines and AI, through the rigora tools.
 // The post is named by id only; its title and slug stay out of the prompt.

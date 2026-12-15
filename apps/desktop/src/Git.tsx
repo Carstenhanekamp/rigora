@@ -207,7 +207,7 @@ function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed, pro
   const shown = [...withCommits, ...git.branches.filter((b) => !withCommits.includes(b) && merged(b, git) && b.date >= since)];
   const lanes = shown.filter((b) => fixed(b.name) || !hidden.includes(b.name));
   const hiddenHere = shown.filter((b) => !lanes.includes(b));
-  const colour = new Map(shown.map((b, i) => [b.name, b.name === git.defaultBranch ? "#18181B" : b.name === "staging" ? "#2563EB" : PALETTE[(i - 1) % PALETTE.length]]));
+  const colour = new Map(shown.map((b, i) => [b.name, b.name === git.defaultBranch ? "var(--text)" : b.name === "staging" ? "#2563EB" : PALETTE[(i - 1) % PALETTE.length]]));
   const laneY = new Map(lanes.map((b, i) => [b.name, TOP + i * LANE + LANE / 2]));
   const commits = [...git.commits].filter((c) => laneY.has(c.lane)).reverse(); // oldest first, left to right
   const x = new Map(commits.map((c, i) => [c.hash, 24 + i * SLOT]));
@@ -269,7 +269,7 @@ function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed, pro
     const look = head
       ? { background: "#FFFFFF", border: `3px solid ${ci ? ciColour[ci] : lane}` }
       : merge
-        ? { background: "#18181B", border: "2px solid #FFFFFF", boxShadow: "0 0 0 1.5px #18181B" }
+        ? { background: "var(--text)", border: "2px solid var(--bg)", boxShadow: "0 0 0 1.5px var(--text)" }
         : c.who === "claude"
           ? { background: "#FFFFFF", border: `2.5px solid ${lane}` }
           : { background: lane, border: `2px solid ${lane}` };

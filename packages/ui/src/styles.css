@@ -46,3 +46,13 @@ body {
   user-select: none;
   cursor: default;
 }
+
+/* Minder beweging (Instellingen › Weergave): set on <html> from the setting or the OS. */
+:root[data-motion="reduce"] *,
+:root[data-motion="reduce"] *::before,
+:root[data-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

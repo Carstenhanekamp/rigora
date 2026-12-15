@@ -23,7 +23,7 @@ export function MenuButton({
       >
         {children}
       </Button>
-      <Popover placement="bottom end" offset={6} className="min-w-(--trigger-width) rounded-[14px] bg-bg p-1.5 shadow-[0_12px_32px_rgba(0,0,0,.12),0_0_0_1px_rgba(0,0,0,.06)]">
+      <Popover placement="bottom end" offset={6} className="min-w-(--trigger-width) rounded-[14px] bg-bg p-1.5 shadow-[0_12px_32px_rgba(0,0,0,.12),0_0_0_1px_var(--line)]">
         <Menu className="flex flex-col gap-0.5 text-(length:--text-ui) outline-none" onAction={(key) => onAction(String(key))}>
           {items.flatMap((i) => [
             ...(i.separated ? [<Separator key={`${i.id}-sep`} className="mx-1.5 my-1 h-px bg-line" />] : []),

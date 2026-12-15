@@ -712,4 +712,4 @@ export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability,
 export { formatPackages, installRecipe, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { addTask, formatTasks, readTasks, reportTask, retryTask, stopTask, taskPrompt } from "./tasks.ts";
 export { killAllTasks, killTask, pickUpTasks, startTask } from "./runTask.ts";
-export { readMcpConfig, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";
+export { readMcpConfig, setDefaultProfile, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

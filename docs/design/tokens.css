@@ -68,6 +68,7 @@
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark; /* native scrollbars, selects and date fields */
   --bg: #0A0A0A;
   --surface: #171717;
   --surface-hover: #262626;
@@ -79,7 +80,7 @@
   --text-3: #737373;
 
   --accent-5: #52525B;
-  --accent-6: #27272A;
+  --accent-6: #3F3F46; /* primary buttons must stand out from the dark background */
   --chip-bg: #262626;
   --chip-fg: #D4D4D4;
 
@@ -87,6 +88,8 @@
   --error-bg: rgba(225, 29, 72, .18);
   --warning-fg: #FDBA74;
   --warning-bg: rgba(234, 88, 12, .18);
+  --live-fg: #86EFAC;
+  --live-bg: rgba(34, 197, 94, .18);
 
   --shadow-sidebar: 0 0 0 1px rgba(255, 255, 255, .06), 0 8px 24px rgba(0, 0, 0, .5);
   --overlay: rgba(0, 0, 0, .5);

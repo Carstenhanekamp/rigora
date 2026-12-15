@@ -87,6 +87,16 @@ export const mcpTools = (config: McpConfig): Pick<McpOverview, "profile" | "tool
   tools: TOOLS.map((t) => ({ name: t.name, module: t.module, answer: t.answer, active: isActive(config, t) })),
 });
 
+// Overzicht's chip: only Claude Code, kept a minute per project, since its CLI takes a second or more.
+const claudeStates = new Map<string, { at: number; state: Promise<McpClient["state"]> }>();
+export function claudeState(root: string, now = Date.now()): Promise<McpClient["state"]> {
+  const hit = claudeStates.get(root);
+  if (hit && now - hit.at < 60_000) return hit.state;
+  const state = stateOf("claude", root);
+  claudeStates.set(root, { at: now, state });
+  return state;
+}
+
 // Overzicht's MCP card: the profile and tools without asking the clients' CLIs, which takes seconds.
 export const readMcpTools = async (root: string): Promise<Pick<McpOverview, "profile" | "tools" | "advisedMax">> => ({ ...mcpTools(await readMcpConfig(root)), advisedMax: ADVISED_MAX });
 
@@ -115,6 +125,7 @@ export async function readMcpOverview(root: string): Promise<McpOverview> {
 
 // Each client writes its own config through its CLI (decision 0012); Cursor has none, so one entry is merged into its file.
 export async function connectClient(id: McpClientId, root: string): Promise<void> {
+  claudeStates.delete(root);
   const [command, ...args] = rigoraCommand();
   if (temporary(command)) throw new Error("Zet Rigora eerst in de map Programma's en open het daar; van hier kan een AI-tool het later niet starten");
   if (id === "cursor") {

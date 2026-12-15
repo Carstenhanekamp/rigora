@@ -697,13 +697,13 @@ function recordCall(client: string, tool: string) {
   writing = writing.then(async () => writeJson(callsFile(), { ...(await readCalls()), [client]: { tool, at: Date.now() } })).catch(() => {});
 }
 
-export { connectClient, loginClaude, mcpTools, readMcpOverview, readMcpTools } from "./clients.ts";
+export { claudeState, connectClient, loginClaude, mcpTools, readMcpOverview, readMcpTools } from "./clients.ts";
 export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { createDraft, formatBlog, formatPost, readBlog, readPost, readTemplates, savePost } from "./blog.ts";
 export { applyStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";
-export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";
+export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, readHosts, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";
 export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, startFeature, STEPS, stepLabel, syncAgents } from "./workflow.ts";
 export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, readVisitors } from "./visitors.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";

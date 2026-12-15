@@ -70,17 +70,27 @@ it("finds file and line in common outputs", () => {
   expect(placeOf("all good")).toBeUndefined();
 });
 
-it("starts a feature: its branch from the default branch, then its plan", async () => {
+it("starts a feature: its branch from GitHub's default branch, then its plan", async () => {
   const root = mkdtempSync(join(tmpdir(), "rigora-feature-"));
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" }).toString().trim();
+  const commit = (m: string) => git("-c", "user.email=me@example.com", "-c", "user.name=Me", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", m);
   git("init", "-q", "-b", "main");
-  git("-c", "user.email=me@example.com", "-c", "user.name=Me", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first");
+  commit("first");
+  commit("merged on GitHub");
+  git("update-ref", "refs/remotes/origin/main", "HEAD"); // origin/main is ahead of the local main
+  git("reset", "-q", "--hard", "HEAD~1");
   git("switch", "-q", "-c", "other");
   const plan = await startFeature(root, "Blog met filters");
   expect(plan).toBe(".rigora/plans/0001-blog-met-filters.md");
   expect(git("branch", "--show-current")).toBe("feature/blog-met-filters");
-  expect(git("rev-parse", "HEAD")).toBe(git("rev-parse", "main"));
+  expect(git("rev-parse", "HEAD")).toBe(git("rev-parse", "origin/main"));
+  expect(() => git("config", "--get", "branch.feature/blog-met-filters.merge")).toThrow(); // no upstream
   expect(readFileSync(join(root, plan), "utf8")).toContain("status: draft\nstep: design\nbranch: feature/blog-met-filters\n");
+  // The plan is not committed yet: a next feature is refused rather than taking it along.
+  await expect(startFeature(root, "Tweede")).rejects.toThrow("Commit of stash eerst je wijzigingen");
+  expect(git("branch", "--list", "feature/tweede")).toBe("");
+  git("add", ".");
+  commit("plan");
   // The same name again: the branch exists, so no second plan is written.
   await expect(startFeature(root, "Blog met filters")).rejects.toThrow(/already exists/);
   expect(readdirSync(join(root, ".rigora", "plans"))).toEqual(["0001-blog-met-filters.md"]);

@@ -1,4 +1,4 @@
-import type { EnvKind, GitOverview, HostingOverview, IndexStatus, Issue, McpOverview, MemoryItem, Project } from "@rigora/protocol";
+import type { EnvironmentConfig, EnvKind, GitOverview, IndexStatus, Issue, McpClient, McpOverview, MemoryItem, Project } from "@rigora/protocol";
 import { Badge, Button, PanelSkeleton, TopBar } from "@rigora/ui";
 import { useEffect, useState } from "react";
 import { changeText } from "./activity.ts";
@@ -38,14 +38,15 @@ export function OverviewPage({
   const [copied, setCopied] = useState(false);
   const tasks = useTasks(project);
   const [sendFailed, setSendFailed] = useState<string>();
-  // The tools answer at once; whether Claude Code is connected asks its CLI and comes later.
+  // Light calls: the tools and hosts from the project's settings; Claude Code's CLI is asked at most once a minute.
   const [tools, setTools] = useState<Pick<McpOverview, "profile" | "tools" | "advisedMax"> | null>();
   const [claude, setClaude] = useState(false);
-  const [hosting, setHosting] = useState<HostingOverview | null>();
+  const [hosts, setHosts] = useState<EnvironmentConfig[]>([]);
+  const [openFailed, setOpenFailed] = useState<string>();
   useEffect(() => {
     call<typeof tools>("mcp.tools").then(setTools, () => setTools(null));
-    call<McpOverview | null>("mcp.get").then((m) => setClaude(m?.clients.some((c) => c.id === "claude" && c.state === "connected") === true), () => undefined);
-    call<HostingOverview | null>("hosting.get").then(setHosting, () => undefined);
+    call<McpClient["state"] | null>("mcp.claude").then((s) => setClaude(s === "connected"), () => undefined);
+    call<EnvironmentConfig[]>("hosting.hosts").then(setHosts, () => undefined);
   }, []);
   const failing = overview?.branches.filter((b) => b.ci === "failed").length ?? 0;
   const near = open.filter((i) => i.key.startsWith("index:near-duplicate:")).length;
@@ -69,7 +70,7 @@ export function OverviewPage({
     <>
       <TopBar crumbs={[project.name, "Overzicht"]} detail={detail || undefined}>
         {claude && <Badge tone="live">Claude Code verbonden</Badge>}
-        <Button onPress={() => openFile(project.path, "").catch((e) => setSendFailed(String(e)))}>Open in editor</Button>
+        <Button onPress={() => (setOpenFailed(undefined), openFile(project.path, "").catch((e) => setOpenFailed(String(e))))}>Open in editor</Button>
         <Button
           variant="primary"
           isDisabled={!toClaude.length || tasks.sending}
@@ -86,6 +87,11 @@ export function OverviewPage({
         </Button>
       </TopBar>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+        {openFailed && (
+          <div role="alert" className="text-(length:--text-sm) text-error-fg">
+            {openFailed}
+          </div>
+        )}
         {sendFailed && (
           <div role="alert" className="text-(length:--text-sm) text-error-fg">
             {sendFailed}
@@ -145,7 +151,7 @@ export function OverviewPage({
         </section>
           <section className={`${card} flex min-w-0 flex-[1_1_320px] flex-col p-4`}>
             <h2 className="m-0 mb-2 text-(length:--text-ui) font-semibold">Omgevingen</h2>
-            {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <Environments git={overview} hosting={hosting} /> : <Empty text="Geen Git-repository" />}
+            {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <Environments git={overview} hosts={hosts} /> : <Empty text="Geen Git-repository" />}
             {tools && <McpTools tools={tools} />}
           </section>
         </div>
@@ -177,13 +183,13 @@ function McpTools({ tools }: { tools: Pick<McpOverview, "profile" | "tools" | "a
   );
 }
 
-function Environments({ git, hosting }: { git: GitOverview; hosting?: HostingOverview | null }) {
+function Environments({ git, hosts }: { git: GitOverview; hosts: EnvironmentConfig[] }) {
   const rows = [
     ["Productie", "production", git.branches.find((b) => b.name === git.defaultBranch)],
     ["Staging", "staging", git.branches.find((b) => b.name === "staging")],
   ] as const;
   const host = (kind: EnvKind) => {
-    const target = hosting?.environments.find((e) => e.kind === kind)?.target;
+    const target = hosts.find((e) => e.kind === kind)?.target;
     return target ? ` · ${targetLabel[target]}` : "";
   };
   const tone = { passed: "live", failed: "error", running: "warning" } as const;
@@ -226,9 +232,7 @@ function CommitChart({ git }: { git: GitOverview }) {
   const line = (vals: number[]) => vals.map((v, i) => (i ? `C${(i - 0.5) * step} ${y(vals[i - 1])} ${(i - 0.5) * step} ${y(v)} ${i * step} ${y(v)}` : `M0 ${y(v)}`)).join(" ");
   const fmt = (d: number) => new Date(d).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
   const total = you.reduce((a, b) => a + b, 0) + claude.reduce((a, b) => a + b, 0);
-  // The app reads 90 days of commits, so the 14 days before are there too.
-  const before = git.commits.filter((c) => c.date >= day(2 * DAYS - 1) && c.date < day(DAYS - 1)).length;
-  const change = changeText(total, before);
+  const change = git.before === undefined ? undefined : changeText(total, git.before);
 
   return (
     <div className="mt-2">

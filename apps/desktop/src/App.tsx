@@ -281,7 +281,7 @@ export function App() {
   async function fetchGit(fresh = false) {
     const ticket = opening.current;
     try {
-      const overview = await call<GitOverview | null>("git.get", { fresh, days: 90 }); // Overzicht compares 14 days with the 14 before
+      const overview = await call<GitOverview | null>("git.get", { fresh });
       if (ticket === opening.current) setGit({ state: "ready", git: overview });
     } catch (error) {
       if (ticket === opening.current) setGit({ state: "error", message: (error as Error).message });
@@ -387,7 +387,7 @@ export function App() {
         ) : project && page === "database" ? (
           <DatabasePage key={project.path} project={project} index={index} git={git} />
         ) : project && page === "workflows" ? (
-          <WorkflowsPage key={project.path} project={project} onEdit={() => setPage("workflow-edit")} />
+          <WorkflowsPage key={project.path} project={project} onEdit={() => setPage("workflow-edit")} onChange={() => (fetchGit(true), fetchMemory())} />
         ) : project && page === "workflow-edit" ? (
           <WorkflowEditPage
             key={project.path}

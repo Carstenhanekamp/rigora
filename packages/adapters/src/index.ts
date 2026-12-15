@@ -51,7 +51,7 @@ export async function readGitOverview(root: string, run?: Run, days?: number): P
       github = { state: "off", reason: error instanceof GhMissing ? "GitHub CLI (gh) niet gevonden" : /auth|login/i.test(String((error as Error).message)) ? "Niet ingelogd bij gh" : "GitHub niet bereikbaar" };
     }
   }
-  return { remote, defaultBranch: local.defaultBranch, protected: isProtected, branches: local.branches, commits: local.commits, github };
+  return { remote, defaultBranch: local.defaultBranch, protected: isProtected, branches: local.branches, commits: local.commits, before: local.before, github };
 }
 export { fromMarkdown, toMarkdown, type Lexical, type LexNode } from "./lexical.ts";
 export { devUrl, payloadApi, PayloadError, secretOf, type Http, type PayloadDoc, type PayloadSecret } from "./payload.ts";

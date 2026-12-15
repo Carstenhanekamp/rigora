@@ -60,10 +60,11 @@ pub async fn open_in_editor(root: String, file: String) -> Result<(), String> {
     // A folder has no text-editor fallback: without VS Code it is shown in the file manager.
     #[cfg(target_os = "macos")]
     let opened = run("open", &["-b".as_ref(), "com.microsoft.VSCode".as_ref(), p], true) || (!is_folder && run("open", &["-t".as_ref(), p], true));
+    // -g is for file:line; a folder is opened as it is.
     #[cfg(target_os = "windows")]
-    let opened = run("code.cmd", &["-g".as_ref(), p], true) || (!is_folder && run("notepad.exe", &[p], false));
+    let opened = if is_folder { run("code.cmd", &[p], true) } else { run("code.cmd", &["-g".as_ref(), p], true) || run("notepad.exe", &[p], false) };
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let opened = run("code", &["-g".as_ref(), p], true);
+    let opened = if is_folder { run("code", &[p], true) } else { run("code", &["-g".as_ref(), p], true) };
     if opened {
         return Ok(());
     }

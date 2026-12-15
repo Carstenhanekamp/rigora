@@ -32,7 +32,7 @@ const promptFor = (project: string, f: Feature) =>
   ].join("\n");
 
 // Board Werkwijzen (4.3): running features, the step each is in, and the checklist of that step.
-export function WorkflowsPage({ project, onEdit }: { project: Project; onEdit: () => void }) {
+export function WorkflowsPage({ project, onEdit, onChange }: { project: Project; onEdit: () => void; onChange: () => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [selected, setSelected] = useState<string>();
   const [busy, setBusy] = useState<"run" | "sync">();
@@ -128,6 +128,7 @@ export function WorkflowsPage({ project, onEdit }: { project: Project; onEdit: (
           )}
           onSubmit={async (title) => {
             setSelected(await call<string>("workflow.feature", { title }));
+            onChange(); // another branch and a new plan: Git and Geheugen read again
             await fetch();
           }}
           onClose={() => setAdding(false)}

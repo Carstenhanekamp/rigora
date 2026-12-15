@@ -1,13 +1,13 @@
 import { cachedRun, createBranch, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveWeb, readCiLog, readCommitFiles, readGit, readGitOverview, SCANNERS, secretOf, testKey, type Scanner } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, newMemoryFile, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
-import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
+import { addEnvironment, applyStaging, planStaging, readHosting, readHosts, removeEnvironment } from "@rigora/mcp";
 import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigora/mcp";
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { addTask, killTask, pickUpTasks, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
-import { connectClient, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, startFeature, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
+import { claudeState, connectClient, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, startFeature, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
@@ -350,6 +350,7 @@ const methods: Record<string, Handler> = {
     return { steps, env: plan.env };
   },
   "hosting.get": async () => (root ? readHosting(root, (await readGitOverview(root, gh).catch(() => undefined))?.defaultBranch, gh) : null),
+  "hosting.hosts": async () => (root ? readHosts(root) : []), // Overzicht: no GitHub, no probes
   "hosting.add": async (params) => {
     const dir = projectRoot();
     await addEnvironment(dir, params?.environment);
@@ -377,6 +378,7 @@ const methods: Record<string, Handler> = {
   "packages.retry": async (params) => retryExec(projectRoot(), String(params?.id ?? "")),
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   "mcp.tools": async () => (root ? readMcpTools(root) : null),
+  "mcp.claude": async () => (root ? claudeState(root) : null), // Overzicht's chip, cached a minute
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.
   "mcp.set": async (params) => {
     if (!root) throw new Error("No project open");

@@ -175,6 +175,7 @@ export interface GitOverview {
   protected?: boolean;
   branches: GitBranch[]; // default first, then staging, then most recent
   commits: GitCommit[]; // last 14 days, newest first
+  before?: number; // commits in the same number of days before those, for Overzicht's change
   github: { state: "ok" } | { state: "off"; reason: string };
 }
 

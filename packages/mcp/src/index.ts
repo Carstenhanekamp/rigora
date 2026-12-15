@@ -731,7 +731,7 @@ export { claudeState, connectClient, loginClaude, mcpTools, readMcpOverview, rea
 export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { contentTargets, readContent, readRecord, readRecords, readSample, saveRecord } from "./content.ts";
-export { createDraft, formatBlog, formatPost, readBlog, readPost, readTemplates, savePost } from "./blog.ts";
+export { createDraft, formatBlog, formatPost, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "./blog.ts";
 export { applyStaging, deployToStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";
 export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, readHosts, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";

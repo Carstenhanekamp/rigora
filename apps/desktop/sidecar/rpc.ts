@@ -2,7 +2,7 @@ import { cachedRun, changedFiles, cloneRepo, createBranch, fetchRemote, GhMissin
 import { addNote, buildIssues, fileOf, inboxKey, newMemoryFile, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, planStaging, readHosting, readHosts, removeEnvironment } from "@rigora/mcp";
-import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigora/mcp";
+import { createDraft, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "@rigora/mcp";
 import { contentTargets, readContent, readRecord, readRecords, readSample, saveRecord } from "@rigora/mcp";
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
@@ -268,6 +268,11 @@ const methods: Record<string, Handler> = {
   // Nieuwe post: always a draft (plan 0024).
   "blog.create": async (params) => createDraft(projectRoot(), blogCollections(), { template: String(params?.template ?? ""), title: String(params?.title ?? "") }, secretOf(params?.secret)),
   "blog.save": async (params) => savePost(projectRoot(), blogCollections(), String(params?.id ?? ""), { fields: params?.fields, base: String(params?.base ?? ""), publish: params?.publish === true }, secretOf(params?.secret)),
+  // Category, tags, author and featured image (plan 0042), with the same login; the alt text only on a click.
+  "blog.choices": async (params) => readChoices(projectRoot(), blogCollections(), secretOf(params?.secret)),
+  "blog.media": async (params) => readMedia(projectRoot(), blogCollections(), String(params?.id ?? ""), secretOf(params?.secret)),
+  "blog.mediaList": async (params) => listMedia(projectRoot(), blogCollections(), typeof params?.search === "string" ? params.search : undefined, secretOf(params?.secret)),
+  "blog.alt": async (params) => saveAlt(projectRoot(), blogCollections(), String(params?.id ?? ""), { alt: params?.alt, base: params?.base }, secretOf(params?.secret)),
   // Content (plan 0034, decision 0036): like Blog, the UI sends the login from the keychain with every call.
   // target: the dev server, or production or staging at their https address from Hosting.
   "content.targets": async () => contentTargets(projectRoot()),

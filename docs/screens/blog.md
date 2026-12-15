@@ -12,9 +12,14 @@ The posts of the project's own Payload, edited in Rigora: title, intro, text, UR
 - **Posts**: concepts and published posts, newest first. A dot marks a post with unsaved changes.
 - **Editor**: title, intro (the `excerpt` field) and the text as Markdown: `## heading`, `- list`, `1. list`, `> quote`, `**bold**`, `_italic_`, `` `code` `` and `[link](/path)`. Images, blocks, tables, code blocks, nested lists, underlined and struck-through text stay as they are in Payload and show as a `<!-- upload 1 -->` line; move or delete the line, but edit the content in Payload's admin. Each such line must stay alone on its line and appear once; otherwise Rigora does not save and says why. Unchanged blocks are saved exactly as they were (with their empty paragraphs); an edited block keeps its alignment, indent and link ids. An untouched text is never sent.
 - **Headings**: a new heading gets a level the collection's editor allows (`enabledHeadingSizes` in the collection file); when the file does not say, `#` becomes `##`, since the post title is the page's H1. Strikethrough is not offered, because many editors leave it out.
-- **Post**: status and date, and the URL slug.
+- **Post**: status and date, the URL slug and the page it gives (such as `/blog/my-post`, or *Geen paginaroute*).
+- **Categorie, Tags, Auteur**: only when the posts collection has such a field (see below). A relationship is a choice of the first 50 records of its collection, by their title field; a select offers its options; several values show as chips. Tags in a text field with `hasMany` are typed: Enter or a comma adds one. They are saved with the post, by *Opslaan als concept*, *Publiceren* or *Opslaan*, with the same check that nobody changed the post in the meantime.
+- **Uitgelichte foto**: when the collection has an upload field. The image (a thumbnail, fetched by Rigora with your login and only from the same dev server), its file name and size. *Vervangen* picks another image that is already in Payload (search by file name, 20 at a time); *Weghalen* clears it. Both are saved with the post. Uploading a new image and cropping are done in Payload's admin. **Alt-tekst** shows when the media collection has an `alt` text field; *Alt-tekst opslaan* saves it on the image right away (an image has no concept and is shared by every post that uses it), and not when someone changed the image in Payload in the meantime.
 - **Zoekmachines en AI**: a SEO and a GEO score, the focus keyword, the meta description (with the excerpt as fallback in the checks), and the checks in two groups. *Zoekmachines*: title length, meta description, no extra H1, internal links. *AI-antwoorden*: a short answer at the top, headings as questions, lists, concrete numbers, external sources.
 - **Focus-zoekterm**: the same keyword as on Vindbaarheid › Pagina's, kept in `.rigora/config.json` under the first site and the post's page path. That path comes from the page route that reads the collection, such as `/blog/[slug]` with the saved slug. It saves when you leave the field (empty removes it). Without a site (no production address or domain yet) or without such a route, the field is not shown.
+- **Laat Claude aanvullen** sends a task to Claude (as *Naar Claude* on Issues): fill in a missing meta description (as a concept, through `rigora_blog_draft`), the focus keyword and, when the post has a featured image, propose its alt text. While Claude works on it the button shows the task's state.
+- **Voorbeeld** opens the post's page on the dev server in your browser. It is off when no page route reads the collection. A concept shows only when the site shows concepts.
+- **Concept door Claude** (top bar, collections with concepts) asks Claude for a new concept on a topic the blog does not cover yet, through `rigora_blog_draft`. Claude never publishes.
 - **Opslaan als concept** saves a draft version and leaves the published one alone. **Publiceren** makes it the published version. A collection without drafts has one *Opslaan*, which saves directly. When the post changed in Payload since you started editing, Rigora does not save; copy your change and choose *Herstellen*.
 
 ## New posts
@@ -46,14 +51,13 @@ Short answer first.
 
 ## Which collection
 
-The first Payload collection with a rich text field and a slug like `posts`, `blog` or `articles`. Fields are found by name: `title`, `slug`, `excerpt` (or `intro`, `summary`, `description`), the rich text field, a `meta` or `seo` group with `description`, and `publishedAt` or `date`. The login goes to the `users` collection.
+The first Payload collection with a rich text field and a slug like `posts`, `blog` or `articles`. Fields are found by name: `title`, `slug`, `excerpt` (or `intro`, `summary`, `description`), the rich text field, a `meta` or `seo` group with `description`, and `publishedAt` or `date`. Category: `category`, `categories` or `categorie`; tags: `tags`, `tag` or `keywords`; author: `author`, `authors` or `auteur`; each a relationship to one collection or a select, tags also a text with `hasMany`. The featured image: an upload field (`heroImage`, `featuredImage`, `image`, `coverImage`, `cover` or `thumbnail`, else the first). Fields that are read only or hidden in the collection file are never shown or saved. The login goes to the `users` collection.
 
 ## Not yet
 
-- Deleting posts, category, tags, author, featured image and alt texts: in Payload's admin.
+- Deleting posts, uploading or cropping images, relationships to more than one collection, and more than 50 choices: in Payload's admin.
 - Checks on the focus keyword in the post itself (they run on Vindbaarheid after a crawl), and links to a post from other posts.
 - *Opgeslagen · nog niet live* for a published post with a newer draft: Payload's `_status` does not tell that apart from a post that was never published.
-- *Voorbeeld* and *Concept door Claude*.
 
 ## MCP
 

@@ -451,6 +451,33 @@ export interface BlogMapping {
   body: string; // the richText field (Lexical)
   seo?: string; // group with title and description (the SEO plugin's `meta`)
   date?: string;
+  extras?: BlogExtra[]; // category, tags, author and featured image, when the collection has them (plan 0042)
+}
+
+// A post field beyond the text: found by the index by name and type; never a read-only or hidden one.
+export interface BlogExtra {
+  name: string;
+  role: "category" | "tags" | "author" | "image";
+  type: "relationship" | "select" | "text" | "upload";
+  relationTo?: string; // relationship and upload: the one collection it points to
+  many: boolean; // hasMany
+  options?: string[]; // select
+}
+export type BlogRef = string | number; // a Payload id, as Payload gives it
+export type BlogExtraValue = BlogRef | BlogRef[] | string[] | null;
+export interface BlogChoice {
+  value: BlogRef;
+  label: string;
+}
+// The featured image's media doc. alt undefined: the media collection has no editable alt field.
+export interface BlogMedia {
+  id: BlogRef;
+  filename?: string;
+  width?: number;
+  height?: number;
+  alt?: string;
+  updatedAt?: string;
+  thumb?: string; // data: URL, only from the same Payload
 }
 
 export interface BlogPost {
@@ -468,6 +495,7 @@ export interface BlogFields {
   excerpt?: string;
   description?: string; // meta description
   body: string; // Markdown; nodes it cannot show are kept as `<!-- type n -->` lines
+  extra?: Record<string, BlogExtraValue>; // values of the mapping's extras, by field name
 }
 
 export interface BlogCheck {

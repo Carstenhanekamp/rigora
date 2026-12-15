@@ -12,7 +12,7 @@ const BATCH = 20;
 // packages are a task of their own (plan 0049): packages change together, and only that task may change versions.
 export const batchOf = (list: Issue[]) => {
   const code = list.filter((i) => !isPackageIssue(i.key));
-  return code.length ? code.slice(0, BATCH) : list.slice(0, 2 * BATCH);
+  return code.length ? code.slice(0, BATCH) : list.slice(0, 100);
 };
 export const sendTitle = (list: Issue[], one: string, many: string) => (list.every((i) => isPackageIssue(i.key)) ? "Pakketten bijwerken" : `${list.length === 1 ? one : `${list.length} ${many}`} oplossen`);
 export type LogLoad = { key: string } & ({ state: "loading" } | { state: "ready"; log: CiLog | null } | { state: "error"; message: string });

@@ -87,7 +87,7 @@ export const DENIED = [
   ...["merge", "rebase", "reset", "checkout", "switch", "push --force", "push -f", "push --mirror", "push --all", "push --delete"].map((c) => `Bash(git ${c}:*)`),
   ...["gh pr merge", "gh pr ready", "gh api", "gh release", "gh repo", "vercel", "netlify", "curl", "wget", "npm publish", "pnpm publish", "yarn publish", "yarn npm publish", "bun publish"].map((c) => `Bash(${c}:*)`),
   // Never the user's global packages, wherever the flag stands. A `*` in the middle only works without `:*` at the end.
-  ...["npm", "pnpm", "yarn", "bun"].flatMap((pm) => ["install", "update", "uninstall", "add", "remove"].flatMap((c) => ["-g", "--global", "--location=global"].flatMap((flag) => [`Bash(${pm} ${c} ${flag}:*)`, `Bash(${pm} ${c} * ${flag})`, `Bash(${pm} ${c} * ${flag} *)`]))),
+  ...["npm", "pnpm", "yarn", "bun"].flatMap((pm) => ["install", "update", "uninstall", "add", "remove"].flatMap((c) => ["-g", "--global", "--global=true", "--location=global", "--location global"].flatMap((flag) => [`Bash(${pm} ${c} ${flag}:*)`, `Bash(${pm} ${c} * ${flag})`, `Bash(${pm} ${c} * ${flag} *)`]))),
   "Bash(yarn global:*)",
   "mcp__rigora__rigora_log_decision",
   "mcp__rigora__rigora_blog_draft",
@@ -201,6 +201,7 @@ export async function startTask(root: string, id: string, deps: Deps = {}): Prom
 // Opnieuw controleren on a draft, after the user worked on it.
 export async function checkTask(root: string, id: string, deps: Deps = {}): Promise<ClaudeTask> {
   const task = await recheckTask(root, id);
+  scheduled.delete(id); // the run before may still be removing its folder; the check waits for that in the queue
   enqueue(root, id, () => checkOnce(root, id, deps));
   return task;
 }
@@ -343,6 +344,8 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
     // The branch, not what Claude reported as PR: a value from a client never becomes an argument of gh.
     const gh = deps.gh ?? ghRun;
     const mark = (...undo: string[]) => gh(["pr", "ready", branch, ...undo], dir);
+    // Opnieuw controleren on a PR that was merged in the meantime: the task is over.
+    if (task.pr && (await gh(["pr", "view", branch, "--json", "state", "--jq", ".state"], dir).catch(() => "")).trim() === "MERGED") return await end("done");
     let unsure: string | undefined;
     if (!task.pr) {
       // Claude did not name a PR; there may be one, and then it is still a draft. Without GitHub or a login there is none:

@@ -1,5 +1,6 @@
 import type { GitBranch, GitCommit, GitFile, Who } from "@rigora/protocol";
 import { execFile } from "node:child_process";
+import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
@@ -169,6 +170,45 @@ export async function fetchRemote(root: string): Promise<void> {
 export function remoteName(url?: string): string | undefined {
   const m = url?.match(/^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/(?:[^@/]+@)?|[^@/]+@)([^/:]+)[/:](.+?)(?:\.git)?\/?$/);
   return m ? `${m[1]}/${m[2]}` : undefined;
+}
+
+// Repository clonen (plan 0039): what the user typed, as a URL git accepts. "github.com/owner/repo" becomes https.
+export function repoUrl(input: string): string {
+  const url = input.trim();
+  if (!url) throw new Error("Vul de URL van een repository in.");
+  if (/\s/.test(url) || url.startsWith("-")) throw new Error(`Geen geldige repository-URL: ${url}`);
+  if (/^(https?|ssh|git|file):\/\/[^/]*\/./.test(url) || /^[\w.-]+@[\w.-]+:./.test(url)) return url;
+  if (/^[\w-]+(\.[\w-]+)+\/[^/]+\/./.test(url)) return `https://${url}`;
+  throw new Error(`Geen geldige repository-URL: ${url}`);
+}
+
+// The folder a clone goes into: the last part of the URL without ".git".
+export function repoName(url: string): string {
+  const name = url.replace(/\/+$/, "").split(/[/:]/).pop()!.replace(/\.git$/, "");
+  if (!name || name === "." || name === "..") throw new Error(`Geen mapnaam te vinden in ${url}`);
+  return name;
+}
+
+// git's own words, as one line the user can act on.
+export function cloneError(stderr: string, name: string): string {
+  if (/already exists and is not an empty directory/.test(stderr)) return `De map ${name} bestaat al en is niet leeg. Kies een andere map.`;
+  if (/Host key verification failed/.test(stderr)) return "Deze server is nog onbekend op deze computer. Clone één keer in je terminal om hem te vertrouwen, en probeer het opnieuw.";
+  if (/Could not resolve host|Connection timed out|Network is unreachable|Connection refused/i.test(stderr)) return "De server is niet bereikbaar. Controleer de URL en je internetverbinding.";
+  if (/Permission denied|Authentication failed|could not read Username|terminal prompts disabled|Repository not found|could not be found|does not appear to be a git repository|access denied|403/i.test(stderr))
+    return "Geen toegang tot deze repository. Controleer de URL, en of git op deze computer erbij kan met je SSH-sleutel of inloggegevens.";
+  return stderr.trim().split("\n").pop()?.replace(/^(fatal|error): /, "") || "Clonen mislukt.";
+}
+
+// Clones into parent/<name> with the user's own git access; git removes a half-made folder itself on failure.
+export async function cloneRepo(input: string, parent: string): Promise<string> {
+  const url = repoUrl(input);
+  const name = repoName(url);
+  if (!isAbsolute(parent)) throw new Error(`Geen volledige map: ${parent}`);
+  const dest = join(parent, name);
+  await exec("git", ["clone", "--", url, dest], { env, timeout: 10 * 60_000 }).catch((error: Error & { stderr?: string }) => {
+    throw new Error(cloneError(String(error.stderr || error.message), name));
+  });
+  return dest;
 }
 
 // Where Prisma schemas live: schema.prisma in the root, or prisma/ (also prisma/schema/ for multi-file schemas).

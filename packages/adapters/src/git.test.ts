@@ -1,0 +1,72 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterAll, describe, expect, it } from "vitest";
+import { cloneError, cloneRepo, repoName, repoUrl } from "./git.ts";
+
+describe("repoUrl and repoName", () => {
+  it("accepts https, ssh and scp-style URLs, and turns host/owner/repo into https", () => {
+    expect(repoUrl(" https://github.com/acme/site.git ")).toBe("https://github.com/acme/site.git");
+    expect(repoUrl("ssh://git@gitlab.com/acme/site")).toBe("ssh://git@gitlab.com/acme/site");
+    expect(repoUrl("git@github.com:acme/site.git")).toBe("git@github.com:acme/site.git");
+    expect(repoUrl("github.com/acme/site")).toBe("https://github.com/acme/site");
+  });
+
+  it("refuses empty input, options, spaces and plain words", () => {
+    expect(() => repoUrl("  ")).toThrow("Vul de URL");
+    for (const bad of ["--upload-pack=touch x", "https://github.com/acme/my site", "site", "https://github.com", "ext::sh -c x"]) expect(() => repoUrl(bad), bad).toThrow("Geen geldige repository-URL");
+  });
+
+  it("names the folder after the last part of the URL", () => {
+    expect(repoName("https://github.com/acme/site.git")).toBe("site");
+    expect(repoName("git@github.com:acme/site.git/")).toBe("site");
+    expect(repoName("git@host:site")).toBe("site");
+    expect(() => repoName("https://github.com/acme/..")).toThrow();
+  });
+
+  it("maps git's errors to one line", () => {
+    expect(cloneError("git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.", "site")).toMatch(/^Geen toegang/);
+    expect(cloneError("fatal: could not read Username for 'https://github.com': terminal prompts disabled", "site")).toMatch(/^Geen toegang/);
+    expect(cloneError("Host key verification failed.\nfatal: Could not read from remote repository.", "site")).toMatch(/onbekend op deze computer/);
+    expect(cloneError("fatal: unable to access 'https://x.invalid/a/b/': Could not resolve host: x.invalid", "b")).toMatch(/niet bereikbaar/);
+    expect(cloneError("fatal: destination path '/tmp/site' already exists and is not an empty directory.", "site")).toBe("De map site bestaat al en is niet leeg. Kies een andere map.");
+    expect(cloneError("fatal: something else", "site")).toBe("something else");
+  });
+});
+
+describe("cloneRepo", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rigora-clone-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+  // A bare repository with one commit stands in for GitHub.
+  const work = join(dir, "work");
+  mkdirSync(work);
+  git(work, "init", "-q", "-b", "main");
+  writeFileSync(join(work, "package.json"), '{"name":"site"}');
+  git(work, "add", ".");
+  git(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first");
+  git(dir, "clone", "-q", "--bare", work, "site.git");
+  const origin = pathToFileURL(join(dir, "site.git")).href;
+
+  it("clones into a new folder named after the repository", async () => {
+    const parent = join(dir, "a");
+    mkdirSync(parent);
+    const dest = await cloneRepo(origin, parent);
+    expect(dest).toBe(join(parent, "site"));
+    expect(readFileSync(join(dest, "package.json"), "utf8")).toContain('"site"');
+  });
+
+  it("says when the folder exists, and when the repository cannot be reached", async () => {
+    const parent = join(dir, "b");
+    mkdirSync(join(parent, "site"), { recursive: true });
+    writeFileSync(join(parent, "site", "x"), "");
+    await expect(cloneRepo(origin, parent)).rejects.toThrow("De map site bestaat al");
+    await expect(cloneRepo(pathToFileURL(join(dir, "missing.git")).href, parent)).rejects.toThrow(/^Geen toegang/);
+  });
+
+  it("needs a full folder path", async () => {
+    await expect(cloneRepo(origin, "relative")).rejects.toThrow("Geen volledige map");
+  });
+});

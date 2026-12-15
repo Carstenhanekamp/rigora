@@ -1,4 +1,4 @@
-import { cachedRun, createBranch, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveWeb, readCiLog, readCommitFiles, readGit, readGitOverview, SCANNERS, secretOf, testKey, type Scanner } from "@rigora/adapters";
+import { cachedRun, cloneRepo, createBranch, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveWeb, readCiLog, readCommitFiles, readGit, readGitOverview, SCANNERS, secretOf, testKey, type Scanner } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
@@ -109,6 +109,8 @@ const methods: Record<string, Handler> = {
     } // else a newer open won the race
     return project;
   },
+  // Onboarding (plan 0039): clone into parent/<repo name> with the user's own git access; the app then opens it.
+  "project.clone": async (params) => cloneRepo(String(params?.url ?? ""), String(params?.parent ?? "")),
   "index.status": async () => status,
   "structure.get": async () => index?.structure() ?? null,
   "components.get": async () => index?.componentInfo() ?? null,

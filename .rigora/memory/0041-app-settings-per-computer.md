@@ -7,7 +7,7 @@ Algemeen, Weergave and the default MCP profile are settings of the app on this c
 
 Thema starts at Licht, as on the board; Systeem follows the OS live. Minder beweging follows `prefers-reduced-motion` until the user flips the switch, then the choice wins either way.
 
-The default MCP profile is written to a project's `.rigora/config.json` when the app opens it and it has no profile yet, and only when it is not Bouwen (the built-in default), so a default install never writes to the user's repo on open.
+The default MCP profile is written to a project's `.rigora/config.json` only when the user clicks *Verbinden* for an AI tool and the project has no profile yet (and the default is not Bouwen, the built-in default). Opening a project never writes to the user's repo (review of PR 56).
 
 ## Options
 - A settings file in the app data folder through Rust: survives a webview reset, but needs a command and a file format for a handful of values.

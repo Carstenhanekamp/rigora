@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
@@ -87,12 +87,9 @@ it("reads a page's focus keyword, also before the page is crawled", async () => 
   expect((await rpc("findability.keywordOf", { path: "/blog/b" })).result.keyword).toBe("");
 });
 
-it("sets the app's default MCP profile only on a project without one", async () => {
+it("opening a project writes nothing into it", async () => {
   const root = mkdtempSync(join(tmpdir(), "rigora-rpc-profile-"));
-  const rpc = async (method: string, params?: object) => JSON.parse((await handleLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method, params }), () => {}))!);
-  await rpc("project.open", { path: root });
-  expect((await rpc("mcp.set", { profile: "ship", ifUnset: true })).result.profile).toBe("ship");
-  expect((await rpc("mcp.set", { profile: "design", ifUnset: true })).result).toBeNull();
-  expect(JSON.parse(readFileSync(join(root, ".rigora", "config.json"), "utf8")).mcp.profile).toBe("ship");
+  await handleLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "project.open", params: { path: root } }), () => {});
+  expect(existsSync(join(root, ".rigora"))).toBe(false);
   closeIndex();
 });

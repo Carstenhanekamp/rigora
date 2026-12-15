@@ -52,6 +52,9 @@ const mcpConfigOf = (value: unknown): McpConfig => {
 
 // Only the mcp key changes; other settings in config.json stay as they are.
 export const updateMcpConfig = (root: string, change: (config: McpConfig) => McpConfig): Promise<McpConfig> => updateConfig(root, "mcp", (value) => change(mcpConfigOf(value)));
+// The app's default profile (plan 0035), written on a Verbinden click and only into a project without a profile of its own.
+export const setDefaultProfile = (root: string, profile: Profile) =>
+  updateConfig(root, "mcp", (value) => ((value as { profile?: unknown } | undefined)?.profile !== undefined ? value : { ...(value as object), profile }));
 export const writeMcpConfig = (root: string, config: McpConfig) => updateMcpConfig(root, () => config);
 
 export function isActive(config: McpConfig, tool: ToolMeta, profile = config.profile): boolean {

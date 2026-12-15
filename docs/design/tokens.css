@@ -80,7 +80,7 @@
   --text-3: #737373;
 
   --accent-5: #52525B;
-  --accent-6: #27272A;
+  --accent-6: #3F3F46; /* primary buttons must stand out from the dark background */
   --chip-bg: #262626;
   --chip-fg: #D4D4D4;
 

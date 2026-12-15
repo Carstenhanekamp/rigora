@@ -7,7 +7,7 @@ import { readBing, readFindability, readFindabilityReports, refreshFindability, 
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { addTask, killTask, pickUpTasks, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
-import { connectClient, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
+import { connectClient, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDefaultProfile, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
@@ -365,18 +365,20 @@ const methods: Record<string, Handler> = {
   "packages.retry": async (params) => retryExec(projectRoot(), String(params?.id ?? "")),
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.
-  // { profile, ifUnset: true } is the app's default profile (plan 0035): only for a project without one; answers null otherwise.
   "mcp.set": async (params) => {
     if (!root) throw new Error("No project open");
     if (params?.profile !== undefined && !PROFILES.includes(params.profile)) throw new Error(`Unknown profile: ${params.profile}`);
-    if (params?.ifUnset && ((await readConfig(root)).mcp as { profile?: unknown } | undefined)?.profile !== undefined) return null;
     const config = await updateMcpConfig(root, (c) => (params?.profile !== undefined ? { ...c, profile: params.profile } : setTool(c, String(params?.tool ?? ""), params?.on === true)));
     return mcpTools(config); // quick: the clients are not asked again
   },
   "mcp.connect": async (params) => {
     if (!root) throw new Error("No project open");
     if (!["claude", "codex", "cursor"].includes(params?.client)) throw new Error(`Unknown client: ${params?.client}`);
-    await connectClient(params.client, root);
+    const dir = root;
+    // The app's default profile (plan 0035) is written on this click, only into a project without a profile; opening a project writes nothing.
+    if (PROFILES.includes(params?.profile) && params.profile !== "build")
+      await setDefaultProfile(dir, params.profile);
+    await connectClient(params.client, dir);
     return readMcpOverview(root);
   },
   // Claude Code's browser sign-in, on the user's click (plan 0033: Naar Claude needs it).

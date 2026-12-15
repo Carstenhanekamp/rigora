@@ -249,8 +249,6 @@ export function App() {
       if (ticket !== opening.current) return; // a newer open won the race
       setRecent((list) => addRecent(list, { path: project.path, name: project.name }));
       setState({ status: "ready", project });
-      const { profile } = loadSettings(); // the default profile, for a project that has none yet
-      if (profile !== "build") void call("mcp.set", { profile, ifUnset: true }).catch(() => {});
     } catch (error) {
       if (ticket === opening.current) setState({ status: "error", path, message: (error as Error).message });
     }
@@ -354,7 +352,7 @@ export function App() {
       e.preventDefault();
       if (id === "search" || id === "project") (setQuery(""), setPalette(id === "search" ? "all" : "projects"));
       else if (id === "settings") (setFocus(undefined), setPage("settings"));
-      else [...document.querySelectorAll<HTMLButtonElement>("main header button")].find((b) => !b.disabled && /naar claude$/i.test(b.textContent?.trim() ?? ""))?.click();
+      else if (!document.querySelector('[role="dialog"]')) [...document.querySelectorAll<HTMLButtonElement>("main header button")].find((b) => !b.disabled && /naar claude$/i.test(b.textContent?.trim() ?? ""))?.click();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);

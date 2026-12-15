@@ -48,8 +48,19 @@ export function useTasks(project: Project) {
   return { load, send, stop, retry, sending };
 }
 
-// The open task of an issue, for the chip that replaces its Naar Claude button.
-export const taskOf = (load: TasksLoad, key: string) => (load.state === "ready" ? load.tasks.find((t) => (t.state === "run" || t.state === "queue") && t.issues.includes(key)) : undefined);
+// The task of an issue that is still Claude's (waiting, running or failed), for the chip that replaces its Naar Claude button.
+// A failed one stays, so the issue does not look unsent; Opnieuw is in the Bij Claude list.
+export const taskOf = (load: TasksLoad, key: string) =>
+  load.state === "ready" ? load.tasks.find((t) => (t.state === "run" || t.state === "queue" || t.state === "failed") && t.issues.includes(key)) : undefined;
+const chipLabel = { run: "Claude bezig", queue: "In wachtrij", failed: "Claude mislukt" } as Partial<Record<ClaudeTask["state"], string>>;
+export function TaskChip({ task }: { task: ClaudeTask }) {
+  return (
+    <span className="flex min-w-26 shrink-0 items-center gap-2 text-(length:--text-sm) text-fg-2">
+      <TaskDot state={task.state} />
+      {chipLabel[task.state]}
+    </span>
+  );
+}
 
 export function TaskDot({ state }: { state: ClaudeTask["state"] }) {
   const style = {

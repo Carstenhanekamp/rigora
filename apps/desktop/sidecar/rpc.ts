@@ -1,4 +1,4 @@
-import { cachedRun, createBranch, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveWeb, readCiLog, readCommitFiles, readGit, readGitOverview, SCANNERS, secretOf, testKey, type Scanner } from "@rigora/adapters";
+import { cachedRun, changedFiles, createBranch, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveWeb, readCiLog, readCommitFiles, readGit, readGitOverview, SCANNERS, secretOf, testKey, type Scanner } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
@@ -111,6 +111,7 @@ const methods: Record<string, Handler> = {
   },
   "index.status": async () => status,
   "structure.get": async () => index?.structure() ?? null,
+  "structure.changed": async () => (root ? changedFiles(root, (await readGitOverview(root, gh).catch(() => undefined))?.defaultBranch ?? "main") : []),
   "components.get": async () => index?.componentInfo() ?? null,
   "preview.build": async (params) => {
     const dir = projectRoot();

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ciOf, createBranch, readCommitFiles, readGitHub, readGitOverview, remoteName, whoOf } from "./index.ts";
+import { changedFiles, ciOf, createBranch, readCommitFiles, readGitHub, readGitOverview, remoteName, whoOf } from "./index.ts";
 
 const prList = readFileSync(join(import.meta.dirname, "..", "..", "..", "fixtures", "github", "pr-list.json"), "utf8");
 
@@ -227,5 +227,17 @@ describe("createBranch", () => {
     await expect(createBranch(dir, "-f", "main")).rejects.toThrow("Geen geldige branchnaam");
     await expect(createBranch(dir, "x", "--orphan")).rejects.toThrow("Geen geldige branchnaam");
     await expect(createBranch(dir, "feature/blog", "main")).rejects.toThrow(/already exists/);
+  });
+});
+
+describe("changedFiles", () => {
+  it("lists files changed on the branch, uncommitted and new, and nothing on a clean main", async () => {
+    const { dir, git } = repo();
+    expect(await changedFiles(dir, "main")).toEqual([]);
+    git("checkout", "-q", "feature/blog");
+    writeFileSync(join(dir, "a.txt"), "edited");
+    writeFileSync(join(dir, "new.txt"), "new");
+    expect(await changedFiles(dir, "main")).toEqual(["a.txt", "c.txt", "d.txt", "new.txt"]);
+    expect(await changedFiles(dir, "--output=x")).toEqual(["a.txt", "new.txt"]); // a bad base adds nothing
   });
 });

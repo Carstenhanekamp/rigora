@@ -35,7 +35,7 @@ A *CI mislukt* issue has *Log*: it reads the latest failed run of that branch th
 
 ## Bij Claude
 
-*Naar Claude* on an issue (or *Fouten naar Claude* for all errors) adds a task and copies its prompt; paste it in Claude Code or Codex. The issue then shows *In wachtrij* until Claude starts, then *Claude bezig*. *Bij Claude* at the top lists every task with its state; *Stoppen* while it waits or runs, the PR when it is done. See [Taken bij Claude](../tasks.md).
+*Naar Claude* on an issue (or *Fouten naar Claude* for all errors) adds a task and copies its prompt; paste it in Claude Code or Codex. The issue then shows *In wachtrij* until Claude starts, then *Claude bezig*. *Fouten naar Claude* sends at most 20 issues per task; click again for the next batch. *Bij Claude* at the top lists every task with its state; *Stoppen* while it waits or runs, *Opnieuw* and *Weghalen* when it failed (also *Opnieuw* on the issue itself), the PR when it is done. *Log* shows what Claude says and does in a task Rigora started, live while it runs. A run that stops because the Claude Code login expired waits again and starts after Inloggen. When a task ends, Git en omgevingen reads the branches again, so its branch and PR show. See [Taken bij Claude](../tasks.md).
 
 ## Ignored issues
 

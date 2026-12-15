@@ -35,7 +35,7 @@ export function useMcp() {
 }
 
 // MCP board (Koppelingen): which tools an AI tool gets in this project, and which AI tools are connected.
-export function McpPage({ project }: { project: Project }) {
+export function McpPage({ project, onNavigate }: { project: Project; onNavigate: (page: string) => void }) {
   const { load, setLoad, fetch, busy, failed, act } = useMcp();
   const [other, setOther] = useState(false);
 
@@ -147,10 +147,24 @@ export function McpPage({ project }: { project: Project }) {
             </section>
             <section className={`${card} p-4`}>
               <h2 className="m-0 mb-2 text-(length:--text-ui) font-semibold">Diensten</h2>
-              <div className="flex justify-between py-1.5">
-                <span>GitHub</span>
-                <span className={mcp.github === "ok" ? "text-live-fg" : "text-fg-2"}>{mcp.github === "ok" ? "Gekoppeld" : mcp.github === "missing" ? "gh niet gevonden" : "Niet ingelogd bij gh"}</span>
-              </div>
+              {mcp.services.map((s) => (
+                <div key={s.id} className="flex min-h-(--size-button) items-center justify-between gap-2 py-1">
+                  <span>{s.name}</span>
+                  {s.state === "ok" ? (
+                    <span className="text-live-fg">{s.id === "github" ? "Gekoppeld" : "In gebruik"}</span>
+                  ) : (
+                    <span className="flex items-center gap-2">
+                      {s.state === "error" && <span className="text-error-fg">Fout · {s.reason}</span>}
+                      {/* Hosts are connected and fixed on Hosting (Nieuw doel, Wijzigen); no second form here. */}
+                      {s.id !== "github" && (
+                        <Button aria-label={s.id === "none" && s.state === "off" ? "Host koppelen" : `${s.name} ${s.state === "error" ? "oplossen" : "koppelen"}`} onPress={() => onNavigate("hosting")}>
+                          {s.state === "error" ? "Oplossen" : "Koppelen"}
+                        </Button>
+                      )}
+                    </span>
+                  )}
+                </div>
+              ))}
             </section>
           </aside>
         </div>

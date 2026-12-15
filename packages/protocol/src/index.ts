@@ -239,12 +239,20 @@ export interface McpTool {
   active: boolean;
 }
 
+// Diensten on the MCP screen (plan 0046): GitHub through gh, the hosts the project's environments use.
+export interface McpService {
+  id: "github" | HostTarget | "none"; // none: no host in use, or the config cannot be read
+  name: string;
+  state: "ok" | "off" | "error";
+  reason?: string; // error only, a few words
+}
+
 export interface McpOverview {
   profile: McpProfile;
   tools: McpTool[];
   advisedMax: number;
   clients: McpClient[];
-  github: "ok" | "missing" | "login"; // the gh CLI as a service
+  services: McpService[]; // what the MCP tools reach beyond the project's files
   config: string; // the launch config as JSON, for "Kopieer MCP-config"
 }
 

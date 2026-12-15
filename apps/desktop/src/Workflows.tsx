@@ -64,6 +64,7 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
 
   const d = load.state === "ready" ? load.data : undefined;
   useEffect(() => {
+    // Runs when the request or the data arrives; requested() clears it in App first, so the action runs once.
     if (!requested || !d) return;
     requested();
     setAdding(true);

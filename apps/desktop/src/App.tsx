@@ -261,6 +261,7 @@ export function App() {
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<"scan" | "deploy" | "feature">(); // a menu-bar action the page runs once it has loaded
   const [settingsAt, setSettingsAt] = useState<{ section?: SectionId; n: number }>({ n: 0 }); // n remounts the page
+  const [settingsVersion, setSettingsVersion] = useState(0); // the menu changed a setting: Instellingen reads it again
 
   async function openProject(path: string) {
     const ticket = ++opening.current;
@@ -377,6 +378,7 @@ export function App() {
   const runMenu = (id: string) => {
     const action = parseMenu(id);
     if (!action) return;
+    if (onboarding && !["theme", "docs", "report"].includes(action.kind)) return; // the onboarding steps stay in front
     if (action.kind === "shortcut") runShortcut(action.id);
     else if (action.kind === "screen") project && navigate(action.page);
     else if (action.kind === "recent") action.path !== project?.path && openProject(action.path);
@@ -392,7 +394,7 @@ export function App() {
       const next = { ...loadSettings(), theme: action.theme }; // the same setting as Instellingen › Weergave
       saveSettings(next);
       applyAppearance(next);
-      if (page === "settings") setSettingsAt((s) => ({ section: "appearance", n: s.n + 1 })); // show the new value
+      setSettingsVersion((v) => v + 1); // an open Instellingen shows the new value, without losing what is typed there
     }
   };
   const handlers = useRef({ runShortcut, runMenu });
@@ -416,7 +418,7 @@ export function App() {
   }, []);
   // Grey out the project items and fill Recente projecten (a no-op on Windows and Linux).
   useEffect(() => {
-    invoke("menu_state", { project: !!project, recent: recent.filter((r) => r.path !== project?.path).map((r) => [r.path, r.name]) }).catch(() => {});
+    invoke("menu_state", { project: !!project, recent: recent.filter((r) => r.path !== project?.path).map((r) => [r.path, r.name]) }).catch(console.error);
   }, [project, recent]);
 
   const pickResult = (id: string) => {
@@ -472,7 +474,7 @@ export function App() {
       {/* Only the work area scrolls; relative keeps absolute (sr-only) text inside it, so the window itself never scrolls the sidebar away. */}
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-2 pb-2">
         {page === "settings" ? (
-          <SettingsPage key={settingsAt.n} section={settingsAt.section} onOpenMcp={project && (() => navigate("mcp"))} />
+          <SettingsPage key={settingsAt.n} section={settingsAt.section} version={settingsVersion} onOpenMcp={project && (() => navigate("mcp"))} />
         ) : project && page === "structure" ? (
           <StructurePage key={`${project.path}|${focus?.route}|${focus?.component}`} project={project} index={index} focus={focus} />
         ) : project && page === "git" ? (

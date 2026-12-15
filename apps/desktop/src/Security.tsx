@@ -98,6 +98,7 @@ export function SecurityPage({ project, onChange, requested }: { project: Projec
   const runOf = (s: SecuritySource) => d?.runs.find((r) => r.source === s);
   const anyInstalled = d && Object.values(d.installed).some(Boolean);
   useEffect(() => {
+    // Runs when the request or the data arrives; requested() clears it in App first, so the action runs once.
     if (!requested || !d) return;
     requested();
     if (anyInstalled && !scanning && !installing) void scan(); // no scanner yet: the page shows how to install one

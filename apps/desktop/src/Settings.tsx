@@ -161,11 +161,12 @@ function KeyDialog({ service, onClose, onSaved }: { service?: KeyService; onClos
 }
 
 // Koppelingen first: Vindbaarheid and AI-testvragen send the user here to set a key.
-// `section`: where to start, for Help › Sneltoetsen and Weergave › Thema in the menu bar (plan 0040).
-export function SettingsPage({ onOpenMcp, section: start = "keys" }: { onOpenMcp?: () => void; section?: SectionId }) {
+// Menu bar (plan 0040): `section` is where to start (Help › Sneltoetsen); a new `version` means a setting changed outside (Thema).
+export function SettingsPage({ onOpenMcp, section: start = "keys", version }: { onOpenMcp?: () => void; section?: SectionId; version?: number }) {
   const [section, setSection] = useState<SectionId>(start);
   const current = SECTIONS.find((s) => s.id === section)!;
   const [settings, setSettings] = useState(loadSettings);
+  useEffect(() => setSettings(loadSettings()), [version]);
   const update = (change: Partial<AppSettings>) => {
     const next = { ...settings, ...change };
     saveSettings(next);

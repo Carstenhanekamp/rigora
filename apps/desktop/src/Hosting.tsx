@@ -161,6 +161,7 @@ export function HostingPage({ project, requested }: { project: Project; requeste
   const open = current?.ready.filter((r) => r.state === "error") ?? [];
   const stagingBranch = d?.environments.find((e) => e.kind === "staging")?.branch;
   useEffect(() => {
+    // Runs when the request or the data arrives; requested() clears it in App first, so the action runs once.
     if (!requested || !d) return;
     requested();
     if (d.github.state === "ok" && stagingBranch) setDeploying(true); // no staging yet: the page shows Staging instellen

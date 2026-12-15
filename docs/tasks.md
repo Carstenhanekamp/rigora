@@ -20,6 +20,8 @@
 - *Opnieuw* on a failed task puts it back in the queue; it goes on in the same folder and branch.
 - After *Klaar* the worktree folder is removed when nothing is left uncommitted; after *Mislukt* or *Stoppen* it stays, so nothing is lost.
 
+An issue with a task shows *In wachtrij*, *Claude bezig* or *Claude mislukt* instead of *Naar Claude*, on Issues and under Aandacht nodig on Overzicht.
+
 *Stoppen* marks a waiting or running task as stopped and ends the Claude Code that Rigora started. A tool you started yourself learns it at its next `rigora_task` call and stops. A task stays *In wachtrij* until the tool reports, so a tool without Rigora's MCP server never moves it: stop it yourself.
 
 Finished tasks disappear after a week. Tasks are kept on this computer only, in the cache folder, not in your repo.

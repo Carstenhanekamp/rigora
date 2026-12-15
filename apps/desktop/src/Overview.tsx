@@ -3,7 +3,7 @@ import { Badge, Button, PanelSkeleton, TopBar } from "@rigora/ui";
 import { useState } from "react";
 import { ago, type GitLoad } from "./Git.tsx";
 import { issuesPrompt, placeOf, SeverityIcon, type IssuesLoad } from "./Issues.tsx";
-import { TasksCard, taskOf, useTasks } from "./Tasks.tsx";
+import { TaskChip, TasksCard, taskOf, useTasks } from "./Tasks.tsx";
 
 const DAYS = 14;
 const CLAUDE = "#A855F7"; // data colour for Claude Code, as on the board
@@ -114,6 +114,7 @@ export function OverviewPage({
                     <div className="truncate font-medium">{i.title}</div>
                     {placeOf(i) && <div className="truncate text-(length:--text-sm) text-fg-2">{placeOf(i)}</div>}
                   </div>
+                  {taskOf(tasks.load, i.key) && <TaskChip task={taskOf(tasks.load, i.key)!} />}
                 </li>
               ))}
             </ul>

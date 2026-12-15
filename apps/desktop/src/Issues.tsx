@@ -4,7 +4,7 @@ import { useState } from "react";
 import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
 import { call } from "./sidecar.ts";
-import { TaskDot, TasksSection, taskOf, useTasks } from "./Tasks.tsx";
+import { TaskChip, TasksSection, taskOf, useTasks } from "./Tasks.tsx";
 
 type LogLoad = { key: string } & ({ state: "loading" } | { state: "ready"; log: CiLog | null } | { state: "error"; message: string });
 
@@ -190,10 +190,7 @@ export function IssuesPage({
                       )}
                       {!i.ignored &&
                         (taskOf(tasks.load, i.key) ? (
-                          <span className="flex min-w-26 shrink-0 items-center gap-2 text-(length:--text-sm) text-fg-2">
-                            <TaskDot state={taskOf(tasks.load, i.key)!.state} />
-                            {taskOf(tasks.load, i.key)!.state === "run" ? "Claude bezig" : "In wachtrij"}
-                          </span>
+                          <TaskChip task={taskOf(tasks.load, i.key)!} />
                         ) : (
                           <Button variant="primary" className="min-w-26" aria-label={`Naar Claude: ${i.title}`} isDisabled={tasks.sending} onPress={() => send(i.title, [i])}>
                             Naar Claude

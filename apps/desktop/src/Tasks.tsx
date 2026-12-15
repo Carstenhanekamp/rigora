@@ -44,7 +44,8 @@ export function useTasks(project: Project) {
     }
   };
   const stop = (id: string) => call("tasks.stop", { id }).then(refresh);
-  return { load, send, stop, sending };
+  const retry = (id: string) => call("tasks.retry", { id }).then(refresh);
+  return { load, send, stop, retry, sending };
 }
 
 // The open task of an issue, for the chip that replaces its Naar Claude button.
@@ -67,7 +68,7 @@ export const clientLabel = (client?: string) => (!client ? "Claude" : /claude/i.
 const prLabel = (pr: string) => `PR #${pr.match(/(\d+)\/?$/)?.[1] ?? pr.replace(/^#/, "")}`;
 const progress = (t: ClaudeTask) => (t.steps?.length ? `stap ${Math.min((t.done ?? 0) + 1, t.steps.length)} van ${t.steps.length}` : "gestart");
 const subOf = (t: ClaudeTask) =>
-  [t.state !== "queue" && clientLabel(t.client), t.branch, t.state === "run" ? progress(t) : t.state === "queue" ? "wacht tot Claude begint" : t.state === "failed" ? t.note : ago(t.updated)].filter(Boolean).join(" · ");
+  [t.state !== "queue" && clientLabel(t.client), t.branch, t.state === "run" ? progress(t) : t.state === "queue" ? (t.note ?? "wacht tot Claude begint") : t.state === "failed" ? t.note : ago(t.updated)].filter(Boolean).join(" · ");
 
 function PrButton({ pr }: { pr: string }) {
   return /^https?:\/\//.test(pr) ? (
@@ -86,7 +87,7 @@ const summaryOf = (tasks: ClaudeTask[]) => {
 const EMPTY = "Niets bij Claude. Met Naar Claude stuur je een issue als taak naar Claude Code of Codex.";
 
 // Issues board, "Bij Claude": every task with its state, Stoppen while it waits or runs, the PR when it is done.
-export function TasksSection({ load, onStop }: { load: TasksLoad; onStop: (id: string) => Promise<unknown> }) {
+export function TasksSection({ load, onStop, onRetry }: { load: TasksLoad; onStop: (id: string) => Promise<unknown>; onRetry: (id: string) => Promise<unknown> }) {
   const [failed, setFailed] = useState<string>();
   const tasks = load.state === "ready" ? load.tasks : [];
   return (
@@ -120,7 +121,7 @@ export function TasksSection({ load, onStop }: { load: TasksLoad; onStop: (id: s
                 )}
                 {failed === t.id && (
                   <div role="alert" className="text-(length:--text-sm) text-error-fg">
-                    Stoppen lukte niet
+                    {t.state === "failed" || t.state === "stopped" ? "Opnieuw lukte niet" : "Stoppen lukte niet"}
                   </div>
                 )}
               </div>
@@ -128,6 +129,11 @@ export function TasksSection({ load, onStop }: { load: TasksLoad; onStop: (id: s
               {(t.state === "run" || t.state === "queue") && (
                 <Button variant="ghost" className="h-6 px-2" aria-label={`Stoppen: ${t.title}`} onPress={() => (setFailed(undefined), onStop(t.id).catch(() => setFailed(t.id)))}>
                   Stoppen
+                </Button>
+              )}
+              {t.state === "failed" && (
+                <Button variant="ghost" className="h-6 px-2" aria-label={`Opnieuw: ${t.title}`} onPress={() => (setFailed(undefined), onRetry(t.id).catch(() => setFailed(t.id)))}>
+                  Opnieuw
                 </Button>
               )}
               {t.pr && <PrButton pr={t.pr} />}

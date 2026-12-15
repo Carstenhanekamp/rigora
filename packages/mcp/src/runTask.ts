@@ -6,9 +6,9 @@ import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { rigoraCommand } from "./clients.ts";
+import { parseAuthStatus, rigoraCommand } from "./clients.ts";
 import { taskPrompt } from "./taskPrompt.ts";
-import { readTasks, reportTask } from "./tasks.ts";
+import { readTasks, reportTask, waitNote } from "./tasks.ts";
 
 // Naar Claude starts Claude Code (plan 0033, decision 0035): `claude -p` in its own worktree, with a fixed list of allowed tools.
 
@@ -83,10 +83,24 @@ const queues = new Map<string, Promise<unknown>>(); // one run per project at a 
 const scheduled = new Set<string>();
 const running = new Map<string, () => void>();
 
-// Queues a task for Claude. Returns false when Claude Code or Git is missing: the task then waits for a client the user starts.
-export async function startTask(root: string, id: string, deps: { bin?: string; spawn?: Spawn } = {}): Promise<boolean> {
+// `claude auth status` prints JSON and exits 1 when signed out; undefined when it cannot tell (an older Claude Code).
+const liveSignedIn = (bin: string) =>
+  promisify(execFile)(bin, ["auth", "status"], { timeout: 10_000 }).then(
+    ({ stdout }) => parseAuthStatus(stdout),
+    (e: { stdout?: string }) => parseAuthStatus(String(e.stdout ?? "")),
+  );
+
+type Deps = { bin?: string; spawn?: Spawn; signedIn?: (bin: string) => Promise<boolean | undefined> };
+
+// Queues a task for Claude. Returns false when Claude Code or Git is missing, or Claude Code is signed out: the task then
+// waits (with a note when signed out) and starts after Inloggen, or a client the user starts takes it.
+export async function startTask(root: string, id: string, deps: Deps = {}): Promise<boolean> {
   const bin = deps.bin ?? findBin("claude");
   if (!bin || !(await readGit(root))) return false;
+  if ((await (deps.signedIn ?? liveSignedIn)(bin)) === false) {
+    await waitNote(root, id, "Wacht tot je inlogt bij Claude Code (MCP en AI-tools)");
+    return false;
+  }
   if (scheduled.has(id)) return true;
   scheduled.add(id);
   const next = (queues.get(root) ?? Promise.resolve()).then(() => runOne(root, id, bin, deps.spawn ?? liveSpawn)).finally(() => scheduled.delete(id));
@@ -95,7 +109,7 @@ export async function startTask(root: string, id: string, deps: { bin?: string; 
 }
 
 // When a project opens: a run Rigora started that is not running now was cut off by closing the app; waiting tasks start.
-export async function pickUpTasks(root: string, deps?: { bin?: string; spawn?: Spawn }): Promise<void> {
+export async function pickUpTasks(root: string, deps?: Deps): Promise<void> {
   for (const t of await readTasks(root)) {
     if (t.state === "run" && t.branch === branchOf(t.id) && !scheduled.has(t.id)) await reportTask(root, t.id, { failed: "Onderbroken: Rigora werd gesloten. Het werk tot dan staat op de branch." });
     if (t.state === "queue") await startTask(root, t.id, deps);
@@ -119,7 +133,9 @@ async function runTaskOnce(root: string, id: string, bin: string, run: Spawn): P
     const main = (await readGit(root))?.defaultBranch ?? "HEAD";
     // From GitHub's copy when there is one, so the PR does not start from an old local main.
     const base = await git(root, ["rev-parse", "--verify", "--quiet", `origin/${main}`]).then(() => `origin/${main}`, () => main);
-    await git(root, ["worktree", "add", "--no-track", "-b", branch, dir, base]);
+    // Opnieuw: the folder or branch of the last run is reused, so its work goes on.
+    const known = await git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).then(() => true, () => false);
+    if (!existsSync(dir)) await git(root, ["worktree", "add", ...(known ? [dir, branch] : ["--no-track", "-b", branch, dir, base])]);
   } catch (e) {
     await reportTask(root, id, { failed: `Geen worktree: ${lastLine(String((e as { stderr?: string }).stderr || (e as Error).message))}` });
     return;

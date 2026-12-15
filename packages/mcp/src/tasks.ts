@@ -82,6 +82,29 @@ async function stopOne(root: string, id: string): Promise<void> {
   await save(root, tasks);
 }
 
+// Mislukt or Gestopt back to the queue, on the user's click; the branch and folder of the last run are reused.
+export const retryTask = (root: string, id: string): Promise<ClaudeTask> =>
+  serial(root, async () => {
+    const tasks = await readTasks(root);
+    const task = tasks.find((t) => t.id === id);
+    if (!task) throw new Error(`Geen taak ${id}`);
+    if (task.state !== "failed" && task.state !== "stopped") throw new Error("Alleen een mislukte of gestopte taak kan opnieuw");
+    for (const k of ["note", "steps", "done", "pr"] as const) delete task[k];
+    Object.assign(task, { state: "queue", updated: Date.now() });
+    await save(root, tasks);
+    return task;
+  });
+
+// Why a waiting task does not start yet, for example no login of Claude Code. Only while it waits.
+export const waitNote = (root: string, id: string, note: string): Promise<void> =>
+  serial(root, async () => {
+    const tasks = await readTasks(root);
+    const task = tasks.find((t) => t.id === id);
+    if (task?.state !== "queue" || task.note === note) return;
+    Object.assign(task, { note, updated: Date.now() });
+    await save(root, tasks);
+  });
+
 export type TaskReport = { start?: boolean; steps?: string[]; step?: number; done?: boolean; pr?: string; branch?: string; failed?: string };
 
 // What a client tells about a task. A stopped or finished task does not change: the answer says so.
@@ -93,7 +116,10 @@ async function reportOne(root: string, id: string, report: TaskReport, client?: 
   if (!task) throw new Error(`Geen taak ${id}. Zonder task geeft rigora_task de open taken.`);
   if (task.state === "stopped") return { task, closed: "stopped" };
   if (FINISHED.has(task.state)) return { task, closed: "finished" };
-  if (report.start || report.steps) Object.assign(task, { state: "run", done: 0, ...(report.steps ? { steps: report.steps.map(String) } : {}) });
+  if (report.start || report.steps) {
+    Object.assign(task, { state: "run", done: 0, ...(report.steps ? { steps: report.steps.map(String) } : {}) });
+    delete task.note; // a wait note no longer applies
+  }
   if (typeof report.step === "number") Object.assign(task, { state: "run", done: Math.max(0, Math.min(report.step, task.steps?.length ?? report.step)) });
   if (report.branch) task.branch = report.branch;
   if (report.done) Object.assign(task, { state: report.pr ? "pr" : "done", done: task.steps?.length ?? task.done, ...(report.pr ? { pr: report.pr } : {}) });

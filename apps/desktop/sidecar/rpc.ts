@@ -1,4 +1,4 @@
-import { cachedRun, changedFiles, cloneRepo, createBranch, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveWeb, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, type Scanner, SCANNERS, secretOf, testKey } from "@rigora/adapters";
+import { cachedRun, changedFiles, cloneRepo, createBranch, fetchedAt, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveWeb, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, type Scanner, SCANNERS, secretOf, testKey } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, newMemoryFile, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, planStaging, readHosting, readHosts, removeEnvironment } from "@rigora/mcp";
@@ -221,6 +221,7 @@ const methods: Record<string, Handler> = {
     gh.clear();
     return true;
   },
+  "git.fetchedAt": async () => (root ? ((await fetchedAt(root)) ?? null) : null), // Verouderd after a failed Ophalen
   "user.get": async () => ({ name: await readGitUser() }),
   "memory.get": async () => (root ? listed(root) : null),
   "memory.read": async (params) => (await memoryItem(projectRoot(), params?.id)).text,

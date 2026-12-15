@@ -1,9 +1,10 @@
 import type { AnalyticsScript, Project, VisitorCount, VisitorsOverview, VisitorStats } from "@rigora/protocol";
-import { Badge, Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { Badge, Button, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { openUrl } from "./editor.ts";
 import { call } from "./sidecar.ts";
+import { isOffline, staleText } from "./states.ts";
 
 type Load = { state: "loading" } | { state: "ready"; data: VisitorsOverview; keyMissing: boolean } | { state: "error"; message: string };
 type Period = "7" | "30" | "90";
@@ -27,6 +28,11 @@ const hostOf = (url: string) => {
     return url;
   }
 };
+
+// Verouderd: the last numbers per Rybbit site and period in this session, shown with their time when Rybbit fails.
+const lastStats = new Map<string, { stats: VisitorStats; at: number }>();
+const statsKey = (c: NonNullable<VisitorsOverview["config"]>, days: number) => `${c.url}|${c.site}|${days}`;
+const remember = (o: VisitorsOverview) => (o.stats && o.config && lastStats.set(statsKey(o.config, o.stats.days), { stats: o.stats, at: Date.now() }), o);
 
 function emptyText(scripts: AnalyticsScript[]): string {
   const rybbit = scripts.find((s) => s.provider === "rybbit");
@@ -122,6 +128,7 @@ export function VisitorsPage({ project }: { project: Project }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const [retrying, setRetrying] = useState(false);
 
   const request = useRef(0); // a period switch while a slower answer is on its way: only the newest counts
   const refresh = async (days = period) => {
@@ -134,7 +141,7 @@ export function VisitorsPage({ project }: { project: Project }) {
       setForm((f) => ({ url: f.url || base.config?.url || rybbit?.url || "", site: f.site || base.config?.site || rybbit?.site || "", key: "" }));
       // A keychain that cannot be read counts as a missing key: the form and Ontkoppelen stay reachable.
       const key = base.config ? await invoke<string | null>("secret_get", { name: keyName(base.config.url) }).catch((e) => (mine === request.current && setProblem(message(e)), null)) : null;
-      show({ state: "ready", data: key ? await call<VisitorsOverview>("visitors.get", { key, days: Number(days) }) : base, keyMissing: !!base.config && !key });
+      show({ state: "ready", data: key ? remember(await call<VisitorsOverview>("visitors.get", { key, days: Number(days) })) : base, keyMissing: !!base.config && !key });
     } catch (e) {
       show({ state: "error", message: message(e) });
     }
@@ -153,7 +160,7 @@ export function VisitorsPage({ project }: { project: Project }) {
       if (old && old !== data.config!.url) await invoke("secret_delete", { name: keyName(old) }).catch(() => {}); // the new key is saved; a leftover is harmless
       setForm((f) => ({ ...f, key: "" }));
       setEditing(false);
-      setLoad({ state: "ready", data, keyMissing: false });
+      setLoad({ state: "ready", data: remember(data), keyMissing: false });
     } catch (e) {
       setProblem(message(e));
     } finally {
@@ -175,7 +182,10 @@ export function VisitorsPage({ project }: { project: Project }) {
 
   const d = load.state === "ready" ? load.data : undefined;
   const rybbitScript = d?.scripts.find((s) => s.provider === "rybbit");
-  const s = d?.stats;
+  // Rybbit failed: the last numbers of this period stay, with their time in the top bar (Verouderd).
+  const kept = d?.error && d.config && !d.stats ? lastStats.get(statsKey(d.config, Number(period))) : undefined;
+  const s = d?.stats ?? kept?.stats;
+  const retry = () => (setRetrying(true), void refresh().finally(() => setRetrying(false)));
   const formShown = !d?.config || (load.state === "ready" && load.keyMissing) || editing;
 
   const connectForm = (
@@ -206,11 +216,7 @@ export function VisitorsPage({ project }: { project: Project }) {
           />
         </div>
       ))}
-      {problem && (
-        <div role="alert" className="text-(length:--text-sm) text-error-fg">
-          {problem}
-        </div>
-      )}
+      {problem && <ErrorLine>{problem}</ErrorLine>}
       <div className="flex gap-2">
         <Button type="submit" variant="primary" isDisabled={busy}>
           {busy ? "Koppelen…" : "Koppelen"}
@@ -233,11 +239,7 @@ export function VisitorsPage({ project }: { project: Project }) {
           {hostOf(d.config.url)} · {d.config.site}
         </span>
       </div>
-      {problem && !formShown && (
-        <div role="alert" className="pb-2 text-(length:--text-sm) text-error-fg">
-          {problem}
-        </div>
-      )}
+      {problem && !formShown && <ErrorLine className="pb-2">{problem}</ErrorLine>}
       <div className="mt-1 flex flex-wrap gap-2">
         <Button onPress={() => void openUrl(`${d.config!.url}/${encodeURIComponent(d.config!.site)}`).catch((e) => setProblem(message(e)))}>Open in Rybbit</Button>
         {!formShown && <Button onPress={() => (setEditing(true), setProblem(undefined))}>Sleutel wijzigen</Button>}
@@ -250,12 +252,17 @@ export function VisitorsPage({ project }: { project: Project }) {
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Bezoekers"]} detail={s && `Rybbit · laatste ${s.days} dagen`}>
+      <TopBar crumbs={[project.name, "Bezoekers"]} detail={s && `Rybbit · ${kept ? staleText(d?.error, kept.at) : `laatste ${s.days} dagen`}`}>
         {(s || (load.state === "loading" && request.current > 1)) && <Segmented label="Periode" options={PERIODS} value={period} onChange={(p) => (setPeriod(p), setLoad({ state: "loading" }), void refresh(p))} />}
+        {kept && (
+          <Button isDisabled={retrying} onPress={retry}>
+            {retrying ? "Laden…" : "Opnieuw"}
+          </Button>
+        )}
       </TopBar>
       {load.state === "loading" ? (
         <Panel title="Bezoekers">
-          <PanelSkeleton />
+          <PanelSkeleton slow="Wachten op Rybbit…" />
         </Panel>
       ) : load.state === "error" || !d ? (
         <Panel title="Bezoekers">
@@ -275,7 +282,7 @@ export function VisitorsPage({ project }: { project: Project }) {
               </>
             ) : editing ? (
               connectForm
-            ) : d.error || !s ? (
+            ) : !s ? (
               <Panel title="Bezoekers">
                 <PanelState error title="Rybbit kon niet worden gelezen" text={d.error}>
                   <Button onPress={() => (setLoad({ state: "loading" }), void refresh())}>Opnieuw</Button>
@@ -283,6 +290,7 @@ export function VisitorsPage({ project }: { project: Project }) {
               </Panel>
             ) : (
               <>
+                {kept && !isOffline(d.error) && <ErrorLine>{d.error}</ErrorLine>}
                 <section className={`${card} px-4 py-3.5`}>
                   <div className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-3">
                     {(

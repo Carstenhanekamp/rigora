@@ -1,6 +1,7 @@
 import type { GitBranch, GitCommit, GitFile, Who } from "@rigora/protocol";
 import { execFile } from "node:child_process";
-import { isAbsolute, join } from "node:path";
+import { stat } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
@@ -193,8 +194,16 @@ export async function changedFiles(root: string, base: string): Promise<string[]
   return [...new Set([...lines(branch), ...lines(work), ...lines(fresh)])].sort();
 }
 
-export async function fetchRemote(root: string): Promise<void> {
-  await git(root, ["fetch", "--prune"], 60_000);
+export async function fetchRemote(root: string, timeout = 60_000): Promise<void> {
+  await git(root, ["fetch", "--prune"], timeout).catch((e) => {
+    throw e?.killed ? new Error("Ophalen duurde te lang") : e; // execFile's timeout kills git and says only "Command failed"
+  });
+}
+
+// When the last fetch reached the remote: the time of .git/FETCH_HEAD (also right in a worktree).
+export async function fetchedAt(root: string): Promise<number | undefined> {
+  const path = await ok(root, ["rev-parse", "--git-path", "FETCH_HEAD"]);
+  return path ? stat(resolve(root, path)).then((s) => s.mtimeMs, () => undefined) : undefined;
 }
 
 // "git@github.com:owner/repo.git" or "https://github.com/owner/repo" → "github.com/owner/repo"

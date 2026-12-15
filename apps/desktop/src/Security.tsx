@@ -1,5 +1,5 @@
 import type { Finding, Project, SecurityOverview, SecuritySource, Severity } from "@rigora/protocol";
-import { Badge, Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { Badge, Button, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useState } from "react";
 import { ago } from "./Git.tsx";
 import { call } from "./sidecar.ts";
@@ -118,7 +118,7 @@ export function SecurityPage({ project, onChange, requested }: { project: Projec
               <div className="text-(length:--text-sm) text-fg-2">
                 {sourceKind[s]} · {run?.ranAt ? ago(run.ranAt) : "nog nooit"}
               </div>
-              {run?.error && <div className="text-(length:--text-sm) text-error-fg">{run.error}</div>}
+              {run?.error && <div className="text-(length:--text-sm) text-fg-2">{run.error}</div>}
             </div>
             {scanner === false ? (
               <Button isDisabled={!!installing} onPress={() => install(s)}>
@@ -164,11 +164,7 @@ export function SecurityPage({ project, onChange, requested }: { project: Projec
       ) : (
         <div className="flex min-h-0 flex-1 flex-wrap content-start items-start gap-3 overflow-y-auto">
           <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-3">
-            {failed && (
-              <div role="alert" className="text-(length:--text-sm) text-error-fg">
-                {failed}
-              </div>
-            )}
+            {failed && <ErrorLine>{failed}</ErrorLine>}
             {!d.runs.length ? (
               <Panel title="Beveiliging">
                 <PanelState
@@ -291,6 +287,7 @@ export function SecurityPage({ project, onChange, requested }: { project: Projec
                 )}
               </section>
             )}
+            {!current && rows.length > 0 && <section className={`${card} p-4 text-fg-2`}>Kies een bevinding in de lijst</section>}
             {sources}
           </aside>
         </div>

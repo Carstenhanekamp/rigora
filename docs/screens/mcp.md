@@ -14,9 +14,11 @@ Which `rigora_` tools an AI tool gets in this project, and which AI tools are co
 
 | Profile | On by default |
 |---|---|
-| Ontwerpen | project info, structure, components, issues |
-| Bouwen | all tools |
-| Uitrollen | project info, issues, git |
+| Ontwerpen | project info, structure, components, issues, memory (read and log), database schema, workflow, tasks, blog, content, visitors, packages |
+| Bouwen | project info, structure, components, issues, git, memory (read and log), security (list and report), database schema, hosting, workflow, tasks, findability, packages |
+| Uitrollen | project info, issues, git, memory, security, hosting, workflow, tasks, domains, findability, visitors |
+
+No profile turns on more than 15 tools (decision 0068). `rigora_blog_draft` writes posts and is off in every profile until you switch it on.
 
 The profile and the switches are stored in `.rigora/config.json` under `mcp`, so the whole team shares them through Git. An AI tool picks up a change the next time it starts the MCP server. `RIGORA_PROFILE=ship rigora mcp` overrides the profile for one client.
 

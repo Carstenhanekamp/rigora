@@ -248,6 +248,7 @@ export function App() {
   const [drafts, setDrafts] = useState<Drafts>({}); // unsaved edits survive a page or project switch
   const [workflowDrafts, setWorkflowDrafts] = useState<Record<string, WorkflowDraft>>({});
   const [focus, setFocus] = useState<{ route: string; component: string }>();
+  const [memoryFocus, setMemoryFocus] = useState<string>(); // Aanvullen on Overzicht opens that decision
   const [palette, setPalette] = useState<"all" | "projects">(); // ⌘K, or ⌘P for projects only (plan 0035)
   const [query, setQuery] = useState("");
 
@@ -352,7 +353,7 @@ export function App() {
     memory: { count: memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "inbox").length : 0 },
   };
   const nav = groupNav(navItems.map((item) => ({ ...item, ...counts[item.id] })));
-  const navigate = (id: string) => (setFocus(undefined), setPage(id));
+  const navigate = (id: string) => (setFocus(undefined), setMemoryFocus(undefined), setPage(id));
   const projects = [...(project ? [{ path: project.path, name: project.name, current: true }] : []), ...recent.filter((r) => r.path !== project?.path)];
 
   // Shortcuts work everywhere in the window; Naar Claude presses the current screen's own top-bar button.
@@ -446,11 +447,11 @@ export function App() {
             onOpenArea={navigate}
           />
         ) : project && page === "memory" ? (
-          <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} onRetry={fetchMemory} onChange={(m) => setMemory({ state: "ready", memory: m })} />
+          <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} focus={memoryFocus} onRetry={fetchMemory} onChange={(m) => (setMemory({ state: "ready", memory: m }), fetchIssues())} />
         ) : project && page === "database" ? (
           <DatabasePage key={project.path} project={project} index={index} git={git} />
         ) : project && page === "workflows" ? (
-          <WorkflowsPage key={project.path} project={project} onEdit={() => setPage("workflow-edit")} />
+          <WorkflowsPage key={project.path} project={project} onEdit={() => setPage("workflow-edit")} onChange={() => (fetchGit(true), fetchMemory())} />
         ) : project && page === "workflow-edit" ? (
           <WorkflowEditPage
             key={project.path}
@@ -478,7 +479,7 @@ export function App() {
         ) : project && page === "mcp" ? (
           <McpPage key={project.path} project={project} />
         ) : project && page === "overview" ? (
-          <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "decision").length : undefined} onOpenIssues={() => navigate("issues")} />
+          <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "decision") : undefined} onOpenIssues={() => navigate("issues")} onOpenMemory={(id) => (navigate("memory"), setMemoryFocus(id))} />
         ) : project && page === "components" ? (
           <ComponentsPage
             key={project.path}

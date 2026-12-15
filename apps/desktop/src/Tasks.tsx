@@ -172,7 +172,12 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
           <h2 className="m-0 text-(length:--text-ui) font-semibold">Taken bij Claude</h2>
           {summaryOf(tasks) && <div className="text-(length:--text-sm) text-fg-2">{summaryOf(tasks)}</div>}
         </div>
-        <Button onPress={onAll}>Alles</Button>
+        <Button variant="ghost" onPress={onAll}>
+          Alles
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 10h10M11 6l4 4-4 4" />
+          </svg>
+        </Button>
       </div>
       {load.state === "loading" ? (
         <PanelSkeleton />
@@ -185,7 +190,11 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
           {running && (
             <div className="rounded-(--radius-sm) bg-surface p-3.5">
               <div className="flex items-center gap-3">
-                <TaskDot state="run" />
+                <span aria-label="Bezig" role="img" className="grid size-10 shrink-0 place-items-center rounded-(--radius-md) bg-bg">
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+                    <path d="M10 2.5c.6 3.8 2.7 5.9 6.5 6.5-3.8.6-5.9 2.7-6.5 6.5-.6-3.8-2.7-5.9-6.5-6.5 3.8-.6 5.9-2.7 6.5-6.5z" />
+                  </svg>
+                </span>
                 <div className="min-w-0">
                   <div className="truncate font-semibold">{running.title}</div>
                   <div className="truncate text-(length:--text-sm) text-fg-2">{[running.branch, clientLabel(running.client), ago(running.created)].filter(Boolean).join(" · ")}</div>

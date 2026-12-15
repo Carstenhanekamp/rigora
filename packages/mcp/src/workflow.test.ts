@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GitBranch, GitOverview } from "@rigora/protocol";
 import { placeOf, runScript } from "@rigora/adapters";
 import { expect, it } from "vitest";
-import { formatWorkflow, readWorkflow, runChecks, syncAgents } from "./workflow.ts";
+import { formatWorkflow, readWorkflow, runChecks, startFeature, syncAgents } from "./workflow.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-wf-cache-"));
 
@@ -67,4 +68,31 @@ it("finds file and line in common outputs", () => {
   expect(placeOf("  ./components/Nav.tsx:3:1  Error: x")).toBe("components/Nav.tsx:3");
   expect(placeOf(" FAIL  tests/x.test.ts > y\n ❯ tests/x.test.ts:8:20")).toBe("tests/x.test.ts:8");
   expect(placeOf("all good")).toBeUndefined();
+});
+
+it("starts a feature: its branch from GitHub's default branch, then its plan", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rigora-feature-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" }).toString().trim();
+  const commit = (m: string) => git("-c", "user.email=me@example.com", "-c", "user.name=Me", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", m);
+  git("init", "-q", "-b", "main");
+  commit("first");
+  commit("merged on GitHub");
+  git("update-ref", "refs/remotes/origin/main", "HEAD"); // origin/main is ahead of the local main
+  git("reset", "-q", "--hard", "HEAD~1");
+  git("switch", "-q", "-c", "other");
+  const plan = await startFeature(root, "Blog met filters");
+  expect(plan).toBe(".rigora/plans/0001-blog-met-filters.md");
+  expect(git("branch", "--show-current")).toBe("feature/blog-met-filters");
+  expect(git("rev-parse", "HEAD")).toBe(git("rev-parse", "origin/main"));
+  expect(() => git("config", "--get", "branch.feature/blog-met-filters.merge")).toThrow(); // no upstream
+  expect(readFileSync(join(root, plan), "utf8")).toContain("status: draft\nstep: design\nbranch: feature/blog-met-filters\n");
+  // The plan is not committed yet: a next feature is refused rather than taking it along.
+  await expect(startFeature(root, "Tweede")).rejects.toThrow("Commit of stash eerst je wijzigingen");
+  expect(git("branch", "--list", "feature/tweede")).toBe("");
+  git("add", ".");
+  commit("plan");
+  // The same name again: the branch exists, so no second plan is written.
+  await expect(startFeature(root, "Blog met filters")).rejects.toThrow(/already exists/);
+  expect(readdirSync(join(root, ".rigora", "plans"))).toEqual(["0001-blog-met-filters.md"]);
+  await expect(startFeature(root, "!!")).rejects.toThrow("Geef de feature een naam");
 });

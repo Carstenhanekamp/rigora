@@ -1,5 +1,5 @@
-import { CHECK_SCRIPTS, runScript, scriptsOf, TEST_SCRIPTS, type RunScript, type ScriptResult } from "@rigora/adapters";
-import { frontmatter, readMemory, writeJson, writeText } from "@rigora/core";
+import { CHECK_SCRIPTS, createBranch, readGit, runScript, scriptsOf, TEST_SCRIPTS, type RunScript, type ScriptResult } from "@rigora/adapters";
+import { frontmatter, newMemoryFile, readMemory, slugOf, writeJson, writeText } from "@rigora/core";
 import { cacheDir } from "@rigora/index";
 import type { CheckItem, Feature, GitOverview, StepId, WorkflowOverview } from "@rigora/protocol";
 import { execFile } from "node:child_process";
@@ -130,6 +130,23 @@ export async function readWorkflow(root: string, git: GitOverview | null | undef
       };
     });
   return { features, skills, agents: agentsState(agents, skills) };
+}
+
+// Nieuwe feature (plan 0037, decision 0052): branch feature/<slug> from the default branch, switched to, then its plan.
+// The branch comes first, so a name that is taken leaves no plan behind. Returns the plan's path.
+// A dirty working tree is refused: its changes (often the last feature's plan) would move along unnoticed.
+export async function startFeature(root: string, title: string): Promise<string> {
+  const slug = slugOf(title);
+  if (!slug) throw new Error("Geef de feature een naam met letters of cijfers");
+  const local = await readGit(root);
+  if (!local) throw new Error("Geen Git-repository");
+  const git = (args: string[]) => promisify(execFile)("git", args, { cwd: root }).then((r) => r.stdout);
+  if ((await git(["status", "--porcelain"])).trim()) throw new Error("Commit of stash eerst je wijzigingen");
+  // GitHub's copy of the default branch when there is one: the local one is often behind after a merge there.
+  const from = await git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${local.defaultBranch}`]).then(() => `origin/${local.defaultBranch}`, () => local.defaultBranch);
+  const branch = `feature/${slug}`;
+  await createBranch(root, branch, from);
+  return newMemoryFile(root, "plan", title, branch);
 }
 
 // Runs the current step's scripts of the feature whose branch is checked out; the result counts for this commit only.

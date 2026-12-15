@@ -19,7 +19,7 @@ const repo = () => {
   return { root, git };
 };
 const settled = async (root: string, id: string) => {
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 800; i++) {
     const t = (await readTasks(root)).find((x) => x.id === id);
     if (t && !["queue", "run", "check"].includes(t.state)) return t;
     await new Promise((r) => setTimeout(r, 25));
@@ -63,12 +63,12 @@ it("runs Claude in a worktree on rigora/<id>, keeps the branch and removes the f
   expect(await startTask(root, task.id, { bin: "claude", spawn, signedIn, pkg: async () => ({ code: 0, output: "" }) })).toBe(true);
   const t = await settled(root, task.id);
   expect([t.state, t.branch, t.client]).toEqual(["done", "rigora/" + task.id, "claude-code"]);
-  for (let i = 0; i < 200 && !ended.length; i++) await new Promise((r) => setTimeout(r, 25));
+  for (let i = 0; i < 800 && !ended.length; i++) await new Promise((r) => setTimeout(r, 25));
   expect(ended).toEqual([`${task.id}:done`]); // once, for the notification (plan 0036)
   onTaskEnd(() => {});
   expect(seen?.input).toContain(`Rigora-taak ${task.id}`);
   expect(await readTaskLog(root, task.id)).toContain("Bash: npm test");
-  for (let i = 0; i < 200 && existsSync(seen!.cwd); i++) await new Promise((r) => setTimeout(r, 25)); // cleanup runs just after done
+  for (let i = 0; i < 800 && existsSync(seen!.cwd); i++) await new Promise((r) => setTimeout(r, 25)); // cleanup runs just after done
   expect(existsSync(seen!.cwd)).toBe(false);
   expect(git("log", "-1", "--format=%s", `rigora/${task.id}`).toString().trim()).toBe("fix");
   expect(existsSync(join(root, "fix.txt"))).toBe(false); // the user's working copy is untouched

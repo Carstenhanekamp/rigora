@@ -23,11 +23,12 @@ Close the gap between the Blog screen and its board: *Categorie*, *Tags*, *Auteu
 
 ## MCP
 
-No new tool. `rigora_blog` and `rigora_blog_draft` stay as they are.
+No new tool. `rigora_blog` shows the extras on one line with a post; `rigora_blog_draft` takes `extra` (category, tags, author by field name) through the same checks when editing; never the featured image.
 
 ## Out of scope
 
 - Uploading images, cropping (*Uitsnede*), polymorphic relationships, more than 50 choices.
+- Voorbeeld for routes with more than one parameter (`postPath` is from plan 0023).
 
 ## Done when
 

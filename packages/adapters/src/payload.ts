@@ -48,7 +48,7 @@ const SESSION_MS = 5 * 60_000;
 // address comes from a file in the repo that anyone can commit.
 export const publicHost = (host: string) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host) && !/^[\d.]+$/.test(host) && !/(^|\.)(localhost|local|internal|lan|home|arpa)$/i.test(host);
 const IMAGE_MAX = 3 * 1024 * 1024;
-const JSON_HEADERS ={ "Content-Type": "application/json", Accept: "application/json" };
+const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/json" };
 const firstError = (body: any) => (Array.isArray(body?.errors) ? body.errors.map((e: any) => e?.message).filter(Boolean)[0] : undefined) as string | undefined;
 
 // fields: names the index expects in the collection; before any login is sent, the server must show that it is
@@ -149,14 +149,34 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     list: async (): Promise<PayloadDoc[]> => (await request(`/${c}?limit=200&depth=0&draft=true&sort=-updatedAt`)).docs ?? [],
     get: own.get,
     // An image file of this same server (a media thumbnail), with the login, as a data: URL; anything else is not fetched.
+    // Any same-origin path gets an authenticated GET, but only a plain image type up to IMAGE_MAX is returned.
     image: async (url: string): Promise<string | undefined> => {
       const u = URL.canParse(url, base) ? new URL(url, base) : undefined;
       if (u?.origin !== new URL(base).origin) return undefined;
       const r = await http(u.href, { headers: await auth(), redirect: "manual", signal: AbortSignal.timeout(10_000) }).catch(() => undefined);
-      const type = (r?.headers.get("content-type") ?? "").split(";")[0].trim();
-      if (!r?.ok || !/^image\/(png|jpeg|gif|webp|avif)$/.test(type) || Number(r.headers.get("content-length") ?? 0) > IMAGE_MAX) return undefined;
-      const bytes = Buffer.from(await r.arrayBuffer());
-      return bytes.length > IMAGE_MAX ? undefined : `data:${type};base64,${bytes.toString("base64")}`;
+      if (!r) return undefined;
+      const type = (r.headers.get("content-type") ?? "").split(";")[0].trim();
+      if (!r.ok || !r.body || !/^image\/(png|jpeg|gif|webp|avif)$/.test(type) || Number(r.headers.get("content-length") ?? 0) > IMAGE_MAX) {
+        await r.body?.cancel().catch(() => {});
+        return undefined;
+      }
+      // Counted while it streams: a body without content-length is cut off at the limit.
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      const reader = r.body.getReader();
+      try {
+        for (let part = await reader.read(); !part.done; part = await reader.read()) {
+          size += part.value.byteLength;
+          if (size > IMAGE_MAX) {
+            await reader.cancel().catch(() => {});
+            return undefined;
+          }
+          chunks.push(part.value);
+        }
+      } catch {
+        return undefined;
+      }
+      return `data:${type};base64,${Buffer.concat(chunks).toString("base64")}`;
     },
     // Always a draft: a new post never goes live from Rigora without a click on Publiceren.
     create: (data: Record<string, unknown>): Promise<PayloadDoc> => own.create(data),

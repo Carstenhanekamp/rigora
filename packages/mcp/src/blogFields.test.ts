@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { cleanExtra, listMedia, mappingOf, readBlog, readChoices, readMedia, readPost, saveAlt, savePost } from "./blog.ts";
+import { blogDraftAnswer, cleanExtra, formatPost, listMedia, mappingOf, readBlog, readChoices, readMedia, readPost, saveAlt, saveDraft, savePost } from "./blog.ts";
 
 // Plan 0042: category, tags, author and featured image of a post, on a recorded Payload.
 const fixture = (name: string) => JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "..", "fixtures", "payload", name), "utf8"));
@@ -33,7 +33,7 @@ const collections: Collection[] = [
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 function fakePayload() {
   const calls: { method: string; url: string; auth?: string; body?: any }[] = [];
-  let post: any = { ...fixture("post.json"), categories: [{ id: 2, title: "Facturatie" }], tags: ["portaal"], authors: [1], heroImage: 5 };
+  let post: any = { ...fixture("post.json"), categories: [{ id: 2, title: "Facturatie" }], tags: ["portaal"], authors: [1], heroImage: 5, category: "oud" };
   let media: any = { id: 5, filename: "hero.png", width: 1600, height: 700, alt: "", url: "/api/media/file/hero.png", sizes: { thumbnail: { url: "/api/media/file/hero-300x130.png" } }, updatedAt: "2026-12-01T10:00:00.000Z" };
   const http: Http = async (url, init) => {
     const auth = (init?.headers as Record<string, string>)?.Authorization;
@@ -54,6 +54,8 @@ function fakePayload() {
     if (u.pathname === "/api/media/5" && init?.method === "PATCH") return json(200, { doc: (media = { ...media, ...body, updatedAt: "2026-12-14T11:00:00.000Z" }) });
     if (u.pathname === "/api/media/5") return json(200, media);
     if (u.pathname === "/api/media/file/hero-300x130.png") return new Response(PNG, { status: 200, headers: { "Content-Type": "image/png" } });
+    if (u.pathname === "/api/media/file/moved.png") return new Response(null, { status: 302, headers: { Location: "https://evil.example/x.png" } });
+    if (u.pathname === "/api/media/file/huge.png") return new Response(new ReadableStream({ pull: (c) => c.enqueue(new Uint8Array(1024 * 1024)) }), { status: 200, headers: { "Content-Type": "image/png" } });
     if (u.pathname === "/api/media/file/page.svg") return new Response("<svg/>", { status: 200, headers: { "Content-Type": "image/svg+xml" } });
     return json(404, { errors: [{ message: "Not Found" }] });
   };
@@ -93,6 +95,34 @@ it("reads the extras with the post and saves only what changed, with the post's 
   // Vervangen: another media doc, an id only.
   await savePost(root, collections, "12", { fields: { ...saved.fields, extra: { ...saved.fields.extra, heroImage: 6 } }, base: saved.updatedAt, publish: false }, secret, http);
   expect(calls.at(-1)?.body).toEqual({ heroImage: 6, _status: "draft" });
+});
+
+it("never blocks a save on a stored value that no longer fits, and checks only changed values", async () => {
+  const root = project();
+  const { http, calls } = fakePayload();
+  // category is now an editable select whose options no longer hold the stored "oud".
+  const now = collections.map((c) => (c.slug === "posts" ? { ...c, fields: c.fields.map((f) => (f.name === "category" ? { name: "category", type: "select", options: ["nieuws"] } : f)) } : c));
+  const post = await readPost(root, now, "12", secret, http);
+  expect(post.fields.extra?.category).toBe("oud");
+  const saved = await savePost(root, now, "12", { fields: { ...post.fields, title: "Alleen de titel" }, base: post.updatedAt, publish: false }, secret, http);
+  expect(calls.at(-1)?.body).toEqual({ title: "Alleen de titel", _status: "draft" });
+  await expect(savePost(root, now, "12", { fields: { ...saved.fields, extra: { ...saved.fields.extra, category: "anders" } }, base: saved.updatedAt, publish: false }, secret, http)).rejects.toThrow("geen geldige waarde");
+  // An AI edit of the title alone saves too.
+  expect((await saveDraft(root, now, "12", { base: saved.updatedAt, title: "Weer anders" }, secret, http)).changed).toEqual(["title"]);
+});
+
+it("lets rigora_blog show and rigora_blog_draft set category, tags and author, never the featured image", async () => {
+  const root = project();
+  const { http, calls } = fakePayload();
+  const post = await readPost(root, collections, "12", secret, http);
+  expect(formatPost(post).split("\n")).toContain("Fields: categories 2 · tags portaal · authors 1 · heroImage 5");
+  const answer = await blogDraftAnswer(root, collections, { post: "12", base: post.updatedAt, extra: { categories: [3], tags: ["portaal", "nieuw"] } }, secret, http);
+  expect(answer).toMatch(/^Saved draft \(categories, tags\)/);
+  expect(calls.at(-1)?.body).toEqual({ categories: [3], tags: ["portaal", "nieuw"], _status: "draft" });
+  const later = await readPost(root, collections, "12", secret, http);
+  await expect(saveDraft(root, collections, "12", { base: later.updatedAt, extra: { heroImage: 6 } }, secret, http)).rejects.toThrow("featured image");
+  await expect(saveDraft(root, collections, "12", { base: later.updatedAt, extra: { categories: "drop table" } }, secret, http)).rejects.toThrow("geen geldige waarde");
+  expect(await blogDraftAnswer(root, collections, { extra: { tags: ["x"] } }, secret, http)).toContain("extra is for editing");
 });
 
 it("refuses read-only, hidden and unknown fields, and values that do not fit the field", async () => {
@@ -135,6 +165,12 @@ it("reads the featured image with its thumbnail only from the same Payload", asy
   expect(calls.some((c) => c.url.startsWith("https://cdn.example.com"))).toBe(false);
   setMedia({ thumbnailURL: null, url: "/api/media/file/page.svg" });
   expect((await readMedia(root, collections, "5", secret, http)).thumb).toBeUndefined();
+  // A redirect is not followed; a body past 3 MB without content-length is cut off; other hosts in disguise are not asked.
+  for (const url of ["/api/media/file/moved.png", "/api/media/file/huge.png", "//evil.example/x.png", "http://localhost:3005@evil.example/x.png"]) {
+    setMedia({ url });
+    expect((await readMedia(root, collections, "5", secret, http)).thumb).toBeUndefined();
+  }
+  expect(calls.some((c) => c.url.includes("evil.example"))).toBe(false);
 
   expect(await listMedia(root, collections, "team", secret, http)).toEqual([{ value: 5, label: "hero.png" }, { value: 6, label: "team.jpg" }]);
   expect(calls.at(-1)?.url).toContain("where%5Bfilename%5D%5Blike%5D=team");

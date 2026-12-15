@@ -441,6 +441,10 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         excerpt: z.string().optional(),
         description: z.string().optional().describe("Meta description"),
         body: z.string().optional().describe("The whole body as Markdown"),
+        extra: z
+          .record(z.string(), z.union([z.string(), z.number(), z.array(z.union([z.string(), z.number()])), z.null()]))
+          .optional()
+          .describe("Category, tags or author when editing, by field name as rigora_blog shows them under Fields: ids of related records, select values or tags; not the featured image"),
       },
     },
     async ({ path, ...input }) => {

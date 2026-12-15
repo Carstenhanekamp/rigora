@@ -180,6 +180,8 @@ export async function savePost(root: string, collections: Collection[], id: stri
   for (const [k, v] of Object.entries(f.extra ?? {})) {
     const e = m.extras?.find((x) => x.name === k);
     if (!e) throw new Error(`${humanize(k)} kan hier niet worden bewerkt; open de post in Payload`);
+    // Only a changed value is checked and sent: a stored value that no longer fits (an old option) never blocks a save.
+    if (JSON.stringify(v) === JSON.stringify(now.extra?.[k])) continue;
     const value = cleanExtra(e, v);
     if (JSON.stringify(value) !== JSON.stringify(now.extra?.[k])) data[k] = value;
   }
@@ -313,11 +315,18 @@ export async function saveDraft(
   secret?: PayloadSecret,
   http?: Http,
 ): Promise<{ post: BlogPostDetail; changed: string[] }> {
-  const { base, ...given } = change;
+  const { base, extra, ...given } = change;
   const now = await readPost(root, collections, id, secret, http);
   const fields: BlogFields = { ...now.fields };
   for (const k of ["title", "slug", "excerpt", "description", "body"] as const) if (typeof given[k] === "string" && now.fields[k] !== undefined) fields[k] = given[k]!;
-  const changed = (Object.keys(fields) as (keyof BlogFields)[]).filter((k) => fields[k] !== now.fields[k]);
+  // Category, tags and author by field name, checked by savePost; the featured image only on the Blog screen.
+  const image = postsCollection(collections) && mappingOf(postsCollection(collections)!).extras?.find((e) => e.role === "image")?.name;
+  if (extra && image && image in extra) throw new Error(`${image} is the featured image; pick it on Rigora's Blog screen.`);
+  if (extra) fields.extra = { ...now.fields.extra, ...extra };
+  const changed = [
+    ...(["title", "slug", "excerpt", "description", "body"] as const).filter((k) => fields[k] !== now.fields[k]),
+    ...Object.keys(extra ?? {}).filter((k) => JSON.stringify(fields.extra?.[k]) !== JSON.stringify(now.fields.extra?.[k])),
+  ];
   if (!changed.length) return { post: now, changed };
   return { post: await savePost(root, collections, id, { fields, base, publish: false }, secret, http), changed };
 }
@@ -335,6 +344,7 @@ export async function blogDraftAnswer(
   if (!c) return formatBlog({ state: "none" });
   if (await schedules(root, c)) return `${c.slug} uses scheduled publishing, so a draft could go live without a click; edit it on Rigora's Blog screen.`;
   const { post, base, template, ...fields } = input;
+  if (!post && fields.extra) return "extra is for editing: create the draft first, then pass post, base and extra.";
   if (!post) {
     const t = (await readTemplates(root)).find((x) => x.name === (template ?? "artikel"));
     if (t && needsTitle(t) && !fields.title?.trim()) return `Template ${t.name} has only an example title ("${t.title}"); pass title.`;
@@ -377,6 +387,7 @@ export function formatPost(p: BlogPostDetail): string {
     `${line(p.title)} · ${p.status ?? "no drafts"} · ${line(p.slug ?? p.id, 80)} · updatedAt ${p.updatedAt}`,
     ...(p.fields.excerpt ? [`Excerpt: ${line(p.fields.excerpt, 400)}`] : []),
     ...(p.fields.description !== undefined ? [`Meta description: ${line(p.fields.description, 400) || "(empty)"}`] : []),
+    ...(p.fields.extra ? [`Fields: ${Object.entries(p.fields.extra).map(([k, v]) => `${k} ${line((Array.isArray(v) ? v.slice(0, 10).join(", ") : (v ?? "")) || "(empty)", 200)}`).join(" · ")}`] : []),
     `Checks: SEO ${blogScore(p.checks, "seo")}, GEO ${blogScore(p.checks, "geo")}${open.length ? "" : ", all fine"}`,
     ...open.map((k) => `  ${k.state === "bad" ? "problem" : "warning"}  ${k.group}  ${line(k.text)}`),
     "",

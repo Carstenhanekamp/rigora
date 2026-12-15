@@ -6,7 +6,8 @@ import type { Field } from "@rigora/protocol";
 // shown read only, to edit in Payload's admin.
 const EDITABLE = ["text", "textarea", "number", "checkbox", "select", "date", "email"];
 // shortcut: a select with hasMany is read only; add a multi-select when a project needs it.
-export const editable = (f: Field) => EDITABLE.includes(f.type) && !f.list;
+// Fields that are read only or hidden in the collection config are never edited here either.
+export const editable = (f: Field) => EDITABLE.includes(f.type) && !f.list && !f.readOnly && !f.hidden;
 
 const SIMPLE = ["text", "email", "number", "select", "date", "checkbox"];
 

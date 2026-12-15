@@ -11,8 +11,9 @@ type Target = { id: ContentTarget; url: string };
 type Load<T> = { state: "loading" } | { state: "ready"; value: T } | { state: "error"; message: string };
 
 const targetLabel: Record<ContentTarget, string> = { local: "Lokaal", production: "Productie", staging: "Staging" };
-// Unsaved edits per project, environment, collection and record survive a page switch (not a restart).
-const edits = new Map<string, Record<string, unknown>>();
+// Unsaved edits per project, environment, collection and record survive a page switch (not a restart), with the
+// record's updatedAt when the edit started: a save after someone else's change is refused, also after a reread.
+const edits = new Map<string, { values: Record<string, unknown>; base?: string }>();
 
 const card = "rounded-(--radius-md) border border-line bg-bg";
 const input = "h-(--size-input) w-full rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4";
@@ -22,13 +23,23 @@ const day = (iso: unknown) => (typeof iso === "string" && iso ? new Date(iso).to
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 // The dev server shares the Blog screen's login. A hosted Payload has its own per address, so a changed address never gets an old login.
 const keyName = (project: Project, t: Target) => payloadKeyName(t.id === "local" ? project.path : `${project.path}\n${t.url}`);
+// A hosted address comes from a file in the repo, so the user confirms it once on this computer before a login is asked or sent.
+const TRUST = "rigora.payloadHosts";
+const trusted = (url: string) => {
+  try {
+    return (JSON.parse(localStorage.getItem(TRUST) ?? "[]") as string[]).includes(url);
+  } catch {
+    return false;
+  }
+};
+const trust = (url: string) => localStorage.setItem(TRUST, JSON.stringify([...(JSON.parse(localStorage.getItem(TRUST) ?? "[]") as string[]).filter((u) => u !== url), url]));
 
 // Board Content: the records of the project's own Payload, on the dev server, production or staging (plan 0034).
 export function ContentPage({ project, index }: { project: Project; index?: IndexStatus }) {
   const [targets, setTargets] = useState<Target[]>();
   const [target, setTarget] = useState<ContentTarget>("local");
   const [load, setLoad] = useState<Load<Content>>({ state: "loading" });
-  const [secret, setSecret] = useState<Secret>();
+  const [login, setLogin] = useState<{ url: string; value: Secret }>(); // a login only goes to the address it was given for
   const [keychain, setKeychain] = useState<string>();
   const [slug, setSlug] = useState<string>();
   const [page, setPage] = useState(1);
@@ -43,28 +54,35 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   const tickets = useRef({ content: 0, list: 0, record: 0 });
   const ready = index?.state === "ready";
   const current = targets?.find((t) => t.id === target);
+  const where = () => ({ target, url: current?.url, secret: current && login?.url === current.url ? login.value : undefined });
+  // The address changed under an open screen (a pull, a branch switch): start over, so the login is asked for the new one.
+  const moved = (message: string) => /adres van Payload is gewijzigd/.test(message) && (setLoad({ state: "error", message }), true);
 
   const fetchContent = async (t: Target) => {
     const mine = ++tickets.current.content;
     setLoad({ state: "loading" });
     try {
-      const stored = await invoke<string | null>("secret_get", { name: await keyName(project, t) }).then(
-        (v) => (setKeychain(undefined), v),
-        (e) => (setKeychain(`Sleutelhanger niet bereikbaar: ${String(e)}`), null),
-      );
+      const stored =
+        t.id !== "local" && !trusted(t.url)
+          ? null
+          : await invoke<string | null>("secret_get", { name: await keyName(project, t) }).then(
+              (v) => (setKeychain(undefined), v),
+              (e) => (setKeychain(`Sleutelhanger niet bereikbaar: ${String(e)}`), null),
+            );
       let s: Secret | undefined;
       try {
         s = stored ? (JSON.parse(stored) as Secret) : undefined;
       } catch {} // not ours: sign in again
-      const content = await call<Content | null>("content.get", { target: t.id, secret: s });
+      const content = await call<Content | null>("content.get", { target: t.id, url: t.url, secret: s });
       if (mine !== tickets.current.content || !content) return; // null: the index is not ready yet; it is asked again then
-      setSecret(s);
+      setLogin(s && { url: t.url, value: s });
       setLoad({ state: "ready", value: content });
     } catch (error) {
       if (mine === tickets.current.content) setLoad({ state: "error", message: (error as Error).message });
     }
   };
-  const start = () =>
+  const start = () => (
+    setLoad({ state: "loading" }),
     call<Target[]>("content.targets").then(
       (list) => {
         setTargets(list);
@@ -73,7 +91,8 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
         fetchContent(t);
       },
       (e) => setLoad({ state: "error", message: (e as Error).message }),
-    );
+    )
+  );
   useEffect(() => {
     if (ready) start();
     else if (index?.state === "error") setLoad({ state: "error", message: index.message });
@@ -90,41 +109,42 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   }, [query]);
 
   const fetchList = () => {
-    if (!col || !secret) return;
+    if (!col || !login) return;
     const mine = ++tickets.current.list;
     setList({ state: "loading" });
-    call<ContentPage>("content.list", { target, secret, collection: col.slug, page, search }).then(
+    call<ContentPage>("content.list", { ...where(), collection: col.slug, page, search }).then(
       (p) => mine === tickets.current.list && setList({ state: "ready", value: p }),
-      (e) => mine === tickets.current.list && setList({ state: "error", message: (e as Error).message }),
+      (e) => mine === tickets.current.list && !moved((e as Error).message) && setList({ state: "error", message: (e as Error).message }),
     );
   };
-  useEffect(fetchList, [col?.slug, page, search, secret, target]);
+  useEffect(fetchList, [col?.slug, page, search, login, target]);
 
   const rows = list.state === "ready" ? list.value.docs : [];
   const shown = selected ?? (rows[0] ? String(rows[0].id) : undefined);
   const key = col && shown ? [project.path, target, col.slug, shown].join("\0") : "";
-  const changes = edits.get(key) ?? {};
+  const draft = edits.get(key);
+  const changes = draft?.values ?? {};
   const dirty = Object.keys(changes).length > 0;
 
   const fetchRecord = () => {
-    if (!col || !shown || !secret) return;
+    if (!col || !shown || !login) return;
     const mine = ++tickets.current.record;
     setFailed(undefined);
     if (shown === "new") return setRecord({ state: "ready", value: { id: "" } });
     setRecord({ state: "loading" });
-    call<ContentDoc>("content.record", { target, secret, collection: col.slug, id: shown }).then(
+    call<ContentDoc>("content.record", { ...where(), collection: col.slug, id: shown }).then(
       (d) => mine === tickets.current.record && setRecord({ state: "ready", value: d }),
-      (e) => mine === tickets.current.record && setRecord({ state: "error", message: (e as Error).message }),
+      (e) => mine === tickets.current.record && !moved((e as Error).message) && setRecord({ state: "error", message: (e as Error).message }),
     );
   };
-  useEffect(fetchRecord, [col?.slug, shown, secret, target]);
+  useEffect(fetchRecord, [col?.slug, shown, login, target]);
 
   const doc = record.state === "ready" ? record.value : undefined;
   const value = (f: Field) => (f.name in changes ? changes[f.name] : doc?.[f.name]);
   const edit = (name: string, v: unknown) => {
     const next = { ...changes, [name]: v };
     if (JSON.stringify(v ?? null) === JSON.stringify(doc?.[name] ?? null)) delete next[name];
-    if (Object.keys(next).length) edits.set(key, next);
+    if (Object.keys(next).length) edits.set(key, { values: next, base: draft ? draft.base : doc?.updatedAt });
     else edits.delete(key);
     rerender((n) => n + 1);
   };
@@ -136,7 +156,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
     setFailed(undefined);
     try {
       const isNew = shown === "new";
-      const saved = await call<ContentDoc>("content.save", { target, secret, collection: col.slug, ...(isNew ? {} : { id: shown, base: doc.updatedAt }), values: changes });
+      const saved = await call<ContentDoc>("content.save", { ...where(), collection: col.slug, ...(isNew ? {} : { id: shown, base: draft?.base }), values: changes });
       edits.delete(key);
       setRecord({ state: "ready", value: saved });
       if (isNew) {
@@ -146,7 +166,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
         else (setPage(1), setQuery(""));
       } else setList((l) => (l.state === "ready" ? { state: "ready", value: { ...l.value, docs: l.value.docs.map((d) => (String(d.id) === shown ? { ...d, ...saved } : d)) } } : l));
     } catch (error) {
-      setFailed((error as Error).message);
+      if (!moved((error as Error).message)) setFailed((error as Error).message);
     } finally {
       setBusy(false);
     }
@@ -171,6 +191,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   const open = (id?: string) => current && col && invoke("open_url", { url: `${current.url}/admin/collections/${encodeURIComponent(col.slug)}/${id ? encodeURIComponent(id) : "create"}` }).catch((e) => setFailed(String(e)));
 
   const signedIn = content?.state === "ready" && content.signedIn;
+  const on = target === "local" ? "" : ` op ${targetLabel[target].toLowerCase()}`; // a save on a hosted Payload says where
   return (
     <>
       <TopBar crumbs={[project.name, "Content"]} detail={`Payload · ${targetLabel[target].toLowerCase()}`}>
@@ -183,6 +204,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
         {signedIn && col && (
           <Button variant="primary" onPress={() => setSelected("new")}>
             Nieuwe {lower(col.singular)}
+            {on}
           </Button>
         )}
       </TopBar>
@@ -194,7 +216,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
       ) : load.state === "error" ? (
         <Panel title="Content">
           <PanelState error title="De content kon niet worden gelezen" text={load.message}>
-            <Button onPress={() => (current ? fetchContent(current) : start())}>Opnieuw</Button>
+            <Button onPress={start}>Opnieuw</Button>
           </PanelState>
         </Panel>
       ) : content!.state === "none" ? (
@@ -209,20 +231,33 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
             <Button onPress={() => fetchContent(current!)}>Opnieuw</Button>
           </PanelState>
         </Panel>
+      ) : target !== "local" && !trusted(content!.url) ? (
+        <Panel title="Content">
+          <PanelState title={`${targetLabel[target]} op ${content!.url}`} text="Dit adres komt uit de Hosting-instellingen van het project. Vertrouw je het, dan vraagt Rigora je Payload-login voor dit adres.">
+            <Button variant="primary" onPress={() => (trust(content!.url), rerender((n) => n + 1))}>
+              Adres vertrouwen
+            </Button>
+          </PanelState>
+        </Panel>
       ) : content!.state === "login" || !signedIn ? (
         <Panel title="Content">
           <Login
             url={content!.url}
             message={keychain ?? (content!.state === "login" ? content!.message : undefined)}
             onLogin={async (s) => {
-              const answer = await call<Content | null>("content.get", { target, secret: s });
+              // The login belongs to this target and address; a switch or reload during the sign-in drops it.
+              const mine = tickets.current.content;
+              const t = current!;
+              const answer = await call<Content | null>("content.get", { target: t.id, url: t.url, secret: s });
+              if (mine !== tickets.current.content) return;
               if (answer?.state !== "ready") return answer?.state === "login" ? (answer.message ?? "Payload vraagt nog steeds om in te loggen") : "Payload antwoordt niet meer";
               // Signed in either way; a keychain that refuses only means signing in again next time.
-              await invoke("secret_set", { name: await keyName(project, current!), value: JSON.stringify(s) }).then(
+              await invoke("secret_set", { name: await keyName(project, t), value: JSON.stringify(s) }).then(
                 () => setKeychain(undefined),
                 (e) => setKeychain(`Niet bewaard in de sleutelhanger: ${String(e)}`),
               );
-              setSecret(s);
+              if (mine !== tickets.current.content) return;
+              setLogin({ url: t.url, value: s });
               setLoad({ state: "ready", value: answer });
             }}
           />
@@ -275,6 +310,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                   <PanelState title={`Nog geen ${lower(col.label)}`} text="Een nieuw record verschijnt hier na Opslaan.">
                     <Button variant="primary" onPress={() => setSelected("new")}>
                       Nieuwe {lower(col.singular)}
+                      {on}
                     </Button>
                   </PanelState>
                 )
@@ -363,7 +399,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                   )}
                   <div className="flex flex-wrap gap-2">
                     <Button variant="primary" isDisabled={!dirty || busy} onPress={save}>
-                      Opslaan
+                      Opslaan{on}
                     </Button>
                     {dirty && shown !== "new" && <Button onPress={restore}>Herstellen</Button>}
                     <Button onPress={() => open(shown === "new" ? undefined : shown)}>Open in Payload</Button>
@@ -389,7 +425,7 @@ function FieldInput({ field: f, value, old, onChange }: { field: Field; value: u
       <div>
         <div className={label}>
           <span>{name}</span>
-          <span className="text-fg-3">in Payload</span>
+          <span className="text-fg-3">{f.readOnly ? "alleen lezen" : "in Payload"}</span>
         </div>
         <div className="min-h-(--size-input) truncate rounded-(--radius-sm) bg-surface px-2.5 py-1 text-(length:--text-ui) text-fg-2">{cellText(f, value) || "Leeg"}</div>
       </div>

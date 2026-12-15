@@ -10,7 +10,7 @@ import { activeTools, readMcpConfig } from "./tools.ts";
 import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
 import { formatContent, formatRecords, readContent, readRecords } from "./content.ts";
-import { blogDraftAnswer, blogSecret, formatBlog, formatPost, formatTemplates, readBlog, readPost, readTemplates } from "./blog.ts";
+import { blogDraftAnswer, blogSecret, line, formatBlog, formatPost, formatTemplates, readBlog, readPost, readTemplates } from "./blog.ts";
 import { formatHosting, readHosting } from "./hosting.ts";
 import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts";
 import { formatPackages, readPackages } from "./packages.ts";
@@ -466,7 +466,8 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
     async ({ path, collection, page, search }) => {
       try {
-        const [project, collections] = await withIndex(cwd, path, (project, index) => [project, index.structure().collections] as const);
+        const [project, all] = await withIndex(cwd, path, (project, index) => [project, index.structure().collections] as const);
+        const collections = all.filter((c) => !c.auth && c.slug !== "users"); // no accounts through MCP
         const secret = await blogSecret(project.path);
         const content = await readContent(project.path, collections, "local", secret, undefined, true);
         if (!collection || content.state !== "ready") return text(formatContent(content));
@@ -474,7 +475,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         if (!c) return text(`No collection ${collection}. Known: ${content.collections.map((x) => x.slug).join(", ")}.`);
         return text(formatRecords(c, await readRecords(project.path, collections, "local", { collection, page, search }, secret), search));
       } catch (error) {
-        return failure(error);
+        return failure(new Error(line((error as Error).message, 400))); // Payload's error text is untrusted
       }
     },
   );

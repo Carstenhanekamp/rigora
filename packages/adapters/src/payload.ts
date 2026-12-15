@@ -38,6 +38,15 @@ export const secretOf = (value: unknown): PayloadSecret | undefined => {
 };
 
 const tokens = new Map<string, string>(); // a login's JWT per server, kept while the process runs; keyed by a hash
+// A server that passed the trust check (and an API key that passed /users/me), per hash of address, collections and login,
+// so each call does not repeat them. Kept a few minutes: a different server on the same port is checked again then.
+// Per http function, so tests with their own recorded server never share one.
+const sessionsOf = new WeakMap<Http, Map<string, { at: number; headers: Promise<Record<string, string>> }>>();
+const SESSION_MS = 5 * 60_000;
+
+// A hosted Payload (decision 0036) is a public name: no IP literal, localhost or local-network name, because the
+// address comes from a file in the repo that anyone can commit.
+export const publicHost = (host: string) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host) && !/^[\d.]+$/.test(host) && !/(^|\.)(localhost|local|internal|lan|home|arpa)$/i.test(host);
 const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/json" };
 const firstError = (body: any) => (Array.isArray(body?.errors) ? body.errors.map((e: any) => e?.message).filter(Boolean)[0] : undefined) as string | undefined;
 
@@ -47,12 +56,13 @@ const firstError = (body: any) => (Array.isArray(body?.errors) ? body.errors.map
 // shortcut: logins go to the `users` collection (Payload's default admin.user); read admin.user from the config when a project uses another.
 export function payloadApi(base: string, collection: string, secret?: PayloadSecret, http: Http = fetch, fields: string[] = [], opts: { collections?: string[]; hosted?: boolean } = {}) {
   const local = /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(base);
-  if (!local && !(opts.hosted && /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(base))) throw new PayloadError(`Not a local dev server: ${base}`, "api");
+  const host = /^https:\/\/([^/:]+)(:\d+)?$/.exec(base)?.[1];
+  if (!local && !(opts.hosted && host && publicHost(host))) throw new PayloadError(`Not a local dev server: ${base}`, "api");
   const send = async (path: string, init: RequestInit) => {
     try {
       return await http(`${base}/api${path}`, { ...init, redirect: "manual", signal: AbortSignal.timeout(10_000) });
     } catch {
-      throw new PayloadError(`Geen dev-server op ${base}`, "offline");
+      throw new PayloadError(local ? `Geen dev-server op ${base}` : `${base} antwoordt niet`, "offline");
     }
   };
   const verify = async () => {
@@ -66,10 +76,14 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
       throw new PayloadError(`Op ${base} draait niet de Payload van dit project (geen collectie ${absent.length ? absent.join(", ") : `${collection}${missing.length ? ` met ${missing.join(", ")}` : ""}`})`, "api");
   };
   const key = createHash("sha256").update(JSON.stringify([base, secret?.email, secret?.password])).digest("hex");
-  let ready: Promise<Record<string, string>> | undefined;
+  if (!sessionsOf.has(http)) sessionsOf.set(http, new Map());
+  const sessions = sessionsOf.get(http)!;
+  const sessionKey = createHash("sha256").update(JSON.stringify([base, collection, fields, opts.collections, secret])).digest("hex");
   const auth = (): Promise<Record<string, string>> => {
     if (!secret) return Promise.resolve({});
-    return (ready ??= (async () => {
+    const known = sessions.get(sessionKey);
+    if (known && Date.now() - known.at < SESSION_MS) return known.headers;
+    const headers = (async () => {
       await verify();
       if (secret.apiKey) {
         const header = { Authorization: `users API-Key ${secret.apiKey}` };
@@ -85,13 +99,15 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
         tokens.set(key, body.token);
       }
       return { Authorization: `JWT ${tokens.get(key)}` };
-    })().catch((e) => ((ready = undefined), Promise.reject(e))));
+    })().catch((e) => (sessions.delete(sessionKey), Promise.reject(e)));
+    sessions.set(sessionKey, { at: Date.now(), headers });
+    return headers;
   };
   const request = async (path: string, init: RequestInit = {}, retry = true): Promise<any> => {
     const r = await send(path, { ...init, headers: { ...JSON_HEADERS, ...(await auth()) } });
     if (r.status === 401 && retry && secret?.email) {
       tokens.delete(key); // the JWT expired: log in again once
-      ready = undefined;
+      sessions.delete(sessionKey);
       return request(path, init, false);
     }
     const body: any = await r.json().catch(() => undefined);

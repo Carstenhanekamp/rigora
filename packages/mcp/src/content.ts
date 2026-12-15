@@ -1,4 +1,4 @@
-import { devUrl, payloadApi, PayloadError, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
+import { devUrl, payloadApi, PayloadError, publicHost, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
 import type { Collection, Content, ContentCollection, ContentDoc, ContentPage, ContentTarget, Field } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,20 +11,28 @@ import { readEnvironments } from "./hosting.ts";
 
 export const PAGE_SIZE = 50;
 
-// The dev server first, then production and staging when Hosting has an https address for them.
+// The dev server first, then production and staging when Hosting has an https address with a public name for them.
 export async function contentTargets(root: string): Promise<{ id: ContentTarget; url: string }[]> {
   const local = devUrl(await readFile(join(root, "package.json"), "utf8").catch(() => "{}"));
-  const hosted = (await readEnvironments(root).catch(() => []))
-    .flatMap((e) => ((e.kind === "production" || e.kind === "staging") && e.url && /^https:\/\//.test(e.url) && URL.canParse(e.url) ? [{ id: e.kind as ContentTarget, url: new URL(e.url).origin }] : []))
-    .sort((a, b) => (a.id === "production" ? -1 : b.id === "production" ? 1 : 0));
-  return [{ id: "local", url: local }, ...hosted];
+  const out: { id: ContentTarget; url: string }[] = [{ id: "local", url: local }];
+  for (const kind of ["production", "staging"] as const) {
+    const e = (await readEnvironments(root).catch(() => [])).find((x) => x.kind === kind && x.url && /^https:\/\//.test(x.url) && URL.canParse(x.url) && publicHost(new URL(x.url).hostname));
+    if (e) out.push({ id: kind, url: new URL(e.url!).origin });
+  }
+  return out;
 }
 
-async function connect(root: string, collections: Collection[], target: ContentTarget, secret?: PayloadSecret, http?: Http) {
+// Where a call goes: a target, and from the screen also the address its login belongs to. When the address in
+// package.json or Hosting changed since, the login is not sent (it was given for the old address).
+export type ContentWhere = ContentTarget | { id: ContentTarget; url: string };
+
+async function connect(root: string, collections: Collection[], where: ContentWhere, secret?: PayloadSecret, http?: Http) {
   const list = collections.filter((c) => !c.global);
   if (!list.length) return undefined;
+  const target = typeof where === "string" ? where : where.id;
   const t = (await contentTargets(root)).find((x) => x.id === target);
   if (!t) throw new Error(`Geen ${target === "production" ? "productie" : "staging"}-adres met https in Hosting`);
+  if (typeof where === "object" && where.url !== t.url) throw new Error("Het adres van Payload is gewijzigd; log opnieuw in");
   // Before a login is sent, the server must list every collection of this project.
   const api = payloadApi(t.url, list[0].slug, secret, http, [], { collections: list.map((c) => c.slug), hosted: target !== "local" });
   return { url: t.url, list, api };
@@ -40,8 +48,9 @@ async function describe(root: string, c: Collection): Promise<Omit<ContentCollec
   const head = end < 0 ? from : from.slice(0, end);
   const str = (key: string) => new RegExp(`\\b${key}\\s*:\\s*["'\`]([^"'\`\\n]+)["'\`]`).exec(head)?.[1];
   const label = str("plural") ?? humanize(c.slug);
-  const title = titleField(c.fields, str("useAsTitle"));
-  return { slug: c.slug, file: c.file, label, singular: str("singular") ?? label, title, columns: columnsOf(c.fields, title), fields: c.fields };
+  const fields = c.fields.filter((f) => !f.hidden); // Payload's API does not return them
+  const title = titleField(fields, str("useAsTitle"));
+  return { slug: c.slug, file: c.file, label, singular: str("singular") ?? label, title, columns: columnsOf(fields, title), fields };
 }
 
 // Only the fields the index knows, so nothing else Payload returns (auth fields, plugin data) leaves the sidecar.
@@ -52,8 +61,8 @@ const pick = (doc: PayloadDoc, fields: { name: string }[]): ContentDoc => {
 };
 
 // anonymous: also count without a login (MCP shows what Payload shows anyone); the screen asks for a login instead.
-export async function readContent(root: string, collections: Collection[], target: ContentTarget, secret?: PayloadSecret, http?: Http, anonymous = false): Promise<Content> {
-  const p = await connect(root, collections, target, secret, http);
+export async function readContent(root: string, collections: Collection[], where: ContentWhere, secret?: PayloadSecret, http?: Http, anonymous = false): Promise<Content> {
+  const p = await connect(root, collections, where, secret, http);
   if (!p) return { state: "none" };
   try {
     const access = await p.api.access(); // with a login: checks the server, then signs in
@@ -70,16 +79,16 @@ export async function readContent(root: string, collections: Collection[], targe
   }
 }
 
-async function collectionOf(root: string, collections: Collection[], target: ContentTarget, slug: string, secret?: PayloadSecret, http?: Http) {
-  const p = await connect(root, collections, target, secret, http);
+async function collectionOf(root: string, collections: Collection[], where: ContentWhere, slug: string, secret?: PayloadSecret, http?: Http) {
+  const p = await connect(root, collections, where, secret, http);
   const c = p?.list.find((x) => x.slug === slug);
   if (!p || !c) throw new Error(`Geen collectie ${slug}`);
   return { p, c: await describe(root, c), api: p.api.of(slug) };
 }
 
 // One page of 50, newest first, with only the shown fields. search: the title field contains the words.
-export async function readRecords(root: string, collections: Collection[], target: ContentTarget, q: { collection: string; page?: number; search?: string }, secret?: PayloadSecret, http?: Http): Promise<ContentPage> {
-  const { c, api } = await collectionOf(root, collections, target, q.collection, secret, http);
+export async function readRecords(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; page?: number; search?: string }, secret?: PayloadSecret, http?: Http): Promise<ContentPage> {
+  const { c, api } = await collectionOf(root, collections, where, q.collection, secret, http);
   const shown = [{ name: c.title }, ...c.columns];
   const text = q.search?.trim().slice(0, 100);
   const r = await api.page({
@@ -91,8 +100,8 @@ export async function readRecords(root: string, collections: Collection[], targe
   return { docs: (r.docs ?? []).map((d) => pick(d, shown)), total: Number(r.totalDocs ?? 0), page: Number(r.page ?? 1), pages: Number(r.totalPages ?? 1) };
 }
 
-export async function readRecord(root: string, collections: Collection[], target: ContentTarget, q: { collection: string; id: string }, secret?: PayloadSecret, http?: Http): Promise<ContentDoc> {
-  const { c, api } = await collectionOf(root, collections, target, q.collection, secret, http);
+export async function readRecord(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; id: string }, secret?: PayloadSecret, http?: Http): Promise<ContentDoc> {
+  const { c, api } = await collectionOf(root, collections, where, q.collection, secret, http);
   return pick(await api.get(q.id), c.fields);
 }
 
@@ -128,12 +137,12 @@ export function cleanValue(f: Field, v: unknown): unknown {
 export async function saveRecord(
   root: string,
   collections: Collection[],
-  target: ContentTarget,
+  where: ContentWhere,
   change: { collection: string; id?: string; values: Record<string, unknown>; base?: string },
   secret?: PayloadSecret,
   http?: Http,
 ): Promise<ContentDoc> {
-  const { p, c, api } = await collectionOf(root, collections, target, change.collection, secret, http);
+  const { p, c, api } = await collectionOf(root, collections, where, change.collection, secret, http);
   const fields = new Map(c.fields.filter(editable).map((f) => [f.name, f]));
   const data: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(change.values ?? {})) {
@@ -143,6 +152,7 @@ export async function saveRecord(
   }
   if (!change.id) return pick(await api.create(data, (await p.api.access())[c.slug]?.includes("_status") ?? false), c.fields);
   const doc = await api.get(change.id);
+  if (!doc.updatedAt) throw new Error("Dit record heeft geen wijzigingstijd (timestamps staat uit), dus Rigora kan niet zien of iemand anders het wijzigde. Bewerk het in Payload.");
   if (doc.updatedAt !== change.base) throw new Error("Dit record is intussen gewijzigd. Kopieer je wijziging, kies Herstellen en voeg hem opnieuw toe.");
   for (const k of Object.keys(data)) if (JSON.stringify(data[k]) === JSON.stringify(doc[k] ?? null)) delete data[k];
   if (!Object.keys(data).length) return pick(doc, c.fields);

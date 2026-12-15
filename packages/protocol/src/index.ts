@@ -42,6 +42,8 @@ export interface Field {
   required?: boolean;
   unique?: boolean;
   list?: boolean; // hasMany, or a Prisma list
+  readOnly?: boolean; // Payload admin.readOnly
+  hidden?: boolean; // Payload hidden or admin.hidden
 }
 
 export interface Collection {
@@ -49,6 +51,7 @@ export interface Collection {
   file: string;
   fields: Field[];
   global?: boolean; // a Payload global (GlobalConfig), not a collection
+  auth?: boolean; // a Payload auth collection (users and the like)
 }
 
 export interface IndexedFile {

@@ -1,4 +1,4 @@
-import type { Http } from "@rigora/adapters";
+import { payloadApi, publicHost, type Http } from "@rigora/adapters";
 import type { Collection } from "@rigora/protocol";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -188,4 +188,45 @@ it("edits dates in local days without moving them", () => {
   expect(new Date(fromDateInput("2026-01-02")!).getHours()).toBe(12);
   expect(fromDateInput("")).toBe(null);
   expect(dateInput("nope")).toBe("");
+});
+
+it("sends a login only to the address it was given for, and only to public hosted names", async () => {
+  const root = project([
+    { kind: "production", target: "vercel", url: "https://www.example.com" },
+    { kind: "staging", target: "vps", url: "https://10.0.0.5" },
+  ]);
+  const { http, calls } = fakePayload("https://www.example.com");
+  expect((await contentTargets(root)).map((t) => t.id)).toEqual(["local", "production"]); // an IP literal is no hosted Payload
+  await expect(readContent(root, collections, { id: "production", url: "https://old.example.com" }, secret, http)).rejects.toThrow("adres van Payload is gewijzigd");
+  expect(calls).toEqual([]);
+  expect(await readContent(root, collections, { id: "production", url: "https://www.example.com" }, secret, http)).toMatchObject({ state: "ready" });
+  for (const host of ["localhost", "127.0.0.1", "192.168.1.2", "intranet", "nas.local", "x.internal", "app.localhost"]) expect(publicHost(host)).toBe(false);
+  expect(publicHost("cms.example.co.uk")).toBe(true);
+  expect(() => payloadApi("https://192.168.1.2", "posts", secret, http, [], { hosted: true })).toThrow("Not a local dev server");
+  expect(await readContent(root, collections, "production", secret, fakePayload("https://elsewhere.example").http)).toEqual({ state: "offline", url: "https://www.example.com" });
+});
+
+it("checks the server once per login for a few minutes, not on every call", async () => {
+  const root = project();
+  const { http, calls } = fakePayload();
+  await readRecords(root, collections, "local", { collection: "customers" }, secret, http);
+  await readRecord(root, collections, "local", { collection: "customers", id: "7" }, secret, http);
+  expect(calls.filter((c) => c.url.endsWith("/api/access"))).toHaveLength(1); // the trust check before the first call only
+});
+
+it("refuses to save a record without updatedAt, and never edits read-only or hidden fields", async () => {
+  const root = project();
+  const { http } = fakePayload();
+  const plain: Http = async (url, init) => {
+    const r = await http(url, init);
+    if (new URL(url).pathname !== "/api/customers/7" || init?.method) return r;
+    const { updatedAt: _, ...doc } = (await r.json()) as Record<string, unknown>;
+    return new Response(JSON.stringify(doc), { status: 200 });
+  };
+  await expect(saveRecord(root, collections, "local", { collection: "customers", id: "7", values: { notes: "x" } }, secret, plain)).rejects.toThrow("geen wijzigingstijd");
+  const locked: Collection[] = [{ slug: "customers", file: "x.ts", fields: [{ name: "code", type: "text", readOnly: true }, { name: "token", type: "text", hidden: true }, { name: "name", type: "text" }] }, collections[1]];
+  await expect(saveRecord(root, locked, "local", { collection: "customers", id: "7", values: { code: "A" }, base: "2026-12-01T10:00:00.000Z" }, secret, http)).rejects.toThrow("kan hier niet worden bewerkt");
+  const content = await readContent(root, locked, "local", secret, http);
+  if (content.state !== "ready") throw new Error(content.state);
+  expect(content.collections[0].fields.map((f) => f.name)).toEqual(["code", "name"]); // hidden fields are not shown at all
 });

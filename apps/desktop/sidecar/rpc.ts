@@ -72,7 +72,8 @@ const blogCollections = () => {
   if (!index) throw new Error("De index is nog niet klaar");
   return index.structure().collections;
 };
-const targetOf = (params: any): ContentTarget => (params?.target === "production" || params?.target === "staging" ? params.target : "local");
+// The target and the address the UI's login belongs to; content.ts refuses when the address changed since.
+const targetOf = (params: any): { id: ContentTarget; url: string } => ({ id: params?.target === "production" || params?.target === "staging" ? params.target : "local", url: String(params?.url ?? "") });
 const memory = async (dir: string) => readMemory(dir, (await readHandled())[dir] ?? []);
 // Only items in the list can be read or written, so an id never reaches outside the project or the inbox.
 async function memoryItem(dir: string, id: unknown) {

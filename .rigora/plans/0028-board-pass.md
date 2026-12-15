@@ -1,6 +1,6 @@
 ---
 status: approved
-step: build
+step: done
 branch: fix/board-pass-project
 ---
 

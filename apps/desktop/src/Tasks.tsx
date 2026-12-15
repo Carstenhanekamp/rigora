@@ -1,7 +1,7 @@
 import type { ClaudeTask, Project, TaskCheck } from "@rigora/protocol";
 import { Button, PanelSkeleton } from "@rigora/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { claudeLink, continuePrompt, isOurs, newTaskId, taskPrompt } from "@rigora/mcp/task-prompt";
+import { claudeLink, continuePrompt, isOurs, isPackageIssue, isPackageTask, newTaskId, taskPrompt } from "@rigora/mcp/task-prompt";
 import { loadSettings } from "./appSettings.ts";
 import { openClaude, openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
@@ -13,6 +13,9 @@ export type TasksLoad = { state: "loading" } | { state: "ready"; tasks: ClaudeTa
 const POLL = 3000; // the MCP server writes the file from another process, so the app looks again every few seconds
 const ORDER: Record<ClaudeTask["state"], number> = { run: 0, check: 1, queue: 2, draft: 3, pr: 4, failed: 5, done: 6, stopped: 7 };
 export const STATE_LABEL: Record<ClaudeTask["state"], string> = { run: "Bezig", check: "Rigora controleert", queue: "In wachtrij", draft: "Jij bent aan zet", pr: "Klaar voor review", done: "Klaar", failed: "Mislukt", stopped: "Gestopt" };
+const labelOf = (t: ClaudeTask) => (t.merged ? "Gemerged" : STATE_LABEL[t.state]);
+// Merged but not in the user's folder: something to do, so above a failed task.
+const orderOf = (t: ClaudeTask) => (t.behind ? ORDER.pr : ORDER[t.state]);
 
 // Model and effort for the runs the sidecar starts (plan 0048); it cannot read the webview's storage.
 export const tellRunOptions = () => {
@@ -26,7 +29,7 @@ export function useTasks(project: Project) {
     () =>
       call<ClaudeTask[]>("tasks.get").then(
         (tasks) => {
-          const next = tasks.filter((t) => t.state !== "stopped").sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.updated - a.updated);
+          const next = tasks.filter((t) => t.state !== "stopped").sort((a, b) => orderOf(a) - orderOf(b) || b.updated - a.updated);
           // Same tasks: keep the old object, so the 3 s poll does not re-render the screen.
           setLoad((prev) => (prev.state === "ready" && JSON.stringify(prev.tasks) === JSON.stringify(next) ? prev : { state: "ready", tasks: next }));
         },
@@ -62,9 +65,24 @@ export function useTasks(project: Project) {
 
 // The task of an issue that is not finished (waiting, running, checked, a draft or failed), for the chip that replaces its Naar Claude button.
 // A failed one stays, so the issue does not look unsent; Opnieuw is in the Bij Claude list.
-export const taskOf = (load: TasksLoad, key: string) =>
-  load.state === "ready" ? load.tasks.find((t) => t.state !== "pr" && t.state !== "done" && t.state !== "stopped" && t.issues.includes(key)) : undefined;
-const chipLabel = { run: "Claude bezig", check: "Rigora controleert", draft: "Jij bent aan zet", queue: "In wachtrij", failed: "Claude mislukt" } as Partial<Record<ClaudeTask["state"], string>>;
+// A merged one stays until the user's folder has the merge, because the issues come from that folder. Not for leaks in a task
+// that was not about packages: it may have left them.
+export const taskOf = (load: TasksLoad, key: string | string[]) => {
+  const keys = [key].flat();
+  const open = (t: ClaudeTask, k: string) => (t.behind ? !isPackageIssue(k) || isPackageTask(t) : t.state !== "pr" && t.state !== "done" && t.state !== "stopped");
+  return load.state === "ready" ? load.tasks.find((t) => keys.some((k) => t.issues.includes(k) && open(t, k))) : undefined;
+};
+// Packages change together on one lockfile, so a second task waits until this one is merged or gone.
+export const packageTaskOf = (load: TasksLoad) => (load.state === "ready" ? load.tasks.find((t) => isPackageTask(t) && t.state !== "failed" && t.state !== "done" && t.state !== "stopped") : undefined);
+const missing = (t: ClaudeTask) => `nog niet in je map, haal ${t.behind} binnen`;
+// Why nothing of this list can be sent, for a button that is off.
+export const whyNot = (load: TasksLoad, keys: string[]) => {
+  const tasks = keys.flatMap((k) => taskOf(load, k) ?? []);
+  const merged = tasks.find((t) => t.behind);
+  if (tasks.some((t) => t.state === "failed")) return "De taak hiervoor is mislukt. Klik op Opnieuw.";
+  return merged ? `Gemerged, maar ${missing(merged)}.` : tasks.length ? "Alles is al naar Claude gestuurd." : "Er is niets te versturen.";
+};
+const chipLabel = { run: "Claude bezig", check: "Rigora controleert", draft: "Jij bent aan zet", queue: "In wachtrij", failed: "Claude mislukt", done: "Gemerged" } as Partial<Record<ClaudeTask["state"], string>>;
 // Mislukt: Opnieuw right on the issue, so it is not only in the Bij Claude list above a long list.
 export function TaskChip({ task, onRetry }: { task: ClaudeTask; onRetry?: (id: string) => Promise<unknown> }) {
   if (task.state === "failed" && onRetry)
@@ -75,7 +93,7 @@ export function TaskChip({ task, onRetry }: { task: ClaudeTask; onRetry?: (id: s
       </Button>
     );
   return (
-    <span className="flex min-w-26 shrink-0 items-center gap-2 text-(length:--text-sm) text-fg-2">
+    <span title={task.behind && `Gemerged, ${missing(task)}`} className="flex min-w-26 shrink-0 items-center gap-2 text-(length:--text-sm) text-fg-2">
       <TaskDot state={task.state} />
       {chipLabel[task.state]}
     </span>
@@ -110,7 +128,7 @@ export const checksOf = (t: ClaudeTask) => {
 const subOf = (t: ClaudeTask) =>
   (t.state === "check"
     ? [t.branch, t.note]
-    : [t.state !== "queue" && clientLabel(t.client), t.branch, t.state === "run" ? progress(t) : t.state === "queue" ? (t.note ?? "wacht tot Claude begint") : t.state === "failed" ? t.note : ago(t.updated), checksOf(t)]
+    : [t.state !== "queue" && clientLabel(t.client), t.branch, t.state === "run" ? progress(t) : t.state === "queue" ? (t.note ?? "wacht tot Claude begint") : t.state === "failed" ? t.note : ago(t.updated), t.behind && missing(t), checksOf(t)]
   )
     .filter(Boolean)
     .join(" · ");
@@ -168,7 +186,7 @@ export function TasksSection({ load, onStop, onRetry, onCheck }: { load: TasksLo
     </Button>
   );
   return (
-    <section aria-label="Bij Claude" className="overflow-hidden rounded-(--radius-md) border border-line bg-bg">
+    <section aria-label="Bij Claude" className="shrink-0 overflow-hidden rounded-(--radius-md) border border-line bg-bg">
       <div className="flex items-baseline gap-2 px-4 pt-3 pb-2">
         <h2 className="m-0 text-(length:--text-ui) font-semibold">Bij Claude</h2>
         <span className="text-(length:--text-sm) text-fg-2 tabular-nums">{summaryOf(tasks)}</span>
@@ -202,10 +220,10 @@ export function TasksSection({ load, onStop, onRetry, onCheck }: { load: TasksLo
                   </div>
                 )}
               </div>
-              <span className="text-(length:--text-sm) whitespace-nowrap text-fg-2">{STATE_LABEL[t.state]}</span>
+              <span className="text-(length:--text-sm) whitespace-nowrap text-fg-2">{labelOf(t)}</span>
               <LogButton task={t} open={log === t.id} onToggle={() => setLog(log === t.id ? undefined : t.id)} />
               {(t.state === "run" || t.state === "queue" || t.state === "check") && act(t, "Stoppen", onStop)}
-              {(t.state === "failed" || t.state === "draft") && act(t, "Weghalen", onStop)}
+              {(t.state === "failed" || t.state === "draft" || t.state === "pr" || t.behind) && act(t, "Weghalen", onStop)}
               {t.state === "failed" && act(t, "Opnieuw", onRetry)}
               {(t.state === "draft" || (t.state === "pr" && isOurs(t))) && act(t, "Opnieuw controleren", onCheck)}
               {t.pr && <PrButton pr={t.pr} />}
@@ -280,7 +298,7 @@ function LogButton({ task, open, onToggle }: { task: ClaudeTask; open: boolean; 
 export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void }) {
   const tasks = load.state === "ready" ? load.tasks : [];
   const running = tasks.find((t) => t.state === "run");
-  const rest = tasks.filter((t) => t !== running && t.state !== "done").slice(0, 3);
+  const rest = tasks.filter((t) => t !== running && (t.state !== "done" || t.behind)).slice(0, 3);
   const [log, setLog] = useState(false);
   const [problem, setProblem] = useState<string>();
   useEffect(() => setLog(false), [running?.id]); // the next task starts closed
@@ -353,9 +371,9 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
                 <TaskDot state={t.state} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{t.title}</span>
-                  {(t.state === "check" || t.state === "draft") && t.note && <span className="block truncate text-(length:--text-sm) text-fg-2">{t.note}</span>}
+                  {(t.behind || ((t.state === "check" || t.state === "draft") && t.note)) && <span className="block truncate text-(length:--text-sm) text-fg-2">{t.behind ? missing(t) : t.note}</span>}
                 </span>
-                {t.state === "draft" ? <ResumeButton task={t} onFail={setProblem} /> : t.pr && t.state === "pr" ? <PrButton pr={t.pr} /> : <span className="text-(length:--text-sm) text-fg-2">{STATE_LABEL[t.state]}</span>}
+                {t.state === "draft" ? <ResumeButton task={t} onFail={setProblem} /> : t.pr && t.state === "pr" ? <PrButton pr={t.pr} /> : <span className="text-(length:--text-sm) text-fg-2">{labelOf(t)}</span>}
               </li>
             ))}
           </ul>

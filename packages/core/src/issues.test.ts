@@ -1,9 +1,9 @@
-import type { ComponentInfo, GitOverview } from "@rigora/protocol";
+import type { ComponentInfo, Finding, GitOverview } from "@rigora/protocol";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildIssues, readIgnored, setIgnored, withIgnored } from "./issues.ts";
+import { buildIssues, groupPackages, readIgnored, setIgnored, withIgnored } from "./issues.ts";
 
 const comp = (name: string, usedIn: string[], similar: string[] = [], duplicate = false): ComponentInfo => ({
   name,
@@ -47,6 +47,22 @@ describe("issues", () => {
     expect(buildIssues(undefined, null, [], [], [], { items, texts })).toEqual([
       { key: "memory:unfilled:.rigora/memory/0004-rybbit.md", source: "memory", severity: "warning", title: "Besluit zonder reden: Rybbit voor bezoekers", place: { file: ".rigora/memory/0004-rybbit.md" }, area: "memory", at: 5 },
     ]);
+  });
+
+  it("makes one row per package version, with the version that fixes every leak", async () => {
+    const leak = (id: string, pkg: string, severity: "high" | "low", fix?: string): Finding => ({ key: `osv:${id}:${pkg}`, source: "osv", rule: id, title: `Lek ${id}`, severity, file: "package-lock.json", package: pkg, ...(fix ? { fix: `Werk x bij naar ${fix} of nieuwer.` } : {}) });
+    const all = buildIssues([], { ...git, branches: [] }, [], [leak("a", "@p/db@3.9.0", "low", "3.9.1"), leak("b", "@p/db@3.9.0", "high", "3.10.0"), leak("c", "@p/db@3.9.0", "low", "3.9.2"), leak("d", "tar@7.5.1", "low"), leak("e", "tar@7.5.1", "low", "7.6.0"), leak("f", "tar@6.0.0", "low", "6.1.0")]);
+    const rows = groupPackages(all);
+    expect(rows.map((r) => [r.title, r.severity, r.package?.fix, r.leaks?.length])).toEqual([
+      ["@p/db 3.9.0 · 3 lekken", "error", "3.10.0", 3], // 3.10 is newer than 3.9
+      ["tar 7.5.1 · 2 lekken", "warning", undefined, 2], // one leak has no fix
+      ["tar 6.0.0 · 1 lek", "warning", "6.1.0", 1],
+    ]);
+    const root = mkdtempSync(join(tmpdir(), "rigora-issues-"));
+    await setIgnored(root, ["scanner:osv:a:@p/db@3.9.0", "scanner:osv:b:@p/db@3.9.0"], true);
+    const split = groupPackages(withIgnored(all, await readIgnored(root))).filter((r) => r.package!.name === "@p/db");
+    expect(split.map((r) => [r.ignored, r.leaks!.length])).toEqual([[true, 2], [false, 1]]); // a leak that was not ignored still shows
+    expect(new Set(split.map((r) => r.key)).size).toBe(2);
   });
 
   it("keeps ignores in the repo and survives a broken file", async () => {

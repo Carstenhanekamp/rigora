@@ -108,7 +108,7 @@ export const runPrompt = (task: { id: string; prompt: string; issues?: string[] 
   const branch = branchOf(task.id);
   return `${taskPrompt(task)}
 
-Rigora heeft je zelf gestart; er kijkt niemand mee, dus vraag niets en kies zelf. Roep rigora_task aan zonder path. Je werkt in een eigen worktree op branch ${branch}.
+Rigora heeft je zelf gestart; er kijkt niemand mee, dus vraag niets en kies zelf. Roep rigora_task aan zonder path, en rigora_list_security_issues met als path het volledige pad van je eigen werkmap: zonder path lees je de map van de gebruiker, waar jouw wijziging niet in zit. Je werkt in een eigen worktree op branch ${branch}.
 
 Zo werk je:
 - Installeer eerst de dependencies volgens de lockfile (bijvoorbeeld \`npm ci\` of \`pnpm install\`).

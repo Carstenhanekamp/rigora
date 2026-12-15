@@ -10,6 +10,7 @@ Every security finding of the project on one screen: leaked secrets, vulnerable 
 - **Detail**: the rule, the description, the fix (for example the version to update to) and *Negeren als vals positief*.
 - **Bronnen**: each source with its last run. A scanner that is not installed shows *Installeren*: Rigora downloads it into its own tools folder (Gitleaks and OSV-Scanner from their GitHub releases, checked against a fixed SHA-256; Semgrep CE with pip into a private Python environment, which needs Python 3.10 or newer). A scanner you installed yourself is used first.
 - **Scan nu** runs every installed scanner side by side; it can take a few minutes.
+- Once you have scanned, OSV-Scanner runs again by itself when a lockfile changes, for example after an update or a pull (decision 0075). The scanners you have used run once more when the merge of a task's pull request has reached your folder. Otherwise they only run on a click.
 
 ## Sources
 

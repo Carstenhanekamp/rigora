@@ -45,7 +45,7 @@ describe("scanners", () => {
     expect(parseGitleaks(gitleaks)[0]).not.toHaveProperty("secret");
     const found = parseOsv(osv, "/repo");
     expect(found).toHaveLength(2); // the CVE alias is not a second finding
-    expect(found[0]).toMatchObject({ key: "osv:GHSA-54xq:sharp:package-lock.json", rule: "GHSA-54xq", severity: "high", file: "package-lock.json", package: "sharp@0.32.0", fix: "Werk sharp bij naar 0.32.6 of nieuwer." });
+    expect(found[0]).toMatchObject({ key: "osv:GHSA-54xq:sharp:package-lock.json", rule: "GHSA-54xq", severity: "high", file: "package-lock.json", package: "sharp@0.32.0", fix: "Werk sharp bij naar 0.32.6 of nieuwer." }); // groupPackages reads the version from this sentence
     expect(found[1]).toMatchObject({ severity: "low", package: "left@1.0.0" });
     const next = (version: string) => parseOsv(JSON.stringify({ results: [{ source: { path: "/repo/package-lock.json" }, packages: [{ package: { name: "next", version }, vulnerabilities: [{ id: "G", affected: [{ package: { name: "next" }, ranges: [{ type: "SEMVER", events: [{ introduced: "15.0.0" }, { fixed: "15.2.3" }] }, { type: "SEMVER", events: [{ introduced: "11.0.0" }, { fixed: "12.3.5" }] }] }] }] }] }] }), "/repo")[0].fix;
     expect([next("15.1.0"), next("11.1.4")]).toEqual(["Werk next bij naar 15.2.3 of nieuwer.", "Werk next bij naar 12.3.5 of nieuwer."]);

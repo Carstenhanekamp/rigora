@@ -201,6 +201,8 @@ export interface Issue {
   area: IssueArea; // the screen it belongs to
   at?: number; // ms, when known
   ignored?: boolean;
+  package?: { name: string; version: string; fix?: string }; // a known leak: the version it needs at least
+  leaks?: Issue[]; // one package with its leaks as one row (plan 0050); key is the row's own
 }
 
 // Plan 0029: a task sent to Claude Code or Codex with "Naar Claude"; the client reports progress through rigora_task.
@@ -227,6 +229,8 @@ export interface ClaudeTask {
   note?: string; // why it failed, what is open, or the check that runs now
   checks?: TaskCheck[]; // what Rigora ran itself
   deploy?: string[]; // what a person must do before this goes live
+  merged?: string; // the merge commit of its pull request (plan 0050)
+  behind?: string; // the branch it was merged into, while the user's folder does not have that merge yet
   created: number; // ms
   updated: number; // ms
 }

@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
 import { API_KEYS, keyName, liveWeb, readCiLog, readGitOverview, readKeychain } from "@rigora/adapters";
-import { buildIssues, logDecision, readIgnored, readMemory, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
+import { buildIssues, groupPackages, logDecision, readIgnored, readMemory, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -210,7 +210,7 @@ export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored
   const head = `${plural(errors, "error")} · ${plural(open.length - errors, "warning")} · ${all.length - open.length} ignored`;
   const list = all.filter((i) => !!i.ignored === ignored && (!severity || i.severity === severity));
   const place = (i: Issue) => [i.place.file && (i.place.line ? `${i.place.file}:${i.place.line}` : i.place.file), i.place.branch, i.place.url].filter(Boolean).join("  ");
-  const lines = list.slice(0, PAGE).map((i) => `${i.severity.padEnd(7)}  ${i.title}  ${place(i)}  → ${areaText[i.area]}`);
+  const lines = list.slice(0, PAGE).map((i) => `${i.severity.padEnd(7)}  ${i.title}  ${place(i)}${i.package?.fix ? `  needs at least ${i.package.fix}` : ""}  → ${areaText[i.area]}`);
   if (list.length > PAGE) lines.push(`… ${list.length - PAGE} more; narrow with severity`);
   return [head, ...(lines.length ? lines : [ignored ? "Nothing ignored." : "No open issues."])].join("\n");
 }
@@ -303,7 +303,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         const domains = (await readDomains(project.path)).checks;
         const findings = (await readSecurity(project.path)).runs.flatMap((r) => r.findings);
         const findability = await readFindabilityReports(project.path);
-        return text(formatIssues(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(project.path)), await readIgnored(project.path)), severity, ignored));
+        return text(formatIssues(groupPackages(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(project.path)), await readIgnored(project.path))), severity, ignored));
       } catch (error) {
         return failure(error);
       }
@@ -737,7 +737,7 @@ function recordCall(client: string, tool: string) {
 }
 
 export { claudeState, connectClient, loginClaude, mcpTools, readMcpOverview, readMcpTools } from "./clients.ts";
-export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
+export { AUDITS, formatSecurity, leaksOutdated, placeOf, readSecurity, reportFindings, scanAgain, scanLeaks, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { contentTargets, readContent, readRecord, readRecords, readSample, saveRecord } from "./content.ts";
 export { createDraft, formatBlog, formatPost, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "./blog.ts";
@@ -751,5 +751,6 @@ export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "
 export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability, isFindStale, MAX_QUESTIONS, MAX_SITES, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sitesOf, sourcesOf, testAi } from "./findability.ts";
 export { addRecipe, formatPackages, installRecipe, projectRecipes, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { addTask, formatTasks, readTasks, reportTask, retryTask, stopTask, taskPrompt } from "./tasks.ts";
+export { syncPulls } from "./mergedTasks.ts";
 export { checkTask, killAllTasks, killTask, onTaskEnd, pickUpTasks, readTaskLog, setRunOptions, startTask, taskFolder } from "./runTask.ts";
 export { readMcpConfig, setDefaultProfile, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

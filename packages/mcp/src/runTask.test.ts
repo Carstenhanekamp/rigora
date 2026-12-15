@@ -39,7 +39,7 @@ it("lets Claude push only its own branch and talk only to Rigora's MCP server", 
   const tools = allowedTools("rigora/tabc123");
   expect(tools).toContain("Bash(git push -u origin rigora/tabc123)");
   expect(tools.some((t) => /git push:\*|git reset|gh pr merge|Bash\(\*?\)$/.test(t))).toBe(false);
-  expect(runPrompt({ id: "tabc123", prompt: "Los het op." })).toMatch(/Rigora-taak tabc123[\s\S]*Merge niet/);
+  expect(runPrompt({ id: "tabc123", prompt: "Los het op." })).toMatch(/Rigora-taak tabc123[\s\S]*rigora_list_security_issues met als path[\s\S]*Merge niet/);
 });
 
 it("runs Claude in a worktree on rigora/<id>, keeps the branch and removes the folder when done", async () => {

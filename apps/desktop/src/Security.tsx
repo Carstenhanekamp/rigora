@@ -2,7 +2,7 @@ import type { Finding, Project, SecurityOverview, SecuritySource, Severity } fro
 import { Badge, Button, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useState } from "react";
 import { ago } from "./Git.tsx";
-import { call } from "./sidecar.ts";
+import { call, on } from "./sidecar.ts";
 
 type Load = { state: "loading" } | { state: "ready"; data: SecurityOverview } | { state: "error"; message: string };
 type Row = { f: Finding; status: "open" | "ignored" | "resolved" };
@@ -42,6 +42,7 @@ export function SecurityPage({ project, onChange, requested }: { project: Projec
       (e) => setLoad({ state: "error", message: (e as Error).message }),
     );
   useEffect(() => void fetch(), []);
+  useEffect(() => on("security.changed", () => void fetch()), []);
 
   const scan = async () => {
     setScanning(true);

@@ -8,7 +8,8 @@ import { targetLabel } from "./Hosting.tsx";
 import { batchOf, issuesPrompt, sendTitle, placeOf, SeverityIcon, type IssuesLoad } from "./Issues.tsx";
 import { profileLabel } from "./Mcp.tsx";
 import { call } from "./sidecar.ts";
-import { TaskChip, TasksCard, taskOf, useTasks } from "./Tasks.tsx";
+import { packageTaskOf, TaskChip, TasksCard, taskOf, useTasks } from "./Tasks.tsx";
+import { keysOf } from "@rigora/mcp/task-prompt";
 
 const DAYS = 14;
 const CLAUDE = "#A855F7"; // data colour for Claude Code, as on the board
@@ -51,7 +52,7 @@ export function OverviewPage({
   const failing = overview?.branches.filter((b) => b.ci === "failed").length ?? 0;
   const near = open.filter((i) => i.key.startsWith("index:near-duplicate:")).length;
   const latest = decisions?.length ? Math.max(...decisions.map((d) => d.date)) : undefined;
-  const toClaude = batchOf(open.filter((i) => !taskOf(tasks.load, i.key)));
+  const toClaude = batchOf(open.filter((i) => !taskOf(tasks.load, keysOf(i)) && !(i.package && packageTaskOf(tasks.load))));
   const head = overview?.branches.find((b) => b.current);
   const detail = [
     head && `${head.name} @ ${head.head.slice(0, 7)}`,
@@ -76,7 +77,7 @@ export function OverviewPage({
           isDisabled={!toClaude.length || tasks.sending}
           onPress={() =>
             tasks
-              .send(sendTitle(toClaude, "Issue", "issues"), issuesPrompt(project.name, toClaude), toClaude.map((i) => i.key))
+              .send(sendTitle(toClaude, "Issue", "issues"), issuesPrompt(project.name, toClaude), toClaude.flatMap(keysOf))
               .then(
                 () => (setSendFailed(undefined), setCopied(true), setTimeout(() => setCopied(false), 1500)),
                 (error: Error) => setSendFailed(error.message),
@@ -142,7 +143,7 @@ export function OverviewPage({
                     <div className="truncate font-medium">{i.title}</div>
                     {placeOf(i) && <div className="truncate text-(length:--text-sm) text-fg-2">{placeOf(i)}</div>}
                   </div>
-                  {taskOf(tasks.load, i.key) && <TaskChip task={taskOf(tasks.load, i.key)!} />}
+                  {taskOf(tasks.load, keysOf(i)) && <TaskChip task={taskOf(tasks.load, keysOf(i))!} />}
                   {i.source === "memory" && i.place.file && <Button onPress={() => onOpenMemory(i.place.file!)}>Aanvullen</Button>}
                 </li>
               ))}

@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import type { Project } from "@rigora/protocol";
 
 export type { Framework, Project } from "@rigora/protocol";
-export { buildIssues, domainIssues, readIgnored, setIgnored, withIgnored } from "./issues.ts";
+export { buildIssues, domainIssues, groupPackages, readIgnored, setIgnored, withIgnored } from "./issues.ts";
 export { writeJson, writeText } from "./write.ts";
 export { configFile, readConfig, updateConfig, updateConfigKeys } from "./config.ts";
 export { ADVISED_BUDGET, addNote, fileOf, inboxKey, frontmatter, inboxDir, logDecision, newMemoryFile, noteOf, readMemory, UNFILLED, withLoad } from "./memory.ts";

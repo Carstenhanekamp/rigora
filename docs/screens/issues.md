@@ -4,9 +4,11 @@ One place for everything in the project that needs attention. Other screens show
 
 ## The screen
 
-- **Top bar**: the number of open errors and warnings, a switch between *Open* and *Genegeerd*, and *Fouten naar Claude*, which copies a prompt with the open errors (or all open issues when there are no errors).
+- **Top bar**: the number of open errors and warnings, a switch between *Open* and *Genegeerd*, *Pakketten bijwerken* and *Fouten naar Claude*. A button that is off says why when you point at it.
 - **Fouten** and **Waarschuwingen**: per issue its title, where it is (file or branch) and how long ago, when known, a link to the screen it belongs to, and *Negeren*.
 - **Genegeerd**: ignored issues, each with *Terugzetten*.
+
+Known leaks of one package are one row: `undici 7.24.5 · 29 lekken`, with the version it needs at least (or that not every leak has a fix). A leak fixed in several release lines can ask for a newer one. *Lekken* shows them. The row has no *Naar Claude* of its own, because packages share a lockfile; *Pakketten bijwerken* sends them together. *Negeren* ignores the leaks of that moment, so a new leak in the same package shows again. Beveiliging lists every leak by itself, so its number is higher.
 
 The sidebar shows the number of open issues, red when one of them is an error.
 
@@ -35,7 +37,7 @@ A *CI mislukt* issue has *Log*: it reads the latest failed run of that branch th
 
 ## Bij Claude
 
-*Naar Claude* on an issue (or *Fouten naar Claude* for all errors) adds a task and copies its prompt; paste it in Claude Code or Codex. The issue then shows *In wachtrij* until Claude starts, then *Claude bezig*. *Fouten naar Claude* sends at most 20 issues per task; click again for the next batch. *Pakketten bijwerken* sends known leaks in packages as a task of their own. *Bij Claude* at the top lists every task with its state; *Stoppen* while it waits or runs, *Opnieuw* and *Weghalen* when it failed (also *Opnieuw* on the issue itself), what is still open and *Opnieuw controleren* when it is your turn (*Jij bent aan zet*), the PR when it is done, *Voor de deploy* when a person has to do something first, and *Verder in Claude Code* to take the work over. *Log* shows what Claude says and does in a task Rigora started, live while it runs. A run that stops because the Claude Code login expired waits again and starts after Inloggen. When a task ends, Git en omgevingen reads the branches again, so its branch and PR show. See [Taken bij Claude](../tasks.md).
+*Naar Claude* on an issue (or *Fouten naar Claude* for all errors) adds a task and copies its prompt; paste it in Claude Code or Codex. The issue then shows *In wachtrij* until Claude starts, then *Claude bezig*. *Fouten naar Claude* sends at most 20 issues per task; click again for the next batch. *Pakketten bijwerken* sends all packages with known leaks as one task, and waits while such a task or its pull request is open. *Bij Claude* at the top lists every task with its state; *Stoppen* while it waits or runs, *Opnieuw* and *Weghalen* when it failed (also *Opnieuw* on the issue itself), what is still open and *Opnieuw controleren* when it is your turn (*Jij bent aan zet*), the PR when it is done, *Voor de deploy* when a person has to do something first, and *Verder in Claude Code* to take the work over. *Log* shows what Claude says and does in a task Rigora started, live while it runs. A run that stops because the Claude Code login expired waits again and starts after Inloggen. When a task ends, Git en omgevingen reads the branches again, so its branch and PR show. See [Taken bij Claude](../tasks.md).
 
 ## Ignored issues
 
@@ -43,4 +45,4 @@ Ignoring writes the key to `.rigora/ignored.json` in your project. Commit that f
 
 ## For AI tools
 
-`rigora_list_issues` gives the counts and one line per open issue: severity, title, place and the screen. `severity` narrows to errors or warnings; `ignored: true` lists the ignored ones.
+`rigora_list_issues` gives the counts and one line per open issue: severity, title, place and the screen; a package with leaks is one line, with the version that fixes them. `severity` narrows to errors or warnings; `ignored: true` lists the ignored ones.

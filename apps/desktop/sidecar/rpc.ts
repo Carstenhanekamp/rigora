@@ -1,5 +1,5 @@
 import { cachedRun, changedFiles, cloneRepo, createBranch, fetchedAt, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveNet, liveWeb, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, type Scanner, SCANNERS, secretOf, testKey } from "@rigora/adapters";
-import { addNote, buildIssues, fileOf, inboxKey, newMemoryFile, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
+import { addNote, buildIssues, fileOf, groupPackages, inboxKey, newMemoryFile, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, finishMove, markMoveStep, moveDns, planStaging, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove } from "@rigora/mcp";
 import { createDraft, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "@rigora/mcp";
@@ -7,8 +7,8 @@ import { contentTargets, readContent, readRecord, readRecords, readSample, saveR
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { addTask, checkTask, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, setRunOptions, startTask, taskFolder, stopTask } from "@rigora/mcp";
-import { claudeState, connectClient, isStale, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, writeCi, runChecksOnce, saveSteps, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
+import { addTask, checkTask, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, setRunOptions, startTask, syncPulls, taskFolder, stopTask } from "@rigora/mcp";
+import { claudeState, connectClient, isStale, leaksOutdated, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, writeCi, runChecksOnce, saveSteps, scanAgain, scanLeaks, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
@@ -35,7 +35,10 @@ function startIndex(path: string, notify: Notify) {
     status = s;
     notify("index.changed", s);
   };
-  const ready = () => send({ state: "ready", summary: current!.summary() });
+  const ready = () => {
+    send({ state: "ready", summary: current!.summary() });
+    if (index === current) void rescanLeaks(path, notify);
+  };
   const failed = (error: Error) => send({ state: "error", message: error.message });
   let current: ProjectIndex | undefined;
   try {
@@ -49,6 +52,44 @@ function startIndex(path: string, notify: Notify) {
     ready();
     current!.watch(ready, failed);
   }, failed);
+}
+
+// After an update or a pull the known leaks are checked again (decision 0075); the file watcher brings every change of a lockfile here.
+const rescanning = new Set<string>();
+const changedAgain = new Set<string>();
+async function scanned(dir: string, notify: Notify, scan: (dir: string) => ReturnType<typeof readSecurity>) {
+  const before = await readSecurity(dir);
+  const after = await scan(dir);
+  if (root !== dir) return;
+  securityNotices(before, after, (await readIgnored(dir)).map((i) => i.key)).forEach((n) => notify("notice", n));
+  notify("security.changed", {});
+}
+async function rescanLeaks(dir: string, notify: Notify) {
+  if (rescanning.has(dir)) return void changedAgain.add(dir);
+  rescanning.add(dir);
+  try {
+    if (!(await leaksOutdated(dir))) return;
+    await scanned(dir, notify, scanLeaks);
+  } catch {
+    // the next change or Scan nu tries again
+  } finally {
+    rescanning.delete(dir);
+    if (changedAgain.delete(dir) && root === dir) void rescanLeaks(dir, notify); // a lockfile may have changed during the scan
+  }
+}
+
+// Asks GitHub about open pull requests of tasks, at most once a minute and only while the app shows tasks (plan 0050).
+// One at a time: a merge that reached the folder is followed by a scan, which can take minutes.
+let pulls = { root: "", at: 0 };
+const pulling = new Set<string>();
+async function checkPulls(dir: string, notify: Notify) {
+  if (pulling.has(dir) || (pulls.root === dir && Date.now() - pulls.at < 60_000)) return;
+  pulls = { root: dir, at: Date.now() };
+  pulling.add(dir);
+  const ended = await syncPulls(dir, () => scanned(dir, notify, scanAgain)).finally(() => pulling.delete(dir));
+  if (root !== dir || !ended.length) return;
+  gh.clear();
+  for (const id of ended) notify("task.ended", { id });
 }
 
 // Meldingen (plan 0036): the UI says which of the costly checks to run; they follow the open project.
@@ -157,7 +198,7 @@ const methods: Record<string, Handler> = {
   "devserver.cancel": async () => (cancelDevServer(projectRoot()), true),
   "git.get": async (params) => {
     if (!root) return null;
-    if (params?.fresh) gh.clear();
+    if (params?.fresh) (gh.clear(), (pulls.at = 0));
     const days = GIT_PERIODS.includes(Number(params?.days)) ? Number(params?.days) : 14;
     return (await readGitOverview(root, gh, days)) ?? null;
   },
@@ -177,10 +218,14 @@ const methods: Record<string, Handler> = {
     const domains = (await readDomains(root)).checks;
     const findings = (await readSecurity(root)).runs.flatMap((r) => r.findings);
     const findability = await readFindabilityReports(root);
-    return withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(root)), await readIgnored(root));
+    return groupPackages(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(root)), await readIgnored(root)));
   },
   // Taken bij Claude (plan 0029, 0033): the app adds, starts Claude Code and stops; Claude reports through rigora_task.
-  "tasks.get": async () => (root ? readTasks(root) : []),
+  "tasks.get": async (_params, notify) => {
+    if (!root) return [];
+    void checkPulls(root, notify).catch(() => {});
+    return readTasks(root);
+  },
   "tasks.add": async (params) => {
     const dir = projectRoot();
     const issues = Array.isArray(params?.issues) ? params.issues.map(String) : [];
@@ -206,9 +251,9 @@ const methods: Record<string, Handler> = {
     return true;
   },
   "issues.ignore": async (params) => {
-    const key = String(params?.key ?? "");
-    if (!root || !key) throw new Error("No project or no issue key");
-    await setIgnored(root, key, params?.ignored !== false);
+    const keys = [params?.key ?? []].flat().map(String).filter(Boolean); // a package ignores all its leaks at once
+    if (!root || !keys.length) throw new Error("No project or no issue key");
+    await setIgnored(root, keys, params?.ignored !== false);
     return true;
   },
   // Decisions are the Markdown files in .rigora/memory; the memory slice reads them in full.

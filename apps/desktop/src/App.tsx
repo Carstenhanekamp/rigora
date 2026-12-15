@@ -13,6 +13,7 @@ import { openFile, openUrl } from "./editor.ts";
 import { parseMenu } from "./menu.ts";
 import { isMac, matchShortcut, shortcutLabel, type ShortcutId } from "./shortcuts.ts";
 import { call, on } from "./sidecar.ts";
+import { keysOf } from "@rigora/mcp/task-prompt";
 import { tellRunOptions } from "./Tasks.tsx";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { BlogPage } from "./Blog.tsx";
@@ -288,6 +289,7 @@ export function App() {
   useEffect(() => on<IndexStatus>("index.changed", (status) => (setIndex(status), setNow(Date.now()))), []);
   // Branches change outside the files the index watches: a task Claude ran in its own worktree, a push from a terminal.
   useEffect(() => on("task.ended", () => fetchGit(true)), []);
+  useEffect(() => on("security.changed", () => fetchIssues()), []); // leaks checked again after a lockfile changed
   useEffect(startNotices, []);
 
   useEffect(() => {
@@ -361,12 +363,13 @@ export function App() {
   const domainIssues = openIssues.filter((i) => i.area === "domains");
   const securityIssues = openIssues.filter((i) => i.area === "security");
   const findabilityIssues = openIssues.filter((i) => i.area === "findability");
+  // security: one per finding, as on its own screen; Issues counts a package with its leaks once.
   const counts: Record<string, Partial<NavItem>> = {
     issues: { count: openIssues.length, countTone: openIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     components: { count: duplicates },
     git: { count: failing },
     domains: { count: domainIssues.length, countTone: domainIssues.some((i) => i.severity === "error") ? "error" : "warning" },
-    security: { count: securityIssues.length, countTone: securityIssues.some((i) => i.severity === "error") ? "error" : "warning" },
+    security: { count: securityIssues.flatMap(keysOf).length, countTone: securityIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     findability: { count: findabilityIssues.length, countTone: findabilityIssues.some((i) => i.severity === "error") ? "error" : "warning" },
     memory: { count: memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "inbox").length : 0 },
   };

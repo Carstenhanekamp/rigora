@@ -7,7 +7,7 @@ import { contentTargets, readContent, readRecord, readRecords, readSample, saveR
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { addTask, killTask, onTaskEnd, pickUpTasks, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
+import { addTask, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
 import { claudeState, connectClient, isStale, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, writeCi, runChecksOnce, saveSteps, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
@@ -123,7 +123,7 @@ const methods: Record<string, Handler> = {
       stopDevServers(project.path);
       clearPreviews();
       startIndex(project.path, notify);
-      onTaskEnd((_root, task) => notify("notice", taskNotice(task)));
+      onTaskEnd((_root, task) => (notify("notice", taskNotice(task)), notify("task.ended", { id: task.id }))); // Git shows the new branch and PR
       restartNotices(notify);
       void pickUpTasks(project.path).catch(() => {}); // tasks sent before the app was closed (plan 0033)
     } // else a newer open won the race
@@ -192,6 +192,7 @@ const methods: Record<string, Handler> = {
     void startTask(dir, task.id).catch(() => {});
     return task;
   },
+  "tasks.log": async (params) => readTaskLog(projectRoot(), String(params?.id ?? "")),
   "tasks.stop": async (params) => {
     const id = String(params?.id ?? "");
     await stopTask(projectRoot(), id);

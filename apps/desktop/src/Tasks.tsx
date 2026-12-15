@@ -1,6 +1,6 @@
 import type { ClaudeTask, Project } from "@rigora/protocol";
 import { Button, PanelSkeleton } from "@rigora/ui";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { newTaskId, taskPrompt } from "@rigora/mcp/task-prompt";
 import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
@@ -112,6 +112,7 @@ const EMPTY = "Niets bij Claude. Met Naar Claude stuur je een issue als taak naa
 // Issues board, "Bij Claude": every task with its state, Stoppen while it waits or runs, the PR when it is done.
 export function TasksSection({ load, onStop, onRetry }: { load: TasksLoad; onStop: (id: string) => Promise<unknown>; onRetry: (id: string) => Promise<unknown> }) {
   const [failed, setFailed] = useState<string>();
+  const [log, setLog] = useState<string>();
   const tasks = load.state === "ready" ? load.tasks : [];
   return (
     <section aria-label="Bij Claude" className="overflow-hidden rounded-(--radius-md) border border-line bg-bg">
@@ -132,7 +133,7 @@ export function TasksSection({ load, onStop, onRetry }: { load: TasksLoad; onSto
       ) : (
         <ul className="m-0 list-none p-0">
           {tasks.map((t) => (
-            <li key={t.id} className="flex items-center gap-3 border-t border-line px-4 py-2.5">
+            <li key={t.id} className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2.5">
               <TaskDot state={t.state} />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{t.title}</div>
@@ -149,6 +150,7 @@ export function TasksSection({ load, onStop, onRetry }: { load: TasksLoad; onSto
                 )}
               </div>
               <span className="text-(length:--text-sm) whitespace-nowrap text-fg-2">{STATE_LABEL[t.state]}</span>
+              <LogButton task={t} open={log === t.id} onToggle={() => setLog(log === t.id ? undefined : t.id)} />
               {(t.state === "run" || t.state === "queue") && (
                 <Button variant="ghost" className="h-6 px-2" aria-label={`Stoppen: ${t.title}`} onPress={() => (setFailed(undefined), onStop(t.id).catch(() => setFailed(t.id)))}>
                   Stoppen
@@ -165,6 +167,11 @@ export function TasksSection({ load, onStop, onRetry }: { load: TasksLoad; onSto
                 </>
               )}
               {t.pr && <PrButton pr={t.pr} />}
+              {log === t.id && (
+                <div className="basis-full">
+                  <TaskLog task={t} />
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -173,11 +180,52 @@ export function TasksSection({ load, onStop, onRetry }: { load: TasksLoad; onSto
   );
 }
 
+// Log: what Claude says and does, the newest line at the bottom; read again every few seconds while the task runs.
+export function TaskLog({ task }: { task: ClaudeTask }) {
+  const [lines, setLines] = useState<string[]>();
+  const [error, setError] = useState<string>();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const read = () => call<string[]>("tasks.log", { id: task.id }).then((l) => (setLines((old) => (JSON.stringify(old) === JSON.stringify(l) ? old : l)), setError(undefined)), (e: Error) => setError(e.message));
+    read();
+    if (task.state !== "run") return;
+    const timer = setInterval(read, POLL);
+    return () => clearInterval(timer);
+  }, [task.id, task.state]);
+  useEffect(() => void box.current?.scrollTo({ top: box.current.scrollHeight }), [lines]);
+  return (
+    <div ref={box} role="log" aria-label={`Log: ${task.title}`} className="mt-2 max-h-56 overflow-y-auto rounded-(--radius-sm) bg-bg px-3 py-2 font-(family-name:--font-mono) text-(length:--text-xs) leading-5 text-fg-2 select-text">
+      {error ? (
+        <div className="text-error-fg">{error}</div>
+      ) : !lines ? (
+        "…"
+      ) : !lines.length ? (
+        "Nog geen regels. Alleen taken die Rigora zelf start hebben een log."
+      ) : (
+        lines.map((l, i) => (
+          <div key={i} className="break-words">
+            {l}
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+function LogButton({ task, open, onToggle }: { task: ClaudeTask; open: boolean; onToggle: () => void }) {
+  return (
+    <Button variant="ghost" className="h-6 px-2" aria-expanded={open} aria-label={`Log: ${task.title}`} onPress={onToggle}>
+      Log
+    </Button>
+  );
+}
+
 // Overzicht board, "Taken bij Claude": the running task with its steps and progress, then the others.
 export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void }) {
   const tasks = load.state === "ready" ? load.tasks : [];
   const running = tasks.find((t) => t.state === "run");
   const rest = tasks.filter((t) => t !== running && t.state !== "done").slice(0, 3);
+  const [log, setLog] = useState(false);
   return (
     <section className="flex min-w-0 flex-[1_1_320px] flex-col rounded-(--radius-md) border border-line bg-bg p-4">
       <div className="flex items-start justify-between pb-2">
@@ -208,11 +256,13 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
                     <path d="M10 2.5c.6 3.8 2.7 5.9 6.5 6.5-3.8.6-5.9 2.7-6.5 6.5-.6-3.8-2.7-5.9-6.5-6.5 3.8-.6 5.9-2.7 6.5-6.5z" />
                   </svg>
                 </span>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="shimmer truncate font-semibold">{running.title}</div>
                   <div className="truncate text-(length:--text-sm) text-fg-2">{[running.branch, clientLabel(running.client), ago(running.created)].filter(Boolean).join(" · ")}</div>
                 </div>
+                <LogButton task={running} open={log} onToggle={() => setLog(!log)} />
               </div>
+              {log && <TaskLog task={running} />}
               {!!running.steps?.length && (
                 <>
                   <ol className="m-0 mt-3 list-none space-y-1.5 p-0 pl-1">

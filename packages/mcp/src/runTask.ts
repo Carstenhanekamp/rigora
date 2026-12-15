@@ -4,7 +4,7 @@ import { cacheDir } from "@rigora/index";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readdir, rm } from "node:fs/promises";
+import { appendFile, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { parseAuthStatus, rigoraCommand } from "./clients.ts";
@@ -16,6 +16,33 @@ import { readTasks, reportTask, retryTask, waitNote } from "./tasks.ts";
 export const branchOf = (id: string) => `rigora/${id}`;
 const prefixOf = (root: string) => `${createHash("sha256").update(root).digest("hex").slice(0, 16)}-`;
 export const worktreeOf = (root: string, id: string) => join(cacheDir(), "worktrees", prefixOf(root) + id);
+const logOf = (root: string, id: string) => join(cacheDir(), "worktrees", `${prefixOf(root)}${id}.log`);
+
+// Live log: what Claude says and does, one short line per event of `--output-format stream-json`; other lines as they are.
+const short = (s: unknown, max = 200) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+export function logLines(line: string): string[] {
+  let e: any;
+  try {
+    e = JSON.parse(line);
+  } catch {
+    return short(line) ? [short(line)] : [];
+  }
+  if (e?.type === "result") return [e.is_error ? short(e.result || e.subtype, 300) || "Gestopt met een fout" : "Klaar"];
+  if (e?.type !== "assistant") return [];
+  return (e.message?.content ?? []).flatMap((c: any): string[] => {
+    if (c.type === "text") return short(c.text) ? [short(c.text)] : [];
+    if (c.type !== "tool_use") return [];
+    const i = c.input ?? {};
+    const name = String(c.name).replace(/^mcp__rigora__/, "");
+    if (name === "rigora_task") return i.step ? [`Stap ${i.step}`] : i.steps ? [`Plan: ${short(i.steps.join(" · "))}`] : [];
+    const what = i.command ?? i.file_path ?? i.path ?? i.pattern ?? i.description;
+    return [what ? `${name}: ${short(what, 160)}` : name];
+  });
+}
+
+// The last lines of a task's log, for Log on the task.
+export const readTaskLog = async (root: string, id: string, max = 200): Promise<string[]> =>
+  (await readFile(logOf(root, id), "utf8").catch(() => "")).split("\n").filter(Boolean).slice(-max);
 
 // Folders of tasks that left the list (a week after they ended) go, unless they hold uncommitted work; the branch keeps the commits.
 export async function sweepWorktrees(root: string): Promise<void> {
@@ -26,6 +53,7 @@ export async function sweepWorktrees(root: string): Promise<void> {
     const dir = join(base, name);
     const clean = await git(dir, ["status", "--porcelain"]).then((r) => !r.stdout.trim(), () => false);
     if (clean) await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+    await rm(`${dir}.log`, { force: true }).catch(() => {});
   }
   if (gone.length) await git(root, ["worktree", "prune"]).catch(() => {});
 }
@@ -55,7 +83,7 @@ export function claudeArgs(root: string, branch: string): string[] {
   const [command, ...args] = rigoraCommand();
   const mcp = JSON.stringify({ mcpServers: { rigora: { command, args: [...args, "mcp", root] } } });
   // Only the project's settings: allow rules in the user's own settings do not reach a run nobody watches.
-  return ["-p", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--setting-sources", "project", "--strict-mcp-config", "--mcp-config", mcp, "--disallowedTools", ...DENIED, "--allowedTools", ...allowedTools(branch)];
+  return ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--setting-sources", "project", "--strict-mcp-config", "--mcp-config", mcp, "--disallowedTools", ...DENIED, "--allowedTools", ...allowedTools(branch)];
 }
 
 export const runPrompt = (task: { id: string; prompt: string }) => {
@@ -63,7 +91,8 @@ export const runPrompt = (task: { id: string; prompt: string }) => {
   return `${taskPrompt(task)}\n\nRigora heeft je zelf gestart; er kijkt niemand mee, dus vraag niets en kies zelf. Roep rigora_task aan zonder path. Je werkt in een eigen worktree op branch ${branch}. Commit je werk, push met \`git push -u origin ${branch}\` en open een pull request met \`gh pr create\`. Merge niet. Lukt pushen of de PR niet, meld dan done met branch ${branch} zonder pr.`;
 };
 
-export type Spawn = (bin: string, args: string[], cwd: string, input: string) => { done: Promise<{ code: number | null; output: string }>; kill: () => void };
+// output: the last log lines, readable; log gets each line as it comes.
+export type Spawn = (bin: string, args: string[], cwd: string, input: string, log?: (line: string) => void) => { done: Promise<{ code: number | null; output: string }>; kill: () => void };
 
 // The whole tree: Claude starts the MCP server, bash and test runners. Unix: its own process group; Windows: taskkill /T.
 const killTree = (pid: number | undefined) => {
@@ -75,13 +104,26 @@ const killTree = (pid: number | undefined) => {
     } catch {}
 };
 
-const liveSpawn: Spawn = (bin, args, cwd, input) => {
+const liveSpawn: Spawn = (bin, args, cwd, input, log = () => {}) => {
   const child = spawn(bin, args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true });
   child.stdin.on("error", () => {}); // Claude may exit before it read the prompt
   let output = "";
-  const keep = (b: Buffer) => (output = (output + b.toString()).slice(-4000));
-  child.stdout.on("data", keep);
-  child.stderr.on("data", keep);
+  const lines = (stream: NodeJS.ReadableStream) => {
+    let rest = "";
+    const take = (line: string) =>
+      logLines(line).forEach((l) => {
+        output = `${output}${l}\n`.slice(-4000);
+        log(l);
+      });
+    stream.on("data", (b: Buffer) => {
+      const parts = (rest + b.toString()).split("\n");
+      rest = parts.pop() ?? "";
+      parts.forEach(take);
+    });
+    stream.on("end", () => rest && take(rest));
+  };
+  lines(child.stdout);
+  lines(child.stderr);
   child.stdin.end(input); // -p reads the prompt from stdin: no length or quoting limits of the command line
   const timer = setTimeout(() => killTree(child.pid), 60 * 60_000);
   const done = new Promise<{ code: number | null; output: string }>((resolve) => {
@@ -179,9 +221,12 @@ async function runTaskOnce(root: string, id: string, bin: string, run: Spawn): P
   }
   // Running from here on, so no other client takes it as "next"; a stop click during `worktree add` ends it here.
   if ((await reportTask(root, id, { start: true, branch }, "claude-code")).closed) return;
-  const child = run(bin, claudeArgs(root, branch), dir, runPrompt(task));
+  const file = logOf(root, id);
+  let writing = appendFile(file, `— ${new Date().toLocaleString("nl-NL")} gestart\n`).catch(() => {});
+  const child = run(bin, claudeArgs(root, branch), dir, runPrompt(task), (line) => void (writing = writing.then(() => appendFile(file, `${line}\n`)).catch(() => {})));
   running.set(id, child.kill);
   const { code, output } = await child.done.finally(() => running.delete(id));
+  await writing;
   let after = (await readTasks(root)).find((t) => t.id === id);
   if (after && (after.state === "queue" || after.state === "run")) after = (await reportTask(root, id, { failed: lastLine(output) || `Claude Code stopte zonder te melden (code ${code})` })).task;
   // Signed out: not the task's fault. It waits again and starts after Inloggen, like a task sent while signed out.

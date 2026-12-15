@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { allowedTools, claudeArgs, DENIED, isSignedOut, onTaskEnd, pickUpTasks, runPrompt, startTask, sweepWorktrees, worktreeOf, type Spawn } from "./runTask.ts";
+import { allowedTools, claudeArgs, DENIED, isSignedOut, logLines, readTaskLog, onTaskEnd, pickUpTasks, runPrompt, startTask, sweepWorktrees, worktreeOf, type Spawn } from "./runTask.ts";
 import { addTask, readTasks, reportTask, retryTask } from "./tasks.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-run-"));
@@ -29,6 +29,8 @@ const settled = async (root: string, id: string) => {
 
 it("lets Claude push only its own branch and talk only to Rigora's MCP server", () => {
   const args = claudeArgs("/p", "rigora/tabc123");
+  expect(args.slice(0, 4)).toEqual(["-p", "--output-format", "stream-json", "--verbose"]);
+  args.splice(1, 3);
   expect(args.slice(0, 9)).toEqual(["-p", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--setting-sources", "project", "--strict-mcp-config", "--mcp-config"]);
   expect(JSON.parse(args[9]).mcpServers.rigora.args.slice(-2)).toEqual(["mcp", "/p"]);
   expect(args.slice(args.indexOf("--disallowedTools") + 1, args.indexOf("--allowedTools"))).toEqual(DENIED);
@@ -43,8 +45,9 @@ it("runs Claude in a worktree on rigora/<id>, keeps the branch and removes the f
   const { root, git } = repo();
   const task = await addTask(root, "Fix", "Los het op.");
   let seen: { cwd: string; input: string } | undefined;
-  const spawn: Spawn = (_bin, _args, cwd, input) => {
+  const spawn: Spawn = (_bin, _args, cwd, input, log) => {
     seen = { cwd, input };
+    log?.("Bash: npm test");
     const done = (async () => {
       await reportTask(root, task.id, { start: true, steps: ["Fixen"] });
       writeFileSync(join(cwd, "fix.txt"), "fixed\n");
@@ -64,6 +67,7 @@ it("runs Claude in a worktree on rigora/<id>, keeps the branch and removes the f
   expect(ended).toEqual([`${task.id}:done`]); // once, for the notification (plan 0036)
   onTaskEnd(() => {});
   expect(seen?.input).toContain(`Rigora-taak ${task.id}`);
+  expect((await readTaskLog(root, task.id)).slice(-1)).toEqual(["Bash: npm test"]);
   for (let i = 0; i < 200 && existsSync(seen!.cwd); i++) await new Promise((r) => setTimeout(r, 25)); // cleanup runs just after done
   expect(existsSync(seen!.cwd)).toBe(false);
   expect(git("log", "-1", "--format=%s", `rigora/${task.id}`).toString().trim()).toBe("fix");
@@ -156,4 +160,17 @@ it("removes worktree folders of tasks that left the list, but never one with unc
   expect(existsSync(dirty)).toBe(true);
   expect(existsSync(live)).toBe(true);
   expect(execFileSync("git", ["branch", "--list", "rigora/tgone01"], { cwd: root }).toString()).toContain("rigora/tgone01"); // the branch keeps the work
+});
+
+it("turns Claude's stream into short log lines", () => {
+  const msg = (content: unknown[]) => JSON.stringify({ type: "assistant", message: { content } });
+  expect(logLines(msg([{ type: "text", text: "Ik  kijk\neerst naar de lockfile." }]))).toEqual(["Ik kijk eerst naar de lockfile."]);
+  expect(logLines(msg([{ type: "tool_use", name: "Bash", input: { command: "npm audit fix" } }]))).toEqual(["Bash: npm audit fix"]);
+  expect(logLines(msg([{ type: "tool_use", name: "Edit", input: { file_path: "src/a.ts" } }]))).toEqual(["Edit: src/a.ts"]);
+  expect(logLines(msg([{ type: "tool_use", name: "mcp__rigora__rigora_task", input: { step: 2 } }]))).toEqual(["Stap 2"]);
+  expect(logLines(JSON.stringify({ type: "user", message: {} }))).toEqual([]);
+  expect(logLines(JSON.stringify({ type: "result", is_error: true, result: "Failed to authenticate" }))).toEqual(["Failed to authenticate"]);
+  expect(logLines(JSON.stringify({ type: "result", is_error: false, result: "x" }))).toEqual(["Klaar"]);
+  expect(logLines("gewone regel")).toEqual(["gewone regel"]);
+  expect(logLines("  ")).toEqual([]);
 });

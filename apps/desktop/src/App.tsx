@@ -288,6 +288,8 @@ export function App() {
   }, []);
 
   useEffect(() => on<IndexStatus>("index.changed", (status) => (setIndex(status), setNow(Date.now()))), []);
+  // Branches change outside the files the index watches: a task Claude ran in its own worktree, a push from a terminal.
+  useEffect(() => on("task.ended", () => fetchGit(true)), []);
   useEffect(startNotices, []);
 
   useEffect(() => {
@@ -349,6 +351,11 @@ export function App() {
   }, [index]);
 
   const project = state.status === "ready" ? state.project : undefined;
+  useEffect(() => {
+    const back = () => project && fetchGit();
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, [project]);
   const duplicates = components.state === "ready" ? components.components.filter((c) => c.duplicate).length : 0;
   const failing = git.state === "ready" ? (git.git?.branches.filter((b) => b.ci === "failed").length ?? 0) : 0;
   const openIssues = issues.state === "ready" ? issues.issues.filter((i) => !i.ignored) : [];

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { allowedTools, claudeArgs, pickUpTasks, runPrompt, startTask, type Spawn } from "./runTask.ts";
+import { allowedTools, claudeArgs, DENIED, pickUpTasks, runPrompt, startTask, type Spawn } from "./runTask.ts";
 import { addTask, readTasks, reportTask } from "./tasks.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-run-"));
@@ -28,8 +28,10 @@ const settled = async (root: string, id: string) => {
 
 it("lets Claude push only its own branch and talk only to Rigora's MCP server", () => {
   const args = claudeArgs("/p", "rigora/tabc123");
-  expect(args.slice(0, 5)).toEqual(["-p", "--permission-mode", "acceptEdits", "--strict-mcp-config", "--mcp-config"]);
-  expect(JSON.parse(args[5]).mcpServers.rigora.args.slice(-2)).toEqual(["mcp", "/p"]);
+  expect(args.slice(0, 9)).toEqual(["-p", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--setting-sources", "project", "--strict-mcp-config", "--mcp-config"]);
+  expect(JSON.parse(args[9]).mcpServers.rigora.args.slice(-2)).toEqual(["mcp", "/p"]);
+  expect(args.slice(args.indexOf("--disallowedTools") + 1, args.indexOf("--allowedTools"))).toEqual(DENIED);
+  expect(DENIED).toEqual(expect.arrayContaining(["Bash(gh pr merge:*)", "Bash(git push --force:*)", "Bash(git merge:*)", "mcp__rigora__rigora_log_decision"]));
   const tools = allowedTools("rigora/tabc123");
   expect(tools).toContain("Bash(git push -u origin rigora/tabc123)");
   expect(tools.some((t) => /git push:\*|git reset|gh pr merge|Bash\(\*?\)$/.test(t))).toBe(false);
@@ -79,6 +81,15 @@ it("marks a run that ends without a report as failed and keeps its folder; runs 
   expect([ta.state, ta.note, tb.state]).toEqual(["failed", "API fout: limiet bereikt", "failed"]);
   expect(most).toBe(1);
   expect(dirs.every((d) => existsSync(d))).toBe(true);
+});
+
+it("marks a run cut off by closing the app as failed when the project opens again", async () => {
+  const { root } = repo();
+  const t = await addTask(root, "X", "Doe X.");
+  await reportTask(root, t.id, { start: true, branch: `rigora/${t.id}` }, "claude-code");
+  await pickUpTasks(root, { bin: "" });
+  const [after] = await readTasks(root);
+  expect([after.state, after.note]).toEqual(["failed", expect.stringMatching(/^Onderbroken/)]);
 });
 
 it("leaves the task waiting without Claude Code or Git", async () => {

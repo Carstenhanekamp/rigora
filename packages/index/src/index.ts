@@ -48,6 +48,7 @@ export function readPreviews(root: string): Record<string, PreviewStatus> {
 export class ProjectIndex {
   readonly root: string;
   indexedAt = 0;
+  private changedAt = 0;
   parsed = 0; // files parsed by the last update
   private files = new Map<string, IndexedFile>();
   private db: DatabaseSync;
@@ -104,6 +105,7 @@ export class ProjectIndex {
 
   private async sync(): Promise<void> {
     this.parsed = 0;
+    let changedAt = 0;
     const rows = new Map<string, { mtime_ms: number; size: number }>();
     for (const r of this.db.prepare("SELECT path, mtime_ms, size FROM files").all() as any[]) rows.set(r.path, r);
     const seen = new Set<string>();
@@ -120,6 +122,7 @@ export class ProjectIndex {
         continue; // removed while walking
       }
       seen.add(path);
+      changedAt = Math.max(changedAt, st.mtimeMs);
       const row = rows.get(path);
       if (row && row.mtime_ms === st.mtimeMs && row.size === st.size) {
         if (this.files.has(path)) continue;
@@ -138,6 +141,7 @@ export class ProjectIndex {
     const removed = [...rows.keys()].filter((path) => !seen.has(path));
     if (changed.length || removed.length) this.write(changed, removed);
     for (const path of this.files.keys()) if (!seen.has(path)) this.files.delete(path);
+    this.changedAt = changedAt;
     this.indexedAt = Date.now();
   }
 
@@ -258,7 +262,7 @@ export class ProjectIndex {
     const collections = this.collections.filter((c) => !c.global).length;
     const routes = this.routes;
     const count = (kind: Route["kind"]) => routes.filter((r) => r.kind === kind).length;
-    return { files: this.files.size, routes: routes.length, pages: count("page"), api: count("api"), components: this.components.length, collections, indexedAt: this.indexedAt };
+    return { files: this.files.size, routes: routes.length, pages: count("page"), api: count("api"), components: this.components.length, collections, indexedAt: this.indexedAt, ...(this.changedAt ? { changedAt: this.changedAt } : {}) };
   }
 
   close(): void {

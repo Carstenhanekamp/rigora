@@ -19,7 +19,7 @@ Each item does the same as its shortcut or button elsewhere in the app:
 - **Openen in editor** opens the project folder, like *Open in editor* on Overzicht.
 - **Recente projecten** lists the projects you opened before, without the one that is open.
 - **Thema** sets the same setting as Instellingen › Weergave.
-- **Opnieuw indexeren** opens the project again, which builds its index from scratch.
+- **Opnieuw indexeren** reads the project's files again, like a click on *Index actueel* in the sidebar. The screen you are on stays open.
 - **Beveiligingsscan starten** opens Beveiliging and runs *Scan nu*. Without an installed scanner it only opens the page.
 - **Uitrollen naar staging…** opens Hosting and its *Uitrollen naar staging* dialog. Without a staging environment it only opens the page.
 - **Documentatie** opens these docs on GitHub; **Probleem melden…** opens a new issue there, like Instellingen › Over.

@@ -55,7 +55,7 @@ export function OverviewPage({
   const head = overview?.branches.find((b) => b.current);
   const detail = [
     head && `${head.name} @ ${head.head.slice(0, 7)}`,
-    summary && `laatste index ${new Date(summary.indexedAt).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`,
+    summary?.changedAt && `laatste wijziging ${ago(summary.changedAt)}`,
   ]
     .filter(Boolean)
     .join(" · ");

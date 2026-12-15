@@ -24,7 +24,7 @@ import { WorkflowsPage } from "./Workflows.tsx";
 import { HostingPage } from "./Hosting.tsx";
 import { VisitorsPage } from "./Visitors.tsx";
 import { SecurityPage } from "./Security.tsx";
-import { GitPage, type GitLoad } from "./Git.tsx";
+import { ago, GitPage, type GitLoad } from "./Git.tsx";
 import { IssuesPage, type IssuesLoad } from "./Issues.tsx";
 import { McpPage } from "./Mcp.tsx";
 import { MemoryPage, type Drafts, type MemoryLoad } from "./Memory.tsx";
@@ -222,20 +222,15 @@ const navItems: NavItem[] = [
   },
 ];
 
-const ago = (ms: number) => {
-  const s = Math.round(ms / 1000);
-  if (s < 10) return "zojuist";
-  if (s < 60) return `${s} s geleden`;
-  if (s < 3600) return `${Math.floor(s / 60)} min geleden`;
-  return `${Math.floor(s / 3600)} u geleden`;
-};
-
-function indexLine(index: IndexStatus | undefined, now: number) {
+// The index follows the files by itself, so its age says nothing: show the last change, and after a refresh that it looked.
+function indexLine(index: IndexStatus | undefined, now: number, refresh: () => void) {
   if (!index) return undefined;
   if (index.state === "indexing") return { tone: "busy", text: "Index bijwerken…" } as const;
-  if (index.state === "error") return { tone: "error", text: "Index mislukt", title: index.message } as const;
-  const files = index.summary.files.toLocaleString("nl-NL");
-  return { tone: "ok", text: "Index actueel", detail: `${files} bestanden · ${ago(now - index.summary.indexedAt)}` } as const;
+  const press = { onPress: refresh, action: "Opnieuw indexeren" };
+  if (index.state === "error") return { tone: "error", text: "Index mislukt", detail: "Klik om het opnieuw te proberen", title: index.message, ...press } as const;
+  const { files, indexedAt, changedAt } = index.summary;
+  const detail = now - indexedAt < 10_000 ? "zojuist gecontroleerd" : changedAt ? `gewijzigd ${ago(changedAt, now)}` : undefined;
+  return { tone: "ok", text: "Index actueel", detail, title: `${files.toLocaleString("nl-NL")} bestanden. Klik om opnieuw te indexeren.`, ...press } as const;
 }
 
 const stack = (p: Project) => (p.framework === "nextjs" ? "Next.js" : "Onbekend framework") + (p.payload ? " · Payload" : "");
@@ -277,6 +272,8 @@ export function App() {
       if (ticket === opening.current) setState({ status: "error", path, message: (error as Error).message });
     }
   }
+
+  const refreshIndex = () => void call("index.refresh").catch((e: Error) => setIndex({ state: "error", message: e.message }));
 
   async function pickFolder() {
     const path = await open({ directory: true, title: "Project openen", defaultPath: loadSettings().projectsDir });
@@ -394,7 +391,7 @@ export function App() {
     else if (action.kind === "open") setOnboarding(2); // like Project toevoegen… in the sidebar
     else if (action.kind === "feature") project && (navigate("workflows"), setPending("feature"));
     else if (action.kind === "editor") project && void openFile(project.path, "").catch(console.error); // the folder, like Open in editor on Overzicht
-    else if (action.kind === "reindex") project && openProject(project.path); // opening again rebuilds the index
+    else if (action.kind === "reindex") project && refreshIndex();
     else if (action.kind === "scan" || action.kind === "deploy") project && (navigate(action.kind === "scan" ? "security" : "hosting"), setPending(action.kind));
     else if (action.kind === "docs") void openUrl(`${REPO}/tree/main/docs`).catch(console.error);
     else if (action.kind === "report") void openUrl(`${REPO}/issues/new`).catch(console.error);
@@ -468,7 +465,7 @@ export function App() {
         onNavigate={navigate}
         user={user}
         onSettings={() => navigate("settings")}
-        status={project ? indexLine(index, now) : undefined}
+        status={project ? indexLine(index, now, refreshIndex) : undefined}
         search={{ onPress: () => (setQuery(""), setPalette("all")), shortcut: shortcutLabel("search") }}
       />
       <Palette

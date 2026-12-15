@@ -98,6 +98,7 @@ export interface IndexSummary {
   components: number;
   collections: number;
   indexedAt: number; // ms since epoch
+  changedAt?: number; // the newest change of a file in the index, ms since epoch; none without files
 }
 
 // Sent by the sidecar as `index.changed` and returned by `index.status`.

@@ -24,6 +24,16 @@ it("opens a project and reports the index", async () => {
   expect(status.result).toMatchObject({ state: "ready", summary: { files: 15, routes: 5 } });
   const structure = JSON.parse((await handleLine('{"jsonrpc":"2.0","id":5,"method":"structure.get"}'))!);
   expect(structure.result.routes.find((r: any) => r.path === "/api/orders").collections).toEqual(["orders"]);
+
+  // Opnieuw indexeren: the same project, indexed again.
+  sent.length = 0;
+  await new Promise<void>((resolve) => void handleLine('{"jsonrpc":"2.0","id":7,"method":"index.refresh"}', (method, params: any) => (sent.push([method, params.state]), params.state === "ready" && resolve())));
+  expect(sent).toEqual([["index.changed", "indexing"], ["index.changed", "ready"]]);
+  const again = JSON.parse((await handleLine('{"jsonrpc":"2.0","id":8,"method":"index.status"}'))!).result.summary;
+  expect(again).toMatchObject({ files: 15 });
+  expect(again.indexedAt).toBeGreaterThanOrEqual(status.result.summary.indexedAt);
+  expect(again.changedAt).toBeGreaterThan(0);
+  expect(again.changedAt).toBe(status.result.summary.changedAt); // looking again is not a change
 });
 
 it("builds previews only for components in the index", async () => {

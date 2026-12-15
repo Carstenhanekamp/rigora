@@ -60,13 +60,10 @@ const PERIODS = [
 const origin = (b: GitBranch) => (b.remote === "only" ? "alleen op GitHub" : b.remote === "newer" ? "versie van GitHub" : "");
 const merged = (b: GitBranch, git: GitOverview) => (b.name === git.defaultBranch || b.ahead > 0 ? "" : b.behind > 0 ? "gemerged" : `gelijk aan ${git.defaultBranch}`);
 
-// When Ophalen last reached the remote, per project, in this session (Verouderd).
-const fetchedAt = new Map<string, number>();
-
 // Git board: environments, the branch graph per day, the selected commit and the branches table.
 export function GitPage({ project, load, onRetry, onFetch }: { project: Project; load: GitLoad; onRetry: () => void; onFetch: () => Promise<void> }) {
   const [fetching, setFetching] = useState(false);
-  const [stale, setStale] = useState<string>(); // Ophalen failed; the local state stays
+  const [stale, setStale] = useState<{ error: string; at?: number }>(); // Ophalen failed; the local state stays, with the last fetch's time
   const [creating, setCreating] = useState(false);
   const tasks = useTasks(project);
   // The graph's period; App keeps the 14-day overview the other screens use, a longer one is read here.
@@ -87,7 +84,7 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
   const main = git?.branches.find((b) => b.name === git.defaultBranch);
   // One card, for the newest failure; Issues lists every failed branch.
   const failing = git?.branches.filter((b) => b.ci === "failed").sort((a, b) => b.date - a.date)[0];
-  const detail = git && [stale && staleText(stale, fetchedAt.get(project.path)), git.remote, git.protected ? `${git.defaultBranch} is beschermd` : undefined, git.github.state === "off" ? git.github.reason : undefined].filter(Boolean).join(" · ");
+  const detail = git && [stale && staleText(stale.error, stale.at), git.remote, git.protected ? `${git.defaultBranch} is beschermd` : undefined, git.github.state === "off" ? git.github.reason : undefined].filter(Boolean).join(" · ");
 
   return (
     <>
@@ -98,8 +95,8 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
             onPress={async () => {
               setFetching(true);
               await onFetch().then(
-                () => (fetchedAt.set(project.path, Date.now()), setStale(undefined)),
-                (e: Error) => setStale(e.message),
+                () => setStale(undefined),
+                async (e: Error) => setStale({ error: e.message, at: (await call<number | null>("git.fetchedAt").catch(() => null)) ?? undefined }),
               );
               setFetching(false);
             }}
@@ -130,7 +127,7 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
         </Panel>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-          {stale && !isOffline(stale) && <ErrorLine>Ophalen mislukt: {stale}</ErrorLine>}
+          {stale && !isOffline(stale.error) && <ErrorLine>Ophalen mislukt: {stale.error}</ErrorLine>}
           <Environments git={git} main={main} />
           <Graph store={`rigora:git-hidden:${project.path}`} git={longer?.git ?? git} period={longer?.git ? period : "14"} onPeriod={setPeriod} picked={period} busy={!!longer?.busy} failed={longer?.error} project={project.name} tasks={tasks} />
           <Branches git={git} />

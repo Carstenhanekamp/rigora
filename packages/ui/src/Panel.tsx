@@ -51,7 +51,7 @@ export function PanelState({ title, text, error, children }: { title: string; te
 }
 
 export const SLOW_MS = 10_000;
-// Calls `late` once after SLOW_MS; returns the cleanup.
+// Calls `late` once after SLOW_MS; returns the cleanup. Exported for the test only, not from the package.
 export function onSlow(late: () => void, ms = SLOW_MS): () => void {
   const t = setTimeout(late, ms);
   return () => clearTimeout(t);

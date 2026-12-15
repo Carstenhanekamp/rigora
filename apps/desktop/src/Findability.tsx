@@ -7,7 +7,7 @@ import { openFile } from "./editor.ts";
 import { readKey } from "./keys.ts";
 import { ago } from "./Git.tsx";
 import { call, on } from "./sidecar.ts";
-import { isOffline, staleText } from "./states.ts";
+import { staleText } from "./states.ts";
 
 // Boards Vindbaarheid, VindPaginas, VindTechniek and VindAI (plan 0020): four tabs over one crawl of the live site.
 
@@ -770,6 +770,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
     shown.current = data.site;
     custom.current = data.custom;
     setFailed(undefined);
+    setProblem(undefined);
     setLoad({ state: "ready", data });
     if (isStale(data)) crawl(data, false);
   };
@@ -922,7 +923,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
           {problem && <ErrorLine>{problem}</ErrorLine>}
-          {failed && !isOffline(failed) && <ErrorLine>Crawlen mislukt: {failed}</ErrorLine>}
+          {failed && <ErrorLine>Crawlen mislukt: {failed}</ErrorLine>}
           {/* Narrow windows: the tabs leave the top bar, which has no room for them. */}
           <div className="shrink-0 xl:hidden">
             <Segmented label="Weergave" value={tab} onChange={setTab} options={tabs} />

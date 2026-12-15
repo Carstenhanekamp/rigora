@@ -209,7 +209,7 @@ export function HostingPage({ project, requested }: { project: Project; requeste
       <DeployDialog staging={deploying ? stagingBranch : undefined} onClose={() => setDeploying(false)} onDone={() => void fetch()} />
       {load.state === "loading" ? (
         <Panel title="Hosting">
-          <PanelSkeleton slow="Uitrollen worden gelezen uit GitHub…" />
+          <PanelSkeleton slow="Uitrollen op GitHub en de adressen van je host worden gelezen…" />
         </Panel>
       ) : load.state === "error" || !d ? (
         <Panel title="Hosting">

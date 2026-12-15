@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { cloneError, cloneRepo, repoName, repoUrl } from "./git.ts";
+import { cloneError, cloneRepo, fetchedAt, fetchRemote, repoName, repoUrl } from "./git.ts";
 
 describe("repoUrl and repoName", () => {
   it("accepts https, ssh and scp-style URLs, and turns host/owner/repo into https", () => {
@@ -72,6 +72,16 @@ describe("cloneRepo", () => {
     writeFileSync(join(parent, "site", "x"), "");
     await expect(cloneRepo(origin, parent)).rejects.toThrow("De map site bestaat al");
     await expect(cloneRepo(pathToFileURL(join(dir, "missing.git")).href, parent)).rejects.toThrow(/^Geen toegang/);
+  });
+
+  it("knows when the last fetch reached the remote", async () => {
+    const parent = join(dir, "c");
+    mkdirSync(parent);
+    const dest = await cloneRepo(origin, parent);
+    expect(await fetchedAt(join(dir, "work"))).toBeUndefined(); // never fetched
+    const before = Date.now() - 1000;
+    await fetchRemote(dest);
+    expect(await fetchedAt(dest)).toBeGreaterThan(before);
   });
 
   it("needs a full folder path", async () => {

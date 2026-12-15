@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { join } from "node:path";
-import { newTaskId, TASK_ID, taskPrompt } from "./taskPrompt.ts";
+import { newTaskId, oneLine, TASK_ID, taskPrompt } from "./taskPrompt.ts";
 
 export { taskPrompt };
 
@@ -68,7 +68,7 @@ export const addTask = (root: string, title: string, prompt: string, issues: str
     const tasks = await readTasks(root);
     if (tasks.some((t) => t.id === id)) throw new Error(`Taak ${id} bestaat al`);
     const now = Date.now();
-    const task: ClaudeTask = { id, title: title.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, 200), prompt: prompt.trim(), issues, state: "queue", created: now, updated: now };
+    const task: ClaudeTask = { id, title: oneLine(title).trim().slice(0, 200), prompt: prompt.trim(), issues, state: "queue", created: now, updated: now };
     await save(root, [...tasks, task]);
     return task;
   });
@@ -117,13 +117,13 @@ async function reportOne(root: string, id: string, report: TaskReport, client?: 
   if (task.state === "stopped") return { task, closed: "stopped" };
   if (FINISHED.has(task.state)) return { task, closed: "finished" };
   if (report.start || report.steps) {
-    Object.assign(task, { state: "run", done: 0, ...(report.steps ? { steps: report.steps.map(String) } : {}) });
+    Object.assign(task, { state: "run", done: 0, ...(report.steps ? { steps: report.steps.map(oneLine) } : {}) });
     delete task.note; // a wait note no longer applies
   }
   if (typeof report.step === "number") Object.assign(task, { state: "run", done: Math.max(0, Math.min(report.step, task.steps?.length ?? report.step)) });
-  if (report.branch) task.branch = report.branch;
-  if (report.done) Object.assign(task, { state: report.pr ? "pr" : "done", done: task.steps?.length ?? task.done, ...(report.pr ? { pr: report.pr } : {}) });
-  if (report.failed) Object.assign(task, { state: "failed", note: report.failed });
+  if (report.branch) task.branch = oneLine(report.branch);
+  if (report.done) Object.assign(task, { state: report.pr ? "pr" : "done", done: task.steps?.length ?? task.done, ...(report.pr ? { pr: oneLine(report.pr) } : {}) });
+  if (report.failed) Object.assign(task, { state: "failed", note: oneLine(report.failed) });
   Object.assign(task, { updated: Date.now(), ...(client ? { client } : {}) });
   await save(root, tasks);
   return { task };

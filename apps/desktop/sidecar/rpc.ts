@@ -56,6 +56,7 @@ function startIndex(path: string, notify: Notify) {
 
 // After an update or a pull the known leaks are checked again (decision 0075); the file watcher brings every change of a lockfile here.
 const rescanning = new Set<string>();
+const changedAgain = new Set<string>();
 async function scanned(dir: string, notify: Notify, scan: (dir: string) => ReturnType<typeof readSecurity>) {
   const before = await readSecurity(dir);
   const after = await scan(dir);
@@ -64,7 +65,7 @@ async function scanned(dir: string, notify: Notify, scan: (dir: string) => Retur
   notify("security.changed", {});
 }
 async function rescanLeaks(dir: string, notify: Notify) {
-  if (rescanning.has(dir)) return;
+  if (rescanning.has(dir)) return void changedAgain.add(dir);
   rescanning.add(dir);
   try {
     if (!(await leaksOutdated(dir))) return;
@@ -73,6 +74,7 @@ async function rescanLeaks(dir: string, notify: Notify) {
     // the next change or Scan nu tries again
   } finally {
     rescanning.delete(dir);
+    if (changedAgain.delete(dir) && root === dir) void rescanLeaks(dir, notify); // a lockfile may have changed during the scan
   }
 }
 

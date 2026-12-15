@@ -12,17 +12,22 @@ export async function syncPulls(root: string, scan: () => Promise<unknown> = asy
     // done with a PR: Opnieuw controleren already saw the merge.
     if (t.merged || !t.pr || !(t.state === "pr" || t.state === "draft" || t.state === "done")) continue;
     // What a client reported never becomes an argument of gh: our own branch, or only the number.
-    const which = isOurs(t) ? branchOf(t.id) : t.pr.match(/(\d+)\/?$/)?.[1];
+    const which = isOurs(t) ? branchOf(t.id) : t.pr.match(/^(?:https:\/\/\S+\/pull\/|#?)(\d+)(?:\/.*)?$/)?.[1];
     if (!which) continue;
-    const pr = await gh(["pr", "view", which, "--json", "state,baseRefName,mergeCommit"], root).then((out) => JSON.parse(out), () => undefined); // offline, signed out: next time
+    const pr = await gh(["pr", "view", which, "--json", "state,baseRefName,mergeCommit,url"], root).then((out) => JSON.parse(out), () => undefined); // offline, signed out: next time
+    if (/^https:/.test(t.pr) && !t.pr.toLowerCase().startsWith(String(pr?.url).toLowerCase())) continue; // the same number in another repository
     if (pr?.state === "CLOSED" && (await settleTask(root, t.id, t.state, { state: "stopped" }))) ended.push(t.id);
     const commit = String(pr?.mergeCommit?.oid ?? "");
     if (pr?.state !== "MERGED" || !/^[0-9a-f]{40,64}$/.test(commit)) continue;
-    await fetch(root).catch(() => {});
     if (await settleTask(root, t.id, t.state, { state: "done", merged: commit, behind: String(pr.baseRefName) })) ended.push(t.id);
   }
   const arrived: string[] = [];
-  for (const t of await readTasks(root)) if (t.behind && t.merged && (await hasCommit(root, t.merged))) arrived.push(t.id);
+  for (const t of await readTasks(root)) {
+    if (!t.behind || !t.merged) continue;
+    // Here and not at the merge, so a fetch that failed is tried again.
+    if (!(await git(root, ["cat-file", "-e", `${t.merged}^{commit}`]).then(() => true, () => false))) await fetch(root).catch(() => {});
+    if (await hasCommit(root, t.merged)) arrived.push(t.id);
+  }
   if (arrived.length) await scan().catch(() => {}); // no scanner: the old findings stay
   for (const id of arrived) await settleTask(root, id, "done", { behind: undefined });
   return ended;

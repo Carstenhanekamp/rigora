@@ -210,7 +210,7 @@ export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored
   const head = `${plural(errors, "error")} · ${plural(open.length - errors, "warning")} · ${all.length - open.length} ignored`;
   const list = all.filter((i) => !!i.ignored === ignored && (!severity || i.severity === severity));
   const place = (i: Issue) => [i.place.file && (i.place.line ? `${i.place.file}:${i.place.line}` : i.place.file), i.place.branch, i.place.url].filter(Boolean).join("  ");
-  const lines = list.slice(0, PAGE).map((i) => `${i.severity.padEnd(7)}  ${i.title}  ${place(i)}${i.package?.fix ? `  fixed in ${i.package.fix}` : ""}  → ${areaText[i.area]}`);
+  const lines = list.slice(0, PAGE).map((i) => `${i.severity.padEnd(7)}  ${i.title}  ${place(i)}${i.package?.fix ? `  needs at least ${i.package.fix}` : ""}  → ${areaText[i.area]}`);
   if (list.length > PAGE) lines.push(`… ${list.length - PAGE} more; narrow with severity`);
   return [head, ...(lines.length ? lines : [ignored ? "Nothing ignored." : "No open issues."])].join("\n");
 }

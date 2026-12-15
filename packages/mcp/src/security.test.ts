@@ -92,6 +92,14 @@ it("wants a new scan for leaks only after a scan, and only when a lockfile chang
   at(Date.now() + 5000);
   expect(await leaksOutdated(root, "/bin/osv")).toBe(false); // a time in the future does not scan forever
   expect(await leaksOutdated(root, "/bin/osv", Date.now() + 10_000)).toBe(true);
+  at(Date.now() - 60_000);
+  // A slow scan that started earlier does not write over a newer one.
+  let release = () => {};
+  const slow = scanLeaks(root, async () => (await new Promise<void>((r) => (release = r)), { code: 127, stdout: "", stderr: "old" }), "/bin/osv");
+  await new Promise((r) => setTimeout(r, 20));
+  await scanLeaks(root, exec, "/bin/osv");
+  release();
+  expect((await slow).runs.find((r) => r.source === "osv")?.error).toBeUndefined();
   code = 127;
   await scanLeaks(root, exec, "/bin/osv");
   expect(await leaksOutdated(root, "/bin/osv", Date.now() + 10_000)).toBe(false); // failed just now

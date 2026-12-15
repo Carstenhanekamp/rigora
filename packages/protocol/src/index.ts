@@ -201,7 +201,7 @@ export interface Issue {
   area: IssueArea; // the screen it belongs to
   at?: number; // ms, when known
   ignored?: boolean;
-  package?: { name: string; version: string; fix?: string }; // a known leak: the first version without it
+  package?: { name: string; version: string; fix?: string }; // a known leak: the version it needs at least
   leaks?: Issue[]; // one package with its leaks as one row (plan 0050); key is the row's own
 }
 

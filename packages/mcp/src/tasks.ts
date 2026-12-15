@@ -79,8 +79,8 @@ async function stopOne(root: string, id: string): Promise<void> {
   const tasks = await readTasks(root);
   const task = tasks.find((t) => t.id === id);
   if (!task) throw new Error(`Geen taak ${id}`);
-  // A failed task or a draft can be cleared too (Weghalen), so its issues can go to Claude again.
-  if (OPEN.has(task.state) || task.state === "failed" || task.state === "draft") Object.assign(task, { state: "stopped", updated: Date.now() });
+  // Weghalen: also a failed task, a draft, a PR Rigora cannot follow, or a merge that never reaches the folder, so its issues can go to Claude again.
+  if (OPEN.has(task.state) || ["failed", "draft", "pr"].includes(task.state) || task.behind) Object.assign(task, { state: "stopped", updated: Date.now() });
   await save(root, tasks);
 }
 

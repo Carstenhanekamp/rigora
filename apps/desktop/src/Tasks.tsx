@@ -223,7 +223,7 @@ export function TasksSection({ load, onStop, onRetry, onCheck }: { load: TasksLo
               <span className="text-(length:--text-sm) whitespace-nowrap text-fg-2">{labelOf(t)}</span>
               <LogButton task={t} open={log === t.id} onToggle={() => setLog(log === t.id ? undefined : t.id)} />
               {(t.state === "run" || t.state === "queue" || t.state === "check") && act(t, "Stoppen", onStop)}
-              {(t.state === "failed" || t.state === "draft") && act(t, "Weghalen", onStop)}
+              {(t.state === "failed" || t.state === "draft" || t.state === "pr" || t.behind) && act(t, "Weghalen", onStop)}
               {t.state === "failed" && act(t, "Opnieuw", onRetry)}
               {(t.state === "draft" || (t.state === "pr" && isOurs(t))) && act(t, "Opnieuw controleren", onCheck)}
               {t.pr && <PrButton pr={t.pr} />}

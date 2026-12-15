@@ -99,7 +99,7 @@ const packageOf = (f: Finding): Issue["package"] => {
 };
 
 // One row per package version and lockfile (plan 0050): 29 leaks in undici are one thing to update. Ignored leaks are a row of
-// their own. The row stands where its worst leak stood; `fix` is the lowest version without any of its leaks.
+// their own. The row stands where its worst leak stood; `fix` is the least it needs: below it at least one leak is open. A fix that came in several lines (15.5.7 and 16.0.7) can ask for more.
 export function groupPackages(issues: Issue[]): Issue[] {
   const rows = new Map<string, Issue>();
   for (const i of issues) {

@@ -8,7 +8,7 @@ One place for everything in the project that needs attention. Other screens show
 - **Fouten** and **Waarschuwingen**: per issue its title, where it is (file or branch) and how long ago, when known, a link to the screen it belongs to, and *Negeren*.
 - **Genegeerd**: ignored issues, each with *Terugzetten*.
 
-Known leaks of one package are one row: `undici 7.24.5 · 29 lekken`, with the lowest version that has none of them (or that not every leak has a fix). *Lekken* shows them. The row has no *Naar Claude* of its own, because packages share a lockfile; *Pakketten bijwerken* sends them together. *Negeren* ignores the leaks of that moment, so a new leak in the same package shows again. Beveiliging lists every leak by itself, so its number is higher.
+Known leaks of one package are one row: `undici 7.24.5 · 29 lekken`, with the version it needs at least (or that not every leak has a fix). A leak fixed in several release lines can ask for a newer one. *Lekken* shows them. The row has no *Naar Claude* of its own, because packages share a lockfile; *Pakketten bijwerken* sends them together. *Negeren* ignores the leaks of that moment, so a new leak in the same package shows again. Beveiliging lists every leak by itself, so its number is higher.
 
 The sidebar shows the number of open issues, red when one of them is an error.
 

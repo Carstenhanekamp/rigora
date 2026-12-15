@@ -1,6 +1,6 @@
 ---
 status: approved
-step: ship
+step: done
 ---
 
 # 0019: Sections in the sidebar

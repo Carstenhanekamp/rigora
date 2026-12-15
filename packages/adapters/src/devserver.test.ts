@@ -33,12 +33,17 @@ describe("dev script and port", () => {
     expect(busyPort("Error: listen EADDRINUSE: address already in use :::3000")).toBe(3000);
     expect(busyPort("error: Port 5173 is already in use")).toBe(5173);
     expect(stopMessage("Error: listen EADDRINUSE: address already in use :::3000\n")).toBe("Poort 3000 is al in gebruik.");
-    expect(stopMessage("> next dev\n\nError: Cannot find module 'next'\n")).toBe("De dev-server is gestopt: Error: Cannot find module 'next'");
+    expect(stopMessage("> next dev\n\nError: Cannot find module 'next'\n")).toMatch(/^De pakketten van het project zijn niet geïnstalleerd/);
+    expect(stopMessage("sh: next: command not found\n")).toMatch(/^De pakketten/);
+    expect(stopMessage("'next' is not recognized as an internal or external command,\r\noperable program or batch file.")).toMatch(/^De pakketten/);
+    expect(stopMessage("Error: Cannot find module './x'\n")).toBe("De dev-server is gestopt: Error: Cannot find module './x'");
+    expect(stopMessage("sh: git: command not found\n" + "ok\n".repeat(20) + "Error: boom\n")).toBe("De dev-server is gestopt: Error: boom"); // an early error from another tool
+    expect(stopMessage("Error: Cannot find module 'next/dist/bin/next'\n")).toMatch(/^De pakketten/);
     expect(stopMessage("")).toBe("De dev-server is gestopt.");
     // Next.js moved to another port and then failed for another reason: not a busy port.
     const moved = " ⚠ Port 3000 is in use by process 812, using available port 3001 instead.\n - Local: http://localhost:3001\nError: Cannot find module 'payload'\n";
     expect(busyPort(moved)).toBeUndefined();
-    expect(stopMessage(moved)).toBe("De dev-server is gestopt: Error: Cannot find module 'payload'");
+    expect(stopMessage(moved)).toMatch(/^De pakketten/);
     expect(busyPort("Error: listen EADDRINUSE: address already in use\nready in 12 ms")).toBeUndefined();
   });
 });

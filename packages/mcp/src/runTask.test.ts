@@ -58,6 +58,7 @@ it("runs Claude in a worktree on rigora/<id>, keeps the branch and removes the f
   const t = await settled(root, task.id);
   expect([t.state, t.branch, t.client]).toEqual(["done", "rigora/" + task.id, "claude-code"]);
   expect(seen?.input).toContain(`Rigora-taak ${task.id}`);
+  for (let i = 0; i < 200 && existsSync(seen!.cwd); i++) await new Promise((r) => setTimeout(r, 25)); // cleanup runs just after done
   expect(existsSync(seen!.cwd)).toBe(false);
   expect(git("log", "-1", "--format=%s", `rigora/${task.id}`).toString().trim()).toBe("fix");
   expect(existsSync(join(root, "fix.txt"))).toBe(false); // the user's working copy is untouched

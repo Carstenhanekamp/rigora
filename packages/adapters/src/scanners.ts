@@ -195,6 +195,7 @@ const LEVELS: Record<string, Severity> = { CRITICAL: "critical", HIGH: "high", M
 // One finding per group of aliases (a GHSA and its CVE are the same problem).
 export function parseOsv(text: string, root: string): Finding[] {
   const out: Finding[] = [];
+  const seen = new Map<string, number>();
   for (const result of JSON.parse(text || "{}").results ?? []) {
     const file = rel(root, result.source?.path ?? "");
     for (const p of result.packages ?? []) {
@@ -210,8 +211,12 @@ export function parseOsv(text: string, root: string): Finding[] {
           .flatMap((r: any) => r.events ?? [])
           .map((e: any) => e.fixed)
           .find(Boolean);
+        // No version: an update that is still vulnerable stays the same finding. A second copy of the package in the same lockfile gets :2.
+        const base = `osv:${v.id}:${name}:${file}`;
+        const n = (seen.get(base) ?? 0) + 1;
+        seen.set(base, n);
         out.push({
-          key: `osv:${v.id}:${name}:${file}`, // no version: an update that is still vulnerable stays the same finding
+          key: n === 1 ? base : `${base}:${n}`,
           source: "osv",
           rule: v.id,
           title: tooLong(v.summary || `Bekend lek in ${name}`, 120),

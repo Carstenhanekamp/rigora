@@ -546,6 +546,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         pr: z.string().max(200).optional().describe("Pull request URL or number"),
         branch: z.string().max(200).optional().describe("Branch you work on"),
         failed: z.string().max(200).optional().describe("The task failed: why, in one line"),
+        deploy: z.array(z.string().max(300)).max(8).optional().describe("With done: what a person must do before this goes live, such as a migration, file rights or a new environment variable. One line each"),
       },
     },
     async ({ path, task, ...report }) => {
@@ -556,7 +557,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         if (!updates) {
           const found = (await readTasks(project.path)).find((t) => t.id === task);
           if (!found) throw new Error(`No task ${task}. Without task, rigora_task lists the open tasks.`);
-          return text(`${formatTask(found)}\n\n${taskPrompt(found)}`);
+          return text(`${formatTask(found)}${found.deploy?.length ? `\nBefore the deploy: ${found.deploy.join("; ")}` : ""}\n\n${taskPrompt(found)}`);
         }
         const { task: t, closed } = await reportTask(project.path, task, report, server.server.getClientVersion()?.name);
         if (closed === "stopped") return text(`${t.id} was stopped by the user. Stop working on it and say so.`);
@@ -750,5 +751,5 @@ export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "
 export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability, isFindStale, MAX_QUESTIONS, MAX_SITES, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sitesOf, sourcesOf, testAi } from "./findability.ts";
 export { addRecipe, formatPackages, installRecipe, projectRecipes, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { addTask, formatTasks, readTasks, reportTask, retryTask, stopTask, taskPrompt } from "./tasks.ts";
-export { checkTask, killAllTasks, killTask, onTaskEnd, pickUpTasks, readTaskLog, setRunOptions, startTask } from "./runTask.ts";
+export { checkTask, killAllTasks, killTask, onTaskEnd, pickUpTasks, readTaskLog, setRunOptions, startTask, taskFolder } from "./runTask.ts";
 export { readMcpConfig, setDefaultProfile, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

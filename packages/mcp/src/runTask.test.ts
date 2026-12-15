@@ -3,11 +3,12 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { allowedTools, claudeArgs, DENIED, isSignedOut, logLines, readTaskLog, onTaskEnd, pickUpTasks, runPrompt, startTask, sweepWorktrees, worktreeOf, type Spawn } from "./runTask.ts";
+import { allowedTools, claudeArgs, DENIED, isSignedOut, logLines, readTaskLog, onTaskEnd, pickUpTasks, runPrompt, setRunOptions, startTask, sweepWorktrees, worktreeOf, type Spawn } from "./runTask.ts";
 import { addTask, readTasks, reportTask, retryTask } from "./tasks.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-run-"));
 
+setRunOptions({ review: false }); // the second review has its own tests
 const signedIn = async () => true;
 const repo = () => {
   const root = mkdtempSync(join(tmpdir(), "rigora-run-root-"));

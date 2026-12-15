@@ -10,6 +10,8 @@ import type { Pkg } from "./verifyTask.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-verify-"));
 
+setRunOptions({ review: false }); // the second review has its own tests
+
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd }).toString().trim();
 const PKG = JSON.stringify({ scripts: { lint: "eslint", typecheck: "tsc", test: "vitest", build: "next build", "test:e2e": "playwright test", deploy: "x" } });
 
@@ -64,7 +66,7 @@ function tools(fails: { new?: string[]; base?: string[] } = {}, during: (script:
     ran.push(`${at}:${args.join(" ")}`);
     return fails[at]?.includes(name) ? { code: 1, output: `src/a.ts:12 kapot` } : { code: 0, output: "" };
   };
-  return { ran, gh, deps: { bin: "claude", signedIn: async () => true, pkg, gh: async (args: string[]) => (gh.push(args), "") } };
+  return { ran, gh, deps: { bin: "claude", signedIn: async () => true, pkg, gh: async (args: string[]) => (args[1] === "view" || gh.push(args), "") } }; // view only reads
 }
 
 async function run(fails: Parameters<typeof tools>[0], also?: (cwd: string) => void, pkgJson?: string) {
@@ -158,8 +160,8 @@ it("stops with Stoppen, and starts the checks again after the app was closed", a
 it("passes only listed models and efforts to Claude Code", () => {
   setRunOptions({ model: "sonnet", effort: "max" });
   expect(claudeArgs("/p", "rigora/tabc123").slice(1, 5)).toEqual(["--model", "sonnet", "--effort", "max"]);
-  setRunOptions(null);
-  expect(runOptionsOf({ model: "--dangerously-skip-permissions", effort: "x" })).toEqual({ model: "opus", effort: "high" });
+  setRunOptions({ review: false });
+  expect(runOptionsOf({ model: "--dangerously-skip-permissions", effort: "x", review: 1 })).toEqual({ model: "opus", effort: "high", review: true });
 });
 
 it("lets no client change the branch or skip the checks of a run Rigora started", async () => {
@@ -270,7 +272,7 @@ it("checks the work of a Claude that forgot to report", async () => {
       return { code: 0, output: "Klaar" };
     })(),
   });
-  await startTask(root, id, { ...t.deps, spawn: quiet, gh: async (a) => (t.gh.push(a), a[1] === "list" ? "https://github.com/x/y/pull/9\n" : "") });
+  await startTask(root, id, { ...t.deps, spawn: quiet, gh: async (a) => (a[1] === "view" || t.gh.push(a), a[1] === "list" ? "https://github.com/x/y/pull/9\n" : "") });
   expect(await end).toMatchObject({ state: "pr", pr: "https://github.com/x/y/pull/9" });
 
   // Not sure if there is a PR: no Klaar while one may still be a draft. Without a GitHub remote there is none.
@@ -294,4 +296,21 @@ it("compares with the old commit without build output of the new one", async () 
   };
   await startTask(root, id, { ...tools().deps, pkg, spawn: claude(root, id) });
   expect(await end).toMatchObject({ state: "draft", note: "typecheck faalt" });
+});
+
+it("checks again right after Klaar voor review, while the folder is still being removed, and ends a merged PR", async () => {
+  const root = project();
+  const { id } = await addTask(root, "Fix", "Los het op.");
+  const t = tools();
+  const again = new Promise<void>((done, fail) => {
+    let n = 0;
+    onTaskEnd((r, task) => {
+      if (r !== root || task.id !== id) return;
+      if (n++) return expect([task.state, n]).toEqual(["done", 2]), done();
+      expect(task.state).toBe("pr");
+      checkTask(root, id, { ...t.deps, gh: async (a) => (a[1] === "view" ? "MERGED\n" : "") }).catch(fail); // the run is not over yet here
+    });
+  });
+  await startTask(root, id, { ...t.deps, spawn: claude(root, id) });
+  await again;
 });

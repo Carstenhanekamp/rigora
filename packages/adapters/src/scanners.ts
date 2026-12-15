@@ -205,12 +205,16 @@ export function parseOsv(text: string, root: string): Finding[] {
       for (const g of groups) {
         const v = vulns.find((x) => g.ids.includes(x.id)) ?? { id: g.ids[0] };
         const score = Number.parseFloat(g.max_severity);
-        const fixed = (v.affected ?? [])
+        // One leak can be fixed in several lines (12.3.5 and 15.2.3): the first fix above the version in use counts.
+        const newer = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
+        const fixes: string[] = (v.affected ?? [])
           .filter((a: any) => a.package?.name === name)
           .flatMap((a: any) => a.ranges ?? [])
+          .filter((r: any) => r.type !== "GIT") // commits, not versions
           .flatMap((r: any) => r.events ?? [])
-          .map((e: any) => e.fixed)
-          .find(Boolean);
+          .flatMap((e: any) => (e.fixed ? [String(e.fixed)] : []))
+          .sort(newer);
+        const fixed = fixes.find((f) => newer(f, String(version)) > 0) ?? fixes.at(-1);
         // No version: an update that is still vulnerable stays the same finding. A second copy of the package in the same lockfile gets :2.
         const base = `osv:${v.id}:${name}:${file}`;
         const n = (seen.get(base) ?? 0) + 1;

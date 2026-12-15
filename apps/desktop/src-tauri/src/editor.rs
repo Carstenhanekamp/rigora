@@ -106,6 +106,22 @@ pub async fn open_url(url: String) -> Result<(), String> {
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
+// Verder in Claude Code (plan 0049): a new session in Claude's app or a terminal, with the prompt filled in. Claude Code
+// sends nothing by itself. Only these two links, so no other program can be started this way.
+#[tauri::command]
+pub async fn open_claude(url: String) -> Result<(), String> {
+    if !claude_link(&url) {
+        return Err("Not a Claude Code link".into());
+    }
+    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+fn claude_link(url: &str) -> bool {
+    let known = url.starts_with("claude://code/new?") || url.starts_with("claude-cli://open?");
+    // The folder and the prompt are percent-encoded, so nothing else belongs in it.
+    known && url.chars().all(|c| c.is_ascii_alphanumeric() || "-_.!~*'()%:/?&=".contains(c))
+}
+
 fn web_address(url: &str) -> bool {
     if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return false;
@@ -122,7 +138,17 @@ fn web_address(url: &str) -> bool {
 
 #[cfg(test)]
 mod url_tests {
-    use super::web_address;
+    use super::{claude_link, web_address};
+
+    #[test]
+    fn opens_only_claude_code_links() {
+        assert!(claude_link("claude://code/new?folder=%2FUsers%2Fme%2Fa%20b&q=Ga%20verder"));
+        assert!(claude_link("claude-cli://open?cwd=C%3A%5Cwerk&q=x"));
+        assert!(!claude_link("claude://code/resume?session=x"));
+        assert!(!claude_link("https://example.com"));
+        assert!(!claude_link("claude-cli://open?q=a b"));
+        assert!(!claude_link("claude-cli://open?q=a\"&calc"));
+    }
 
     #[test]
     fn opens_only_web_pages() {

@@ -206,7 +206,7 @@ export interface Issue {
 // check: Rigora runs the project's checks on the branch; draft: something is open, the user is next (plan 0048).
 export type ClaudeTaskState = "queue" | "run" | "check" | "draft" | "pr" | "done" | "failed" | "stopped";
 export interface TaskCheck {
-  name: string; // the script, e.g. "typecheck"
+  name: string; // the script, e.g. "typecheck", or "tweede review"
   ok: boolean;
   before?: boolean; // it failed before the task too, so it does not hold the PR back
   place?: string; // file:line
@@ -225,6 +225,7 @@ export interface ClaudeTask {
   pr?: string; // URL or "#17"
   note?: string; // why it failed, what is open, or the check that runs now
   checks?: TaskCheck[]; // what Rigora ran itself
+  deploy?: string[]; // what a person must do before this goes live
   created: number; // ms
   updated: number; // ms
 }

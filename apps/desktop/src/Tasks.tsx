@@ -1,9 +1,9 @@
 import type { ClaudeTask, Project, TaskCheck } from "@rigora/protocol";
 import { Button, PanelSkeleton } from "@rigora/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { newTaskId, taskPrompt } from "@rigora/mcp/task-prompt";
+import { claudeLink, continuePrompt, isOurs, newTaskId, taskPrompt } from "@rigora/mcp/task-prompt";
 import { loadSettings } from "./appSettings.ts";
-import { openUrl } from "./editor.ts";
+import { openClaude, openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
 import { call } from "./sidecar.ts";
 
@@ -16,8 +16,8 @@ export const STATE_LABEL: Record<ClaudeTask["state"], string> = { run: "Bezig", 
 
 // Model and effort for the runs the sidecar starts (plan 0048); it cannot read the webview's storage.
 export const tellRunOptions = () => {
-  const { model, effort } = loadSettings();
-  return call("tasks.options", { model, effort });
+  const { model, effort, review } = loadSettings();
+  return call("tasks.options", { model, effort, review });
 };
 
 export function useTasks(project: Project) {
@@ -125,6 +125,31 @@ function PrButton({ pr }: { pr: string }) {
   );
 }
 
+// Verder in Claude Code (plan 0049): the prompt on the clipboard first, still inside the click (WebKit), then a session in the
+// task's folder. Claude Code only fills the prompt in; the user sends it.
+function ResumeButton({ task, onFail }: { task: ClaudeTask; onFail: (message?: string) => void }) {
+  const [done, setDone] = useState<string>();
+  const go = async () => {
+    onFail(undefined);
+    const prompt = continuePrompt(task);
+    const { resume } = loadSettings();
+    const copied = await navigator.clipboard.writeText(prompt).then(() => true, () => false);
+    try {
+      if (resume !== "copy") await openClaude(claudeLink(resume, await call<string>("tasks.folder", { id: task.id }), prompt));
+      else if (!copied) throw new Error("Kopiëren lukte niet");
+      setDone(resume === "copy" ? "Gekopieerd" : "Geopend");
+      setTimeout(() => setDone(undefined), 1500);
+    } catch (e) {
+      onFail(resume === "copy" ? "Kopiëren lukte niet. Probeer het opnieuw." : `Claude Code openen lukte niet${copied ? "; de prompt staat op je klembord" : ""}. Kies een andere plek in Instellingen > AI-tools. (${e instanceof Error ? e.message : String(e)})`);
+    }
+  };
+  return (
+    <Button variant={task.state === "draft" ? "primary" : "secondary"} className="h-6 px-2.5" aria-label={`Verder in Claude Code: ${task.title}`} onPress={() => void go()}>
+      {done ?? "Verder in Claude Code"}
+    </Button>
+  );
+}
+
 const summaryOf = (tasks: ClaudeTask[]) => {
   const n = (s: ClaudeTask["state"]) => tasks.filter((t) => t.state === s).length;
   return [n("run") && `${n("run")} bezig`, n("check") && `${n("check")} in controle`, n("queue") && `${n("queue")} in wachtrij`, n("draft") && `${n("draft")} wacht${n("draft") === 1 ? "" : "en"} op jou`, n("pr") && `${n("pr")} klaar voor review`].filter(Boolean).join(" · ");
@@ -134,11 +159,11 @@ const EMPTY = "Niets bij Claude. Met Naar Claude stuur je een issue als taak naa
 // Issues board, "Bij Claude": every task with its state, Stoppen while it waits or runs, the PR when it is done.
 type Act = (id: string) => Promise<unknown>;
 export function TasksSection({ load, onStop, onRetry, onCheck }: { load: TasksLoad; onStop: Act; onRetry: Act; onCheck: Act }) {
-  const [failed, setFailed] = useState<string>();
+  const [failed, setFailed] = useState<{ id: string; message: string }>();
   const [log, setLog] = useState<string>();
   const tasks = load.state === "ready" ? load.tasks : [];
   const act = (t: ClaudeTask, label: string, run: Act) => (
-    <Button variant="ghost" className="h-6 px-2" aria-label={`${label}: ${t.title}`} onPress={() => (setFailed(undefined), run(t.id).catch(() => setFailed(t.id)))}>
+    <Button variant="ghost" className="h-6 px-2" aria-label={`${label}: ${t.title}`} onPress={() => (setFailed(undefined), run(t.id).catch((e: Error) => setFailed({ id: t.id, message: e.message })))}>
       {label}
     </Button>
   );
@@ -171,9 +196,9 @@ export function TasksSection({ load, onStop, onRetry, onCheck }: { load: TasksLo
                     <div className="h-full rounded-full bg-fg transition-[width] duration-400" style={{ width: `${Math.round(((t.done ?? 0) / t.steps.length) * 100)}%` }} />
                   </div>
                 )}
-                {failed === t.id && (
+                {failed?.id === t.id && (
                   <div role="alert" className="text-(length:--text-sm) text-error-fg">
-                    Dat lukte niet
+                    {failed.message}
                   </div>
                 )}
               </div>
@@ -182,9 +207,22 @@ export function TasksSection({ load, onStop, onRetry, onCheck }: { load: TasksLo
               {(t.state === "run" || t.state === "queue" || t.state === "check") && act(t, "Stoppen", onStop)}
               {(t.state === "failed" || t.state === "draft") && act(t, "Weghalen", onStop)}
               {t.state === "failed" && act(t, "Opnieuw", onRetry)}
-              {t.state === "draft" && act(t, "Opnieuw controleren", onCheck)}
+              {(t.state === "draft" || (t.state === "pr" && isOurs(t))) && act(t, "Opnieuw controleren", onCheck)}
               {t.pr && <PrButton pr={t.pr} />}
+              {(t.state === "draft" || t.state === "pr") && isOurs(t) && <ResumeButton task={t} onFail={(message) => setFailed(message ? { id: t.id, message } : undefined)} />}
               {t.state === "draft" && t.note && <div className="basis-full pl-5 text-(length:--text-sm) break-words">Open: {t.note}</div>}
+              {!!t.deploy?.length && t.state !== "run" && (
+                <div className="basis-full pl-5 text-(length:--text-sm)">
+                  <div className="font-medium">Voor de deploy</div>
+                  <ul className="m-0 list-disc pl-4 text-fg-2">
+                    {t.deploy.map((d) => (
+                      <li key={d} className="break-words select-text">
+                        {d}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {log === t.id && (
                 <div className="basis-full">
                   <TaskLog task={t} />
@@ -244,6 +282,7 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
   const running = tasks.find((t) => t.state === "run");
   const rest = tasks.filter((t) => t !== running && t.state !== "done").slice(0, 3);
   const [log, setLog] = useState(false);
+  const [problem, setProblem] = useState<string>();
   useEffect(() => setLog(false), [running?.id]); // the next task starts closed
   return (
     <section className="flex min-w-0 flex-[1_1_320px] flex-col rounded-(--radius-md) border border-line bg-bg p-4">
@@ -316,10 +355,15 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
                   <span className="block truncate">{t.title}</span>
                   {(t.state === "check" || t.state === "draft") && t.note && <span className="block truncate text-(length:--text-sm) text-fg-2">{t.note}</span>}
                 </span>
-                {t.pr && t.state === "pr" ? <PrButton pr={t.pr} /> : <span className="text-(length:--text-sm) text-fg-2">{STATE_LABEL[t.state]}</span>}
+                {t.state === "draft" ? <ResumeButton task={t} onFail={setProblem} /> : t.pr && t.state === "pr" ? <PrButton pr={t.pr} /> : <span className="text-(length:--text-sm) text-fg-2">{STATE_LABEL[t.state]}</span>}
               </li>
             ))}
           </ul>
+          {problem && (
+            <div role="alert" className="px-1 text-(length:--text-sm) text-error-fg">
+              {problem}
+            </div>
+          )}
         </>
       )}
     </section>

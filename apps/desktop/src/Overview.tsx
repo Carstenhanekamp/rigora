@@ -5,7 +5,7 @@ import { changeText } from "./activity.ts";
 import { openFile } from "./editor.ts";
 import { ago, type GitLoad } from "./Git.tsx";
 import { targetLabel } from "./Hosting.tsx";
-import { issuesPrompt, placeOf, SeverityIcon, type IssuesLoad } from "./Issues.tsx";
+import { batchOf, issuesPrompt, sendTitle, placeOf, SeverityIcon, type IssuesLoad } from "./Issues.tsx";
 import { profileLabel } from "./Mcp.tsx";
 import { call } from "./sidecar.ts";
 import { TaskChip, TasksCard, taskOf, useTasks } from "./Tasks.tsx";
@@ -51,7 +51,7 @@ export function OverviewPage({
   const failing = overview?.branches.filter((b) => b.ci === "failed").length ?? 0;
   const near = open.filter((i) => i.key.startsWith("index:near-duplicate:")).length;
   const latest = decisions?.length ? Math.max(...decisions.map((d) => d.date)) : undefined;
-  const toClaude = open.filter((i) => !taskOf(tasks.load, i.key));
+  const toClaude = batchOf(open.filter((i) => !taskOf(tasks.load, i.key)));
   const head = overview?.branches.find((b) => b.current);
   const detail = [
     head && `${head.name} @ ${head.head.slice(0, 7)}`,
@@ -76,7 +76,7 @@ export function OverviewPage({
           isDisabled={!toClaude.length || tasks.sending}
           onPress={() =>
             tasks
-              .send(`${toClaude.length === 1 ? "Issue" : `${toClaude.length} issues`} oplossen`, issuesPrompt(project.name, toClaude), toClaude.map((i) => i.key))
+              .send(sendTitle(toClaude, "Issue", "issues"), issuesPrompt(project.name, toClaude), toClaude.map((i) => i.key))
               .then(
                 () => (setSendFailed(undefined), setCopied(true), setTimeout(() => setCopied(false), 1500)),
                 (error: Error) => setSendFailed(error.message),

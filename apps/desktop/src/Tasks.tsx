@@ -76,7 +76,7 @@ export function TaskChip({ task, onRetry }: { task: ClaudeTask; onRetry?: (id: s
 
 export function TaskDot({ state }: { state: ClaudeTask["state"] }) {
   const style = {
-    run: "bg-fg animate-pulse",
+    run: "orbit-dot bg-tile",
     queue: "shadow-[inset_0_0_0_1.5px_var(--color-fg-3)]",
     pr: "bg-live-fg",
     done: "bg-live-fg",
@@ -203,13 +203,13 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
           {running && (
             <div className="rounded-(--radius-sm) bg-surface p-3.5">
               <div className="flex items-center gap-3">
-                <span aria-label="Bezig" role="img" className="grid size-10 shrink-0 place-items-center rounded-(--radius-md) bg-bg">
+                <span aria-label="Bezig" role="img" className="orbit grid size-10 shrink-0 place-items-center rounded-(--radius-md) bg-bg">
                   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
                     <path d="M10 2.5c.6 3.8 2.7 5.9 6.5 6.5-3.8.6-5.9 2.7-6.5 6.5-.6-3.8-2.7-5.9-6.5-6.5 3.8-.6 5.9-2.7 6.5-6.5z" />
                   </svg>
                 </span>
                 <div className="min-w-0">
-                  <div className="truncate font-semibold">{running.title}</div>
+                  <div className="shimmer truncate font-semibold">{running.title}</div>
                   <div className="truncate text-(length:--text-sm) text-fg-2">{[running.branch, clientLabel(running.client), ago(running.created)].filter(Boolean).join(" · ")}</div>
                 </div>
               </div>

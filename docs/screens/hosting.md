@@ -28,6 +28,10 @@ Where each environment of the project runs (production, staging, previews), whet
 3. **Omgeving**: splits the names in `.env.example` into variables to copy from production, secrets that get a new value for staging, and the database, which should be a separate one. Secrets are never copied; a name Rigora does not recognise counts as a secret. Rigora cannot set them on the host yet, so this step stays on your list; *Kopieer lijst* copies it.
 4. **Bescherming**: protects the main branch through GitHub. Changes only come in through a pull request, the checks that ran on the last pull request must be green, force pushes and deleting are blocked, and this holds for admins too (so also for an AI tool that uses your GitHub login). One approving review is optional. When main is already protected the box starts off; ticking it replaces that protection. For private repositories on a free plan GitHub refuses this, and the wizard shows GitHub's reason.
 
+## Uitrollen naar staging
+
+*Uitrollen naar staging* in the top bar appears once there is a staging environment with a branch. Pick a branch (the current one is chosen); Rigora merges it into the staging branch on GitHub, and the host deploys that push. If the staging branch already has it, nothing changes. When the branch conflicts with staging, nothing is merged and the dialog says so: let Claude solve it in a pull request.
+
 ## Where it comes from
 
 - Deploys: **GitHub Deployments**, read with the GitHub CLI (`gh`). Vercel, Netlify and AWS Amplify write every deploy there when they are connected to the repository. Rigora needs no host token for this.
@@ -36,7 +40,7 @@ Where each environment of the project runs (production, staging, previews), whet
 
 ## Not yet
 
-- *Uitrollen*: deploys follow your Git pushes for now; a deploy button needs the host's API.
+- *Uitrollen naar productie*: production follows the main branch, through a pull request. A deploy without Git needs the host's API.
 - Env variables on the host itself, and whether the database is reachable: need a host token and a read-only database user.
 - Moving between hosts comes next.
 

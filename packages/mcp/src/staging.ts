@@ -125,3 +125,19 @@ export async function applyStaging(root: string, plan: StagingPlan, choice: Stag
   }
   return steps;
 }
+
+// Uitrollen naar staging: merge a branch into the staging branch on GitHub; the host deploys that push. Runs only on the user's click.
+export async function deployToStaging(root: string, staging: string, head: string, run: Run = ghRun): Promise<string> {
+  if (![staging, head].every((b) => /^\w[\w./-]*$/.test(b))) throw new Error("Ongeldige branchnaam");
+  if (staging === head) throw new Error("Kies een andere branch dan staging");
+  try {
+    const out = await run(["api", "-X", "POST", "repos/{owner}/{repo}/merges", "-f", `base=${staging}`, "-f", `head=${head}`, "-f", `commit_message=Uitrollen naar staging: ${head}`], root);
+    // 201 returns the merge commit, 204 (already contained) returns nothing.
+    return out.trim() ? `${head} staat op ${staging}; de host rolt nu uit` : `${staging} bevat ${head} al`;
+  } catch (e) {
+    const why = reason(e);
+    if (/conflict|409/i.test(why)) throw new Error(`${head} botst met ${staging}. Laat Claude dit in een pull request oplossen.`);
+    if (/not found|404/i.test(why)) throw new Error(`Branch ${head} of ${staging} staat niet op GitHub`);
+    throw new Error(why);
+  }
+}

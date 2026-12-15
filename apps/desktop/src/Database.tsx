@@ -1,3 +1,4 @@
+import { payloadKeyName } from "@rigora/mcp/blog-key";
 import { cellText } from "@rigora/mcp/content-fields";
 import type { Content, ContentPage, ContentTarget, DataModel, DataTable, Field, FieldChange, IndexStatus, Project } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
@@ -5,7 +6,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import type { Secret } from "./Blog.tsx";
 import { openFile } from "./editor.ts";
 import type { GitLoad } from "./Git.tsx";
-import { place, storedLogin, type Target, targetLabel } from "./payloadPlace.ts";
+import { placeOf, remember, storedLogin, type Target, targetLabel } from "./payloadPlace.ts";
 import { call } from "./sidecar.ts";
 
 type Load = { state: "loading" } | { state: "ready"; model: DataModel } | { state: "error"; message: string };
@@ -27,6 +28,7 @@ type Live = { t: Target; secret?: Secret; content?: Content; error?: string }; /
 const counted = new Map<string, { at: number; content: Content }>();
 const COUNT_MS = 60_000;
 const nl = (n: number) => n.toLocaleString("nl-NL");
+const moved = (e: unknown) => /adres van Payload is gewijzigd/.test((e as Error).message);
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
 const kindLabel = { collection: "Collection", global: "Global", model: "Model" } as const;
@@ -91,10 +93,12 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
   const [copied, setCopied] = useState(false);
   const ticket = useRef(0);
   const [targets, setTargets] = useState<Target[]>();
-  const [target, setTarget] = useState<ContentTarget>(place.target);
+  const [target, setTarget] = useState<ContentTarget>(placeOf(project));
   const [live, setLive] = useState<Live>();
   const [sample, setSample] = useState<{ table: string; rows: { state: "loading" } | { state: "ready"; page: ContentPage } | { state: "error"; message: string } }>();
   const tickets = useRef({ live: 0, sample: 0 });
+  // After a project switch the sidecar answers for the new project: drop what was still on its way.
+  useEffect(() => () => void (tickets.current.live++, tickets.current.sample++), []);
 
   const fetch = async (ref = compare) => {
     const mine = ++ticket.current; // only the last answer counts when the branch changes quickly
@@ -130,8 +134,9 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
     const { secret } = await storedLogin(project, t); // none for a hosted address not trusted yet: Inloggen leads to Content
     if (mine !== tickets.current.live) return;
     if (!secret) return setLive({ t, content: { state: "login", url: t.url } });
-    const key = [project.path, t.id, t.url].join("\n");
+    const key = await payloadKeyName(JSON.stringify([project.path, t.id, t.url, secret])); // a hash: another login is asked again
     const hit = counted.get(key);
+    if (mine !== tickets.current.live) return;
     if (hit && Date.now() - hit.at < COUNT_MS) return setLive({ t, secret, content: hit.content });
     try {
       // The address goes along, so the sidecar refuses when Hosting now names another (decision 0036).
@@ -140,7 +145,9 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
       if (content.state === "ready") counted.set(key, { at: Date.now(), content });
       setLive({ t, secret, content });
     } catch (e) {
-      if (mine === tickets.current.live) setLive({ t, error: (e as Error).message });
+      if (mine !== tickets.current.live) return;
+      if (moved(e)) return void startLive(); // asks the login for the new address
+      setLive({ t, error: (e as Error).message });
     }
   };
   const startLive = () =>
@@ -148,14 +155,14 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
       (list) => {
         setTargets(list);
         const t = list.find((x) => x.id === target) ?? list[0];
-        setTarget((place.target = t.id));
+        setTarget(remember(project, t.id));
         fetchLive(t);
       },
       () => setTargets([]),
     );
   const choose = (id: ContentTarget) => {
     const t = targets?.find((x) => x.id === id);
-    if (t) (setTarget((place.target = id)), fetchLive(t));
+    if (t) (setTarget(remember(project, id)), fetchLive(t));
   };
 
   const model = load.state === "ready" ? load.model : undefined;
@@ -180,15 +187,15 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
   const col = current && !current.t.auth ? liveOf(current) : undefined;
   // Five rows of the selected collection; never of an auth collection (the sidecar refuses those too).
   useEffect(() => {
+    const mine = ++tickets.current.sample; // also when there is nothing to ask: a late answer from the old place is dropped
     if (!col || !live?.secret) return setSample(undefined);
-    const mine = ++tickets.current.sample;
     const table = col.slug;
     setSample({ table, rows: { state: "loading" } });
     call<ContentPage>("content.sample", { target: live.t.id, url: live.t.url, secret: live.secret, collection: table }).then(
       (page) => mine === tickets.current.sample && setSample({ table, rows: { state: "ready", page } }),
       (e) => {
         if (mine !== tickets.current.sample) return;
-        if (/adres van Payload is gewijzigd/.test((e as Error).message)) return void startLive(); // asks the login for the new address
+        if (moved(e)) return void startLive();
         setSample({ table, rows: { state: "error", message: (e as Error).message } });
       },
     );
@@ -352,9 +359,9 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
                   ) : live.error ? (
                     <div className="text-(length:--text-sm) text-fg-2">{live.error}</div>
                   ) : live.content!.state === "login" ? (
-                    <button type="button" onClick={onLogin} className="self-start text-(length:--text-sm) font-medium text-fg underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-accent-4">
-                      Inloggen
-                    </button>
+                    <div>
+                      <Button onPress={onLogin}>Inloggen</Button>
+                    </div>
                   ) : live.content!.state === "offline" ? (
                     <div className="text-(length:--text-sm) text-fg-2">{target === "local" ? "De dev-server draait niet." : `${targetLabel[target]} antwoordt niet.`}</div>
                   ) : !col ? null : sample?.table !== col.slug || sample.rows.state === "loading" ? (

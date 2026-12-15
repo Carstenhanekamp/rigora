@@ -4,7 +4,7 @@ import { Button, Panel, PanelSkeleton, PanelState, Segmented, Switch, TopBar } f
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { Login, type Secret } from "./Blog.tsx";
-import { keyName, place, storedLogin, type Target, targetLabel, trust, trusted } from "./payloadPlace.ts";
+import { keyName, placeOf, remember, storedLogin, type Target, targetLabel, trust, trusted } from "./payloadPlace.ts";
 import { call } from "./sidecar.ts";
 
 type Load<T> = { state: "loading" } | { state: "ready"; value: T } | { state: "error"; message: string };
@@ -23,7 +23,7 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 // Board Content: the records of the project's own Payload, on the dev server, production or staging (plan 0034).
 export function ContentPage({ project, index }: { project: Project; index?: IndexStatus }) {
   const [targets, setTargets] = useState<Target[]>();
-  const [target, setTarget] = useState<ContentTarget>(place.target);
+  const [target, setTarget] = useState<ContentTarget>(placeOf(project));
   const [load, setLoad] = useState<Load<Content>>({ state: "loading" });
   const [login, setLogin] = useState<{ url: string; value: Secret }>(); // a login only goes to the address it was given for
   const [keychain, setKeychain] = useState<string>();
@@ -64,7 +64,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
       (list) => {
         setTargets(list);
         const t = list.find((x) => x.id === target) ?? list[0];
-        setTarget((place.target = t.id));
+        setTarget(remember(project, t.id));
         fetchContent(t);
       },
       (e) => setLoad({ state: "error", message: (e as Error).message }),
@@ -153,7 +153,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   const choose = (t: ContentTarget) => {
     const next = targets?.find((x) => x.id === t);
     if (!next) return;
-    setTarget((place.target = t));
+    setTarget(remember(project, t));
     setSlug(undefined);
     setSelected(undefined);
     setPage(1);

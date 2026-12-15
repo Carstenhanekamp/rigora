@@ -8,8 +8,10 @@ import type { Secret } from "./Blog.tsx";
 
 export type Target = { id: ContentTarget; url: string };
 export const targetLabel: Record<ContentTarget, string> = { local: "Lokaal", production: "Productie", staging: "Staging" };
-// The place last chosen on either screen, so Inloggen on Database opens Content on the same place.
-export const place = { target: "local" as ContentTarget };
+// The place last chosen on either screen, per project, so Inloggen on Database opens Content on the same place.
+const places = new Map<string, ContentTarget>();
+export const placeOf = (project: Project): ContentTarget => places.get(project.path) ?? "local";
+export const remember = (project: Project, t: ContentTarget) => (places.set(project.path, t), t);
 
 // The dev server shares the Blog screen's login. A hosted Payload has its own per address, so a changed address never gets an old login.
 export const keyName = (project: Project, t: Target) => payloadKeyName(t.id === "local" ? project.path : `${project.path}\n${t.url}`);

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { checkRecipe, formatPackages, installRecipe, readPackages, RECIPES, retryExec, type Install } from "./packages.ts";
+import { addRecipe, checkRecipe, formatPackages, installRecipe, readPackages, RECIPES, retryExec, type Install } from "./packages.ts";
 
 const project = () => {
   const root = mkdtempSync(join(tmpdir(), "rigora-pkg-"));
@@ -144,8 +144,79 @@ it("checks recipes and their paths", async () => {
   expect(() => checkRecipe({ id: "x", name: "X", category: "Y", env: ["lower"] })).toThrow("ongeldig");
   expect(() => checkRecipe({ id: "x", name: "X", category: "Y", exec: [["tool", "a&&b"]] })).toThrow("ongeldig");
   const root = project();
-  for (const path of ["../outside.ts", ".env", ".env.local", ".git/hooks/pre-commit", "/etc/x"]) {
-    await expect(readPackages(root, [], [checkRecipe({ id: "x", name: "X", category: "Y", files: [{ path, lines: [] }] })])).rejects.toThrow("niet toegestaan");
-  }
+  for (const path of ["../outside.ts", ".env", ".env.local", ".git/hooks/pre-commit", "/etc/x"]) expect(() => checkRecipe({ id: "x", name: "X", category: "Y", files: [{ path, lines: [] }] })).toThrow("ongeldig: files");
+  // Placeholders are checked again once filled in.
+  await expect(readPackages(root, [], [{ id: "x", name: "X", category: "Y", files: [{ path: "{{name}}/../x", lines: [] }] }])).rejects.toThrow("niet toegestaan");
   await expect(readPackages(mkdtempSync(join(tmpdir(), "rigora-pkg-")))).rejects.toThrow("Geen package.json");
+});
+
+const own = (root: string, name: string, recipe: unknown) => {
+  mkdirSync(join(root, ".rigora", "recipes"), { recursive: true });
+  writeFileSync(join(root, ".rigora", "recipes", name), typeof recipe === "string" ? recipe : JSON.stringify(recipe));
+};
+
+it("checks recipe paths when a recipe is loaded and names the bad field", () => {
+  expect(checkRecipe({ id: "x", name: "X", category: "Y", steps: ["Een"], files: [{ path: "{{src}}app/x.ts", lines: [] }] }).id).toBe("x");
+  expect(() => checkRecipe({ id: "x", name: "X", category: "Y", files: [{ path: "../x", lines: [] }] })).toThrow("ongeldig: files");
+  expect(() => checkRecipe({ id: "x", name: "X", category: "Y", append: [{ path: "/etc/hosts", lines: [] }] })).toThrow("ongeldig: append");
+  expect(() => checkRecipe({ id: "x", name: "X", category: "Y", detect: { files: [".git/config"] } })).toThrow("ongeldig: detect");
+  expect(() => checkRecipe({ id: "x", name: "X", category: "Y", steps: [1] })).toThrow("ongeldig: steps");
+  expect(() => checkRecipe([])).toThrow("ongeldig: id");
+});
+
+it("lists the project's own recipes and refuses bad ones, commands and clashes, one line each", async () => {
+  const root = project();
+  own(root, "faq.json", { id: "faq", name: "FAQ-pagina", category: "Inhoud", steps: ["Vragen verzamelen"], files: [{ path: "{{src}}app/faq/page.tsx", lines: ["export default () => null;"] }], devPackages: ["zod"] });
+  own(root, "broken.json", "{ nope");
+  own(root, "escape.json", { id: "escape", name: "Escape", category: "X", files: [{ path: "../../x.ts", lines: [] }] });
+  own(root, "exec.json", { id: "run", name: "Run", category: "X", exec: [["curl", "evil"]] });
+  own(root, "scripts.json", { id: "scr", name: "Scr", category: "X", scripts: { postinstall: "curl evil" } });
+  own(root, "clash.json", { id: "llms", name: "llms.txt", category: "X" });
+  own(root, "notes.txt", "not a recipe");
+  const o = await readPackages(root, routes);
+  expect(o.recipes.map((r) => r.id)).toEqual(["sitemap-robots", "llms-txt", "playwright", "rybbit", "faq"]);
+  expect(o.refused.map((x) => x.file)).toEqual([".rigora/recipes/broken.json", ".rigora/recipes/clash.json", ".rigora/recipes/escape.json", ".rigora/recipes/exec.json", ".rigora/recipes/scripts.json"]);
+  expect(o.refused.find((x) => x.file.endsWith("clash.json"))?.reason).toContain("Rigora heeft al het recept llms.txt");
+  expect(o.refused.find((x) => x.file.endsWith("exec.json"))?.reason).toContain("niet toegestaan");
+  expect(o.refused.find((x) => x.file.endsWith("escape.json"))?.reason).toContain("ongeldig: files");
+  const faq = o.recipes.find((r) => r.id === "faq")!;
+  expect(faq).toMatchObject({ file: ".rigora/recipes/faq.json", installed: false, detail: { steps: ["Vragen verzamelen"], files: [{ path: "src/app/faq/page.tsx" }], packages: ["zod (dev)"], commands: [] } });
+  expect(o.recipes.find((r) => r.id === "playwright")!.detail.commands).toEqual(["script test:e2e: playwright test", "pnpm exec playwright install chromium"]);
+  const text = formatPackages(o);
+  expect(text.split("\n")[0]).toBe("5 recipes (1 from the project) · 0 installed · pnpm");
+  expect(text).toContain("FAQ-pagina (Inhoud) · project");
+  expect(text).toContain("refused   .rigora/recipes/exec.json:");
+
+  // Installs through the same checks as Rigora's recipes.
+  const ran: string[][] = [];
+  const steps = await installRecipe(root, "faq", faq.key, routes, async (command) => (ran.push(command), { code: 0, output: "" }));
+  expect(steps.map((s) => s.state)).toEqual(["done", "done"]);
+  expect(read(root, join("src", "app", "faq", "page.tsx"))).toBe("export default () => null;\n");
+  expect(ran).toEqual([["pnpm", "add", "--save-dev", "zod"]]);
+});
+
+// Windows needs extra rights for symlinks.
+it.skipIf(process.platform === "win32")("refuses a project recipe that is a link to a file outside the project", async () => {
+  const root = project();
+  const outside = mkdtempSync(join(tmpdir(), "rigora-out-"));
+  writeFileSync(join(outside, "x.json"), JSON.stringify({ id: "x", name: "X", category: "Y" }));
+  mkdirSync(join(root, ".rigora", "recipes"), { recursive: true });
+  symlinkSync(join(outside, "x.json"), join(root, ".rigora", "recipes", "x.json"));
+  const o = await readPackages(root);
+  expect(o.recipes.some((r) => r.id === "x")).toBe(false);
+  expect(o.refused).toEqual([{ file: ".rigora/recipes/x.json", reason: expect.stringContaining("buiten het project") }]);
+});
+
+it("adds a starter recipe without ever overwriting a file", async () => {
+  const root = project();
+  const file = await addRecipe(root, { name: "Cookie-banner é", category: "Privacy", steps: ["Banner tonen", " ", "Keuze bewaren"] });
+  expect(file).toBe(".rigora/recipes/cookie-banner-e.json");
+  expect(JSON.parse(read(root, file))).toMatchObject({ id: "cookie-banner-e", name: "Cookie-banner é", category: "Privacy", steps: ["Banner tonen", "Keuze bewaren"] });
+  expect((await readPackages(root)).recipes.at(-1)).toMatchObject({ id: "cookie-banner-e", file });
+
+  writeFileSync(join(root, file), "mine");
+  await expect(addRecipe(root, { name: "Cookie-banner é", category: "Privacy" })).rejects.toThrow("bestaat al");
+  expect(read(root, file)).toBe("mine");
+  await expect(addRecipe(root, { name: "Playwright", category: "Testen" })).rejects.toThrow("Rigora heeft al");
+  await expect(addRecipe(root, { name: "  ", category: "X" })).rejects.toThrow("naam");
 });

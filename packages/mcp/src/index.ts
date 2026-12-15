@@ -690,7 +690,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_packages",
     {
       description:
-        "Recipes of the quick installer (sitemap and robots.txt, llms.txt, Playwright, Rybbit) and which ones the project already has. Without id, one line each; with an id, exactly what installing it would change. Read-only: installing is a click in Rigora.",
+        "Recipes of the quick installer (sitemap and robots.txt, llms.txt, Playwright, Rybbit, plus the project's own from .rigora/recipes/, marked project) and which ones the project already has. Without id, one line each; with an id, exactly what installing it would change. Read-only: installing is a click in Rigora.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         id: z.string().optional().describe('Recipe id, for example "playwright"'),
@@ -739,7 +739,7 @@ export { formatWorkflow, readWorkflow, runChecks, runChecksOnce, startFeature, S
 export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, readVisitors } from "./visitors.ts";
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
 export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability, isFindStale, MAX_QUESTIONS, MAX_SITES, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sitesOf, sourcesOf, testAi } from "./findability.ts";
-export { formatPackages, installRecipe, readPackages, RECIPES, retryExec } from "./packages.ts";
+export { addRecipe, formatPackages, installRecipe, projectRecipes, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { addTask, formatTasks, readTasks, reportTask, retryTask, stopTask, taskPrompt } from "./tasks.ts";
 export { killAllTasks, killTask, onTaskEnd, pickUpTasks, startTask } from "./runTask.ts";
 export { readMcpConfig, setDefaultProfile, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

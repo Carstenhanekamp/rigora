@@ -1,12 +1,190 @@
 import type { InstallStep, PackagesOverview, Project, RecipeChange, RecipeStatus } from "@rigora/protocol";
-import { Badge, Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
-import { useEffect, useState } from "react";
+import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { type ReactNode, useEffect, useState } from "react";
+import { openFile } from "./editor.ts";
 import { call } from "./sidecar.ts";
 
 type Load = { state: "loading" } | { state: "ready"; data: PackagesOverview } | { state: "error"; message: string };
 
 const card = "rounded-(--radius-md) border border-line bg-bg";
 const mono = "font-(family-name:--font-mono)";
+const field = "w-full rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4";
+const label = "mb-1 block text-(length:--text-sm) font-medium text-fg-2";
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div>
+      <div className="mb-1 font-semibold">{title}</div>
+      {children}
+    </div>
+  );
+}
+
+function Lines({ items, numbered, code }: { items: ReactNode[]; numbered?: boolean; code?: boolean }) {
+  return (
+    <ol className="m-0 list-none p-0">
+      {items.map((t, i) => (
+        <li key={i} className={`flex gap-2.5 border-b border-line py-1.5 last:border-0 ${code ? `break-all ${mono}` : "break-words"}`}>
+          {numbered && (
+            <span aria-hidden="true" className="grid size-5 flex-none place-items-center rounded-full bg-surface-hover text-(length:--text-xs) font-semibold">
+              {i + 1}
+            </span>
+          )}
+          <span className="min-w-0">{t}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+// Bekijk recept: the whole recipe, for Rigora's recipes and the project's alike.
+function RecipeDialog({ r, project, onClose }: { r?: RecipeStatus; project: Project; onClose: () => void }) {
+  const [failed, setFailed] = useState<string>();
+  const d = r?.detail;
+  return (
+    <Dialog title={r ? `Recept ${r.name}` : ""} isOpen={!!r} onClose={() => (setFailed(undefined), onClose())}>
+      {r && d && (
+        <div className="mt-3 flex flex-col gap-4">
+          <div className="flex items-center gap-2 text-(length:--text-sm) text-fg-2">
+            {r.category}
+            {r.file && (
+              <>
+                <Badge>Eigen</Badge>
+                <span className={mono}>{r.file}</span>
+              </>
+            )}
+          </div>
+          {d.steps.length > 0 && (
+            <Section title="Stappen">
+              <Lines numbered items={d.steps} />
+            </Section>
+          )}
+          {d.files.map((f) => (
+            <Section key={f.path} title="Bestand">
+              <div className={`mb-1 text-(length:--text-sm) text-fg-2 ${mono}`}>{f.path}</div>
+              <pre className={`m-0 max-h-64 overflow-auto rounded-(--radius-sm) bg-surface p-2.5 text-(length:--text-xs) leading-relaxed ${mono}`}>{f.text}</pre>
+            </Section>
+          ))}
+          {d.append.length > 0 && (
+            <Section title="Regels">
+              <Lines items={d.append.map((a) => <><span className={mono}>{a.path}</span>: <span className={mono}>{a.lines.join(" ")}</span></>)} />
+            </Section>
+          )}
+          {d.packages.length > 0 && (
+            <Section title="Pakketten">
+              <Lines code items={d.packages} />
+            </Section>
+          )}
+          {d.commands.length > 0 && (
+            <Section title="Commando's">
+              <Lines code items={d.commands} />
+            </Section>
+          )}
+          {d.manual.length > 0 && (
+            <Section title="Zelf doen">
+              <Lines items={d.manual} />
+            </Section>
+          )}
+          {failed && (
+            <div role="alert" className="text-(length:--text-sm) text-error-fg">
+              {failed}
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            {r.file && <Button onPress={() => openFile(project.path, r.file!).catch((e) => setFailed(String(e)))}>Open in editor</Button>}
+            <Button variant="primary" onPress={onClose}>
+              Sluiten
+            </Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+// A project recipe comes from the repository, which anyone who can push can change (decision 0066): show every change first.
+function ConfirmDialog({ r, onClose, onConfirm }: { r?: RecipeStatus; onClose: () => void; onConfirm: (r: RecipeStatus) => void }) {
+  // install commands are [pm, add|install, ...flags, ...names]; names are bare, so the package manager takes the latest version
+  const packages = r?.changes.flatMap((c) => (c.kind === "install" ? c.command.slice(2).filter((a) => !a.startsWith("-")) : [])) ?? [];
+  return (
+    <Dialog title={r ? `${r.name} installeren` : ""} isOpen={!!r} onClose={onClose}>
+      {r && (
+        <div className="mt-3 flex flex-col gap-4">
+          <p className="m-0">
+            Dit recept komt uit het project (<span className={mono}>{r.file}</span>), niet van Rigora.
+          </p>
+          <Section title="Wat het doet">
+            <Lines items={r.changes.map((c, i) => <Change key={i} c={c} />)} />
+          </Section>
+          {packages.length > 0 && (
+            <Section title="Pakketten">
+              <Lines code items={packages.map((p) => `${p}@latest`)} />
+            </Section>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button onPress={onClose}>Annuleren</Button>
+            <Button variant="primary" onPress={() => (onClose(), onConfirm(r))}>
+              Installeren
+            </Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+// Eigen recept toevoegen: writes a starter .rigora/recipes/<naam>.json and opens it in the editor.
+function AddDialog({ project, onClose, onAdded }: { project: Project; onClose: () => void; onAdded: () => void }) {
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState("");
+  const [steps, setSteps] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const submit = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const file = await call<string>("packages.add", { name, category, steps: steps.split("\n") });
+      onAdded();
+      await openFile(project.path, file);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title="Eigen recept toevoegen" isOpen isBusy={busy} onClose={onClose}>
+      <form onSubmit={(e) => (e.preventDefault(), void submit())} className="mt-4 flex flex-col gap-3">
+        <label className="block">
+          <span className={label}>Naam</span>
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} className={`${field} h-(--size-input)`} />
+        </label>
+        <label className="block">
+          <span className={label}>Categorie</span>
+          <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Vindbaarheid" className={`${field} h-(--size-input)`} />
+        </label>
+        <label className="block">
+          <span className={label}>Stappen, één per regel</span>
+          <textarea value={steps} onChange={(e) => setSteps(e.target.value)} rows={4} className={`${field} py-1.5`} />
+        </label>
+        {error && (
+          <div role="alert" className="text-(length:--text-sm) text-error-fg">
+            {error}
+          </div>
+        )}
+        <div className="mt-2 flex justify-end gap-2">
+          <Button onPress={onClose} isDisabled={busy}>
+            Annuleren
+          </Button>
+          <Button type="submit" variant="primary" isDisabled={busy || !name.trim() || !category.trim()}>
+            {busy ? "Maken…" : "Toevoegen"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
 
 function Change({ c }: { c: RecipeChange }) {
   if (c.kind === "create") return <>Maakt <span className={mono}>{c.path}</span></>;
@@ -33,7 +211,9 @@ export function PackagesPage({ project }: { project: Project }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [filter, setFilter] = useState<"all" | "installed">("all");
   const [selected, setSelected] = useState<string>();
-  const [showFiles, setShowFiles] = useState(false);
+  const [viewing, setViewing] = useState<RecipeStatus>();
+  const [confirming, setConfirming] = useState<RecipeStatus>();
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [result, setResult] = useState<{ id: string; steps: InstallStep[] }>();
@@ -49,7 +229,7 @@ export function PackagesPage({ project }: { project: Project }) {
   const list = d?.recipes.filter((r) => filter === "all" || r.installed) ?? [];
   const current: RecipeStatus | undefined = list.find((r) => r.id === selected) ?? list.find((r) => !r.installed) ?? list[0];
   const steps = result?.id === current?.id ? result?.steps : undefined;
-  const select = (id: string) => (setSelected(id), setShowFiles(false), setProblem(undefined));
+  const select = (id: string) => (setSelected(id), setProblem(undefined));
 
   const install = async (r: RecipeStatus) => {
     setBusy(true);
@@ -112,6 +292,16 @@ export function PackagesPage({ project }: { project: Project }) {
         </Panel>
       ) : (
         <div className="flex min-h-0 flex-1 flex-wrap content-start items-start gap-3 overflow-y-auto">
+          {d.refused.length > 0 && (
+            <div role="alert" className={`${card} basis-full p-3.5 text-(length:--text-sm)`}>
+              <div className="mb-1 font-semibold text-error-fg">Eigen recepten niet geladen</div>
+              {d.refused.map((x) => (
+                <div key={x.file} className="break-words">
+                  <span className={mono}>{x.file}</span>: <span className="text-fg-2">{x.reason}</span>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="grid min-w-0 flex-[999_1_560px] grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
             {list.map((r) => {
               const on = r === current;
@@ -121,7 +311,10 @@ export function PackagesPage({ project }: { project: Project }) {
                   onClick={() => select(r.id)}
                   className={`flex cursor-pointer flex-col gap-2 rounded-(--radius-md) bg-bg p-3.5 ${on ? "shadow-[0_0_0_1.5px_var(--color-fg)]" : "border border-line"}`}
                 >
-                  <span className="text-(length:--text-sm) font-medium text-fg-2">{r.category}</span>
+                  <span className="flex items-center gap-1.5 text-(length:--text-sm) font-medium text-fg-2">
+                    {r.category}
+                    {r.file && <Badge>Eigen</Badge>}
+                  </span>
                   <button type="button" aria-pressed={on} onClick={() => select(r.id)} className="cursor-pointer rounded-sm text-left font-semibold outline-none focus-visible:ring-2 focus-visible:ring-accent-4">
                     {r.name}
                   </button>
@@ -130,6 +323,13 @@ export function PackagesPage({ project }: { project: Project }) {
                 </div>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="flex min-h-24 cursor-pointer items-center justify-center rounded-(--radius-md) border border-dashed border-line bg-transparent p-3.5 font-medium text-fg-2 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4"
+            >
+              Eigen recept toevoegen
+            </button>
           </div>
           <aside aria-label="Recept" className={`${card} flex max-w-[320px] min-w-0 flex-[1_1_280px] flex-col gap-3 p-4`}>
             <div>
@@ -159,9 +359,14 @@ export function PackagesPage({ project }: { project: Project }) {
                 ))}
               </ul>
             ) : current.installed ? (
-              <div className="text-(length:--text-sm) text-fg-2">
-                Gevonden: <span className={mono}>{current.found}</span>
-              </div>
+              <>
+                <div className="text-(length:--text-sm) text-fg-2">
+                  Gevonden: <span className={mono}>{current.found}</span>
+                </div>
+                <div>
+                  <Button onPress={() => setViewing(current)}>Bekijk recept</Button>
+                </div>
+              </>
             ) : (
               <>
                 <div>
@@ -179,26 +384,20 @@ export function PackagesPage({ project }: { project: Project }) {
                     ))}
                   </ol>
                 </div>
-                {showFiles &&
-                  current.changes.map((c) =>
-                    c.kind === "create" ? (
-                      <div key={c.path}>
-                        <div className={`mb-1 text-(length:--text-sm) text-fg-2 ${mono}`}>{c.path}</div>
-                        <pre className={`m-0 max-h-64 overflow-auto rounded-(--radius-sm) bg-surface p-2.5 text-(length:--text-xs) leading-relaxed ${mono}`}>{c.text}</pre>
-                      </div>
-                    ) : null,
-                  )}
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="primary" isDisabled={busy} onPress={() => install(current)}>
+                  <Button variant="primary" isDisabled={busy} onPress={() => (current.file ? setConfirming(current) : install(current))}>
                     {busy ? "Installeren…" : "Installeer"}
                   </Button>
-                  {current.changes.some((c) => c.kind === "create") && <Button onPress={() => setShowFiles(!showFiles)}>{showFiles ? "Verberg recept" : "Bekijk recept"}</Button>}
+                  <Button onPress={() => setViewing(current)}>Bekijk recept</Button>
                 </div>
               </>
             )}
           </aside>
         </div>
       )}
+      <RecipeDialog r={viewing} project={project} onClose={() => setViewing(undefined)} />
+      <ConfirmDialog r={confirming} onClose={() => setConfirming(undefined)} onConfirm={(r) => void install(r)} />
+      {adding && <AddDialog project={project} onClose={() => setAdding(false)} onAdded={() => void fetch()} />}
     </>
   );
 }

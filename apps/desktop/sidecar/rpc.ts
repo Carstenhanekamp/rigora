@@ -6,7 +6,7 @@ import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigor
 import { contentTargets, readContent, readRecord, readRecords, readSample, saveRecord } from "@rigora/mcp";
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
-import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
+import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { addTask, killTask, onTaskEnd, pickUpTasks, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
 import { claudeState, connectClient, isStale, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
@@ -434,6 +434,8 @@ const methods: Record<string, Handler> = {
     return installRecipe(dir, String(params?.id ?? ""), String(params?.key ?? ""), index?.structure().routes ?? []);
   },
   "packages.retry": async (params) => retryExec(projectRoot(), String(params?.id ?? "")),
+  // Eigen recept toevoegen (plan 0044): a starter file in .rigora/recipes/, never over an existing one; returns its path.
+  "packages.add": async (params) => addRecipe(projectRoot(), params ?? {}),
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   "mcp.tools": async () => (root ? readMcpTools(root) : null),
   "mcp.claude": async () => (root ? claudeState(root) : null), // Overzicht's chip, cached a minute

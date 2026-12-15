@@ -1,6 +1,6 @@
 ---
 status: approved
-step: ship
+step: done
 branch: feat/workflows
 ---
 

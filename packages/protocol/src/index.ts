@@ -446,9 +446,32 @@ export interface HostingEnv extends EnvironmentConfig {
   ready: ReadyItem[];
 }
 
+// Verhuizen (plan 0016): a guided checklist in .rigora/config.json under hosting.move. Rigora never moves data or DNS itself.
+export type MoveStepId = "ready" | "parallel" | "data" | "dns" | "old";
+export interface HostingMove {
+  from: HostTarget;
+  to: { target: HostTarget; url: string };
+  started: number; // ms
+  done: MoveStepId[]; // steps the user marked klaar
+}
+export interface MoveStep {
+  id: MoveStepId;
+  label: string;
+  state: "open" | "klaar"; // bezig comes from the step's Claude task
+}
+export interface DnsRow {
+  name: string;
+  type: "A" | "CNAME";
+  now: string[]; // what the name points to now (CNAME first, else A)
+  needed: string[];
+  ok: boolean;
+  error?: string;
+}
+
 export interface HostingOverview {
   environments: HostingEnv[];
   github: { state: "ok" } | { state: "off"; reason: string };
+  move?: HostingMove & { steps: MoveStep[]; ready: ReadyItem[] }; // ready: the readiness check on the new target
 }
 
 // Blog (plan 0023): posts of the project's own Payload, read and written through its running dev server.

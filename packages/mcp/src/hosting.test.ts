@@ -1,10 +1,10 @@
 import { envNamesIn, exampleNames, HEALTH, kindOf } from "@rigora/adapters";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { addEnvironment, formatHosting, readHosting, readHosts, removeEnvironment } from "./hosting.ts";
+import { addEnvironment, finishMove, formatHosting, markMoveStep, moveDns, moveSteps, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove } from "./hosting.ts";
 
 const project = () => {
   const root = mkdtempSync(join(tmpdir(), "rigora-host-"));
@@ -103,4 +103,87 @@ it("reads the hosts without GitHub: the config, else production from the files",
   await addEnvironment(root, { kind: "staging", target: "homeserver" });
   await addEnvironment(root, { kind: "production", target: "vps" });
   expect((await readHosts(root)).map((e) => `${e.kind}:${e.target}`)).toEqual(["staging:homeserver", "production:vps"]);
+});
+
+const offline = async (): Promise<string> => {
+  throw new Error("gh: not logged in");
+};
+const config = (root: string) => JSON.parse(readFileSync(join(root, ".rigora", "config.json"), "utf8"));
+
+it("keeps a move as a checklist: start, mark, finish only when every step is klaar, stop", async () => {
+  const root = project();
+  await addEnvironment(root, { kind: "production", target: "vercel", branch: "main", url: "https://voorbeeld.nl" });
+  await expect(startMove(root, "vercel", { target: "vercel", url: "https://x.nl" })).rejects.toThrow("hetzelfde");
+  await expect(startMove(root, "vercel", { target: "vps", url: "ftp://x" })).rejects.toThrow("https://");
+  await startMove(root, "vercel", { target: "vps", url: "https://nieuw.voorbeeld.nl/" }, 1000);
+  await expect(startMove(root, "vercel", { target: "homeserver", url: "https://y.nl" })).rejects.toThrow("al een verhuizing");
+  expect(await readMove(root)).toEqual({ from: "vercel", to: { target: "vps", url: "https://nieuw.voorbeeld.nl" }, started: 1000, done: [] });
+  await expect(markMoveStep(root, "ready", true)).rejects.toThrow("afgevinkt");
+  await markMoveStep(root, "data", true);
+  await markMoveStep(root, "data", true);
+  expect((await readMove(root))!.done).toEqual(["data"]);
+
+  // The health route on the new address fails: the readiness step stays open, and so does finishing.
+  let o = await readHosting(root, "main", offline, async () => 503, async () => []);
+  expect(o.move!.steps.map((s) => `${s.id}:${s.state}`)).toEqual(["ready:open", "parallel:open", "data:klaar", "dns:open", "old:open"]);
+  expect(formatHosting(o).split("\n").at(-1)).toBe("Move: Vercel → VPS, step 1 of 5 (readiness check on the new target)");
+  for (const step of ["parallel", "dns", "old"] as const) await markMoveStep(root, step, true);
+  await expect(finishMove(root, o)).rejects.toThrow("Nog niet alle stappen");
+
+  // Once the new target passes, the user finishes: production moves to the new target with its branch, the move is gone.
+  writeFileSync(join(root, ".env.example"), "DATABASE_URI=\nPAYLOAD_SECRET=\nSMTP_HOST=\n");
+  o = await readHosting(root, "main", offline, async () => 200, async () => []);
+  expect(o.move!.steps.every((s) => s.state === "klaar")).toBe(true);
+  expect(formatHosting(o)).toContain("Move: Vercel → VPS, all 5 steps done");
+  await finishMove(root, o);
+  expect(config(root).environments).toEqual([{ kind: "production", target: "vps", branch: "main", url: "https://nieuw.voorbeeld.nl" }]);
+  expect(config(root).hosting).toBeUndefined();
+
+  // Stoppen clears only the move.
+  writeFileSync(join(root, ".rigora", "config.json"), JSON.stringify({ ...config(root), hosting: { other: 1 } }));
+  await startMove(root, "vps", { target: "homeserver", url: "https://thuis.voorbeeld.nl" });
+  await stopMove(root);
+  expect(config(root).hosting).toEqual({ other: 1 });
+  expect(await readMove(root)).toBeUndefined();
+});
+
+it("marks the readiness step from the check and the parallel step from a new deploy on the new host", async () => {
+  const move = { from: "amplify", to: { target: "vercel", url: "https://x.vercel.app" }, started: now - 5000, done: [] } as const;
+  const ok = [{ id: "build", label: "Build-commando", state: "ok", detail: "next build" }] as const;
+  expect(moveSteps({ ...move, done: [] }, [...ok], false).map((s) => s.state)).toEqual(["klaar", "open", "open", "open", "open"]);
+  expect(moveSteps({ ...move, done: [] }, [{ ...ok[0], state: "error" }], true).map((s) => s.state)).toEqual(["open", "klaar", "open", "open", "open"]);
+
+  const root = project();
+  await addEnvironment(root, { kind: "production", target: "amplify" });
+  await startMove(root, move.from, move.to, move.started);
+  const deploy = (ago: number) => gh([{ id: 3, environment: "Production", sha: "ebbaeac0cb", ref: "x", created_at: iso(ago), creator: { login: "vercel[bot]" } }], { 3: [{ state: "success", created_at: iso(ago) }] });
+  expect((await readHosting(root, "main", deploy(9000), async () => 200, async () => [])).move!.steps[1].state).toBe("open"); // from before the move
+  expect((await readHosting(root, "main", deploy(1000), async () => 200, async () => [])).move!.steps[1].state).toBe("klaar");
+});
+
+it("DNS omzetten only reads: current against needed records, nothing written", async () => {
+  const root = project();
+  await addEnvironment(root, { kind: "production", target: "vercel", url: "https://voorbeeld.nl" });
+  await startMove(root, "vercel", { target: "vps", url: "https://nieuw.voorbeeld.nl" });
+  const before = readFileSync(join(root, ".rigora", "config.json"), "utf8");
+  const calls: string[] = [];
+  const records: Record<string, Record<string, string[]>> = {
+    a: { "nieuw.voorbeeld.nl": ["203.0.113.7"], "voorbeeld.nl": ["76.76.21.21"] },
+    cname: { "www.voorbeeld.nl": ["nieuw.voorbeeld.nl."] },
+  };
+  // Every property the DNS step touches is recorded; only the two lookups exist.
+  const net = new Proxy({} as Record<string, unknown>, {
+    get: (_, key: string) => (calls.push(key), records[key] ? async (n: string) => records[key][n] ?? [] : undefined),
+  }) as never;
+  const rows = await moveDns(root, (await readMove(root))!, net, ["voorbeeld.nl", "www.voorbeeld.nl", "nieuw.voorbeeld.nl"]);
+  expect(rows).toEqual([
+    { name: "voorbeeld.nl", type: "A", now: ["76.76.21.21"], needed: ["203.0.113.7"], ok: false },
+    { name: "www.voorbeeld.nl", type: "CNAME", now: ["nieuw.voorbeeld.nl."], needed: ["nieuw.voorbeeld.nl"], ok: true },
+  ]);
+  expect(new Set(calls)).toEqual(new Set(["a", "cname"]));
+  expect(readFileSync(join(root, ".rigora", "config.json"), "utf8")).toBe(before);
+  // Without domains on Domeinen: production's own address. An IP as the new address needs an A record.
+  await stopMove(root);
+  await startMove(root, "vercel", { target: "vps", url: "http://203.0.113.7" });
+  expect(await moveDns(root, (await readMove(root))!, net, [])).toEqual([{ name: "voorbeeld.nl", type: "A", now: ["76.76.21.21"], needed: ["203.0.113.7"], ok: false }]);
 });

@@ -1,7 +1,7 @@
-import { cachedRun, changedFiles, cloneRepo, createBranch, fetchedAt, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveWeb, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, type Scanner, SCANNERS, secretOf, testKey } from "@rigora/adapters";
+import { cachedRun, changedFiles, cloneRepo, createBranch, fetchedAt, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveNet, liveWeb, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, type Scanner, SCANNERS, secretOf, testKey } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, inboxKey, newMemoryFile, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
-import { addEnvironment, applyStaging, deployToStaging, planStaging, readHosting, readHosts, removeEnvironment } from "@rigora/mcp";
+import { addEnvironment, applyStaging, deployToStaging, finishMove, markMoveStep, moveDns, planStaging, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove } from "@rigora/mcp";
 import { createDraft, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "@rigora/mcp";
 import { contentTargets, readContent, readRecord, readRecords, readSample, saveRecord } from "@rigora/mcp";
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
@@ -423,6 +423,33 @@ const methods: Record<string, Handler> = {
     const dir = projectRoot();
     await removeEnvironment(dir, params?.kind);
     return readHosting(dir, (await readGitOverview(dir, gh).catch(() => undefined))?.defaultBranch, gh);
+  },
+  // Verhuizen (plan 0016): each change is the user's click; Rigora only keeps the checklist and reads DNS.
+  "hosting.moveStart": async (params) => {
+    const dir = projectRoot();
+    await startMove(dir, params?.from, params?.to);
+    return readHosting(dir, (await readGitOverview(dir, gh).catch(() => undefined))?.defaultBranch, gh);
+  },
+  "hosting.moveStep": async (params) => {
+    const dir = projectRoot();
+    await markMoveStep(dir, params?.step, params?.on !== false);
+    return readHosting(dir, (await readGitOverview(dir, gh).catch(() => undefined))?.defaultBranch, gh);
+  },
+  "hosting.moveStop": async () => {
+    const dir = projectRoot();
+    await stopMove(dir);
+    return readHosting(dir, (await readGitOverview(dir, gh).catch(() => undefined))?.defaultBranch, gh);
+  },
+  "hosting.moveFinish": async () => {
+    const dir = projectRoot();
+    const branch = (await readGitOverview(dir, gh).catch(() => undefined))?.defaultBranch;
+    await finishMove(dir, await readHosting(dir, branch, gh)); // fresh: the steps are checked again before production changes
+    return readHosting(dir, branch, gh);
+  },
+  "hosting.moveDns": async () => {
+    const dir = projectRoot();
+    const move = await readMove(dir);
+    return move ? moveDns(dir, move, liveNet(), (await readDomains(dir)).names) : [];
   },
   // Visitors (plan 0021): the key comes from the app's keychain with each call and is never kept here.
   "visitors.get": async (params) => (root ? readVisitors(root, layouts(), typeof params?.key === "string" ? params.key : undefined, params?.days) : null),

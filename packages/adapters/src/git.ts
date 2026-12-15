@@ -152,6 +152,18 @@ export async function readCommitFiles(root: string, hash: string): Promise<GitFi
     });
 }
 
+// Bekijk diff: one commit as `git show` prints it, the stat and then the patch against its first parent.
+export async function readCommitDiff(root: string, hash: string): Promise<{ text: string; cut: number }> {
+  if (!/^[0-9a-f]{7,40}$/i.test(hash)) throw new Error(`Not a commit: ${hash}`);
+  return cutDiff(await git(root, ["-c", "core.quotePath=false", "show", "--stat", "--patch", "--format=", "--first-parent", "--no-color", "--no-ext-diff", hash]));
+}
+
+// The first `max` lines, each at most 500 characters (one minified line must not flood the view); cut: lines left out.
+export function cutDiff(raw: string, max = 1500): { text: string; cut: number } {
+  const lines = raw.replace(/^\n+|\n+$/g, "").split("\n");
+  return { text: lines.slice(0, max).map((l) => (l.length > 500 ? `${l.slice(0, 500)}…` : l)).join("\n"), cut: Math.max(0, lines.length - max) };
+}
+
 // Nieuwe branch (decision 0033): made from `from` and checked out; local only, never pushed.
 export async function createBranch(root: string, name: string, from: string): Promise<void> {
   const valid = await ok(root, ["check-ref-format", "--branch", name]);

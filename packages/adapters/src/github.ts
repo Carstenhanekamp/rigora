@@ -56,10 +56,35 @@ export interface GitHubState {
   prs: Map<string, PullRequest>; // by head branch
   ci: Map<string, Ci>; // latest workflow run per branch without a pull request
   protected?: boolean;
+  previews: Preview[]; // newest first
+}
+
+export interface Preview {
+  sha: string;
+  ref?: string;
+  url: string;
+}
+
+const DEPLOYMENTS = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){deployments(first:50,orderBy:{field:CREATED_AT,direction:DESC}){nodes{environment commitOid ref{name} latestStatus{state environmentUrl}}}}}";
+
+// Preview addresses from GitHub deployments (decision 0056), newest first. Inactive counts: GitHub marks a preview
+// inactive once another branch deploys to the same shared environment (Vercel's "Preview"), and its address still works.
+export function previewsOf(raw: string): Preview[] {
+  type Node = { environment?: string; commitOid?: string; ref?: { name?: string } | null; latestStatus?: { state?: string; environmentUrl?: string } | null };
+  const nodes: Node[] = JSON.parse(raw)?.data?.repository?.deployments?.nodes ?? [];
+  return nodes.flatMap((n) => {
+    const url = n.latestStatus?.environmentUrl ?? "";
+    const live = ["SUCCESS", "INACTIVE"].includes(n.latestStatus?.state ?? "");
+    return live && n.commitOid && /^https:\/\/\S+$/i.test(url) && !/prod/i.test(n.environment ?? "") ? [{ sha: n.commitOid, ref: n.ref?.name, url }] : [];
+  });
 }
 
 // Open pull requests with CI, the latest run on the given branches, and branch protection of the default branch.
 export async function readGitHub(root: string, defaultBranch: string, runBranches: string[], run: Run = ghRun): Promise<GitHubState> {
+  // Alongside the rest; a repository without deployments, or an answer that does not parse, has no previews.
+  const previews = run(["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", `query=${DEPLOYMENTS}`], root)
+    .then(previewsOf)
+    .catch(() => []);
   const list = JSON.parse(
     await run(["pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,url,isDraft,headRefName,baseRefName,statusCheckRollup,mergeStateStatus"], root),
   ) as { number: number; title: string; url: string; isDraft: boolean; headRefName: string; baseRefName: string; statusCheckRollup?: Check[]; mergeStateStatus?: string }[];
@@ -81,7 +106,7 @@ export async function readGitHub(root: string, defaultBranch: string, runBranche
     (out) => out.trim() === "true",
     () => undefined, // needs admin rights on some plans; leave it out
   );
-  return { prs, ci, protected: isProtected };
+  return { prs, ci, protected: isProtected, previews: await previews };
 }
 
 const ANSI = /(?:\x1b|\^\[)\[[0-9;]*m/g; // gh prints the escape as a literal ^[

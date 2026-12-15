@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ciOf, createBranch, readCommitFiles, readGitHub, readGitOverview, remoteName, whoOf } from "./index.ts";
+import { ciOf, createBranch, cutDiff, previewsOf, readCommitDiff, readCommitFiles, readGitHub, readGitOverview, remoteName, whoOf } from "./index.ts";
 
 const prList = readFileSync(join(import.meta.dirname, "..", "..", "..", "fixtures", "github", "pr-list.json"), "utf8");
 
@@ -48,6 +48,11 @@ describe("git", () => {
     expect(o.commits[0].body).toBe("Categories come from Payload.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>");
     expect(await readCommitFiles(dir, o.commits[0].hash)).toEqual([{ path: "d.txt", added: 5, removed: 0 }]);
     await expect(readCommitFiles(dir, "HEAD; rm -rf /")).rejects.toThrow("Not a commit");
+    const diff = await readCommitDiff(dir, o.commits[0].hash);
+    expect(diff.cut).toBe(0);
+    expect(diff.text).toMatch(/^ d\.txt \| 5 \+{5}\n 1 file changed, 5 insertions\(\+\)\n\ndiff --git a\/d\.txt b\/d\.txt\n/);
+    expect(diff.text).toContain("\n+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n");
+    await expect(readCommitDiff(dir, "--output=/tmp/x")).rejects.toThrow("Not a commit");
   });
 
   it("adds branches only on origin, shows origin's copy when it is newer, and reads a longer period", async () => {
@@ -177,7 +182,36 @@ describe("git", () => {
     expect(o).toMatchObject({ remote: "github.com/example/shop", protected: true, github: { state: "ok" } });
     expect(o.branches.find((b) => b.name === "main")!.ci).toBe("passed");
     expect(o.branches.find((b) => b.name === "feature/blog")).toMatchObject({ ci: "failed", pr: { number: 18, ready: false, draft: false } });
-    expect(calls).toEqual(["pr list", "run list", "api repos/{owner}/{repo}/branches/main"]);
+    expect(calls).toEqual(["api graphql", "pr list", "run list", "api repos/{owner}/{repo}/branches/main"]);
+    expect(o.branches.every((b) => !b.preview)).toBe(true); // "true" is no deployment list
+  });
+
+  it("links a branch to the preview of its head, a commit on its lane, or its ref", async () => {
+    const { dir, git } = repo();
+    git("remote", "add", "origin", "git@github.com:example/shop.git");
+    const blog = git("rev-parse", "feature/blog~1").trim(); // the older commit on the lane
+    const node = (environment: string, commitOid: string, state: string, environmentUrl: string, ref: string | null = null) => ({ environment, commitOid, ref: ref && { name: ref }, latestStatus: { state, environmentUrl } });
+    const deployments = JSON.stringify({
+      data: {
+        repository: {
+          deployments: {
+            nodes: [
+              node("Preview", blog, "FAILURE", "https://failed.vercel.app"),
+              node("Preview", blog, "INACTIVE", "https://blog.vercel.app"),
+              node("Production", git("rev-parse", "main").trim(), "SUCCESS", "https://shop.example"),
+              node("pr-9", "0".repeat(40), "SUCCESS", "https://pr-9.example", "fix/old"),
+            ],
+          },
+        },
+      },
+    });
+    const run = async (args: string[]) => (args[1] === "graphql" ? deployments : args[0] === "api" ? "true\n" : "[]");
+    const o = (await readGitOverview(dir, run))!;
+    expect(Object.fromEntries(o.branches.map((b) => [b.name, b.preview]))).toEqual({ main: undefined, "feature/blog": "https://blog.vercel.app" });
+    expect(previewsOf(deployments).map((p) => [p.url, p.ref])).toEqual([
+      ["https://blog.vercel.app", undefined],
+      ["https://pr-9.example", "fix/old"],
+    ]);
   });
 
   it("says why GitHub is off when gh fails", async () => {
@@ -189,6 +223,20 @@ describe("git", () => {
 });
 
 describe("helpers", () => {
+  it("keeps only https previews that are up and not production", () => {
+    const one = (state: string, environmentUrl: string, environment = "Preview") => JSON.stringify({ data: { repository: { deployments: { nodes: [{ environment, commitOid: "abc", ref: null, latestStatus: { state, environmentUrl } }] } } } });
+    expect(previewsOf(one("SUCCESS", "https://a.vercel.app"))).toEqual([{ sha: "abc", ref: undefined, url: "https://a.vercel.app" }]);
+    for (const raw of [one("SUCCESS", "http://a.example"), one("SUCCESS", "javascript:alert(1)"), one("PENDING", "https://a.example"), one("SUCCESS", "https://a.example", "production"), "true", "{}"]) expect(previewsOf(raw)).toEqual([]);
+  });
+
+  it("cuts a long diff and long lines, and says how much was left out", () => {
+    const raw = `\n${Array.from({ length: 10 }, (_, i) => `+line ${i}`).join("\n")}\n+${"x".repeat(600)}\n`;
+    expect(cutDiff(raw, 4)).toEqual({ text: "+line 0\n+line 1\n+line 2\n+line 3", cut: 7 });
+    const { text, cut } = cutDiff(raw);
+    expect(cut).toBe(0);
+    expect(text.split("\n").at(-1)).toBe(`+${"x".repeat(499)}…`);
+  });
+
   it("reads CI from the latest run of each check", async () => {
     const prs = await readGitHub("", "main", [], async (args) => (args[0] === "pr" ? prList : "false"));
     expect([...prs.prs.values()].map((p) => [p.number, p.ci, p.ready, p.draft])).toEqual([

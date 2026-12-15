@@ -338,7 +338,7 @@ function IndexStep({ state, index }: { state: State; index?: IndexStatus }) {
   const project = state.status === "ready" ? state.project : undefined;
   const ready = index?.state === "ready" ? index.summary : undefined;
   const rows: { name: string; meta: string; done: boolean; running: boolean }[] = [
-    { name: "Bestanden lezen", meta: project ? `${project.fileCount.toLocaleString("nl-NL")} bestanden` : "wacht", done: !!ready, running: !ready && !!project },
+    { name: "Bestanden lezen", meta: ready ? `${ready.files.toLocaleString("nl-NL")} bestanden` : project ? "bezig" : "wacht", done: !!ready, running: !ready && !!project },
     { name: "Routes en componenten", meta: ready ? `${ready.routes} routes · ${ready.components} componenten` : "wacht", done: !!ready, running: false },
     ...(project?.payload ? [{ name: "Payload-collections", meta: ready ? `${ready.collections} collections` : "wacht", done: !!ready, running: false }] : []),
   ];

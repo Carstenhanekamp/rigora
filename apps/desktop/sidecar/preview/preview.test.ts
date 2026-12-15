@@ -36,7 +36,6 @@ const html = async (r: Awaited<ReturnType<ReturnType<typeof project>["preview"]>
   if (!r.ok) throw new Error(`${r.code}: ${r.detail}`);
   return (await fetch(r.url)).text();
 };
-const settle = () => new Promise((r) => setTimeout(r, 50)); // statuses are written in the background
 
 const shop = {
   "tsconfig.json": '{ "compilerOptions": { "jsx": "preserve", "paths": { "@/*": ["./*"] } } }',
@@ -128,14 +127,13 @@ it("falls back with a reason, does not keep failed builds, and marks renders tha
   expect(await preview("Slow")).toEqual({ ok: false, code: "async" });
   expect(await preview("Broken")).toMatchObject({ ok: false, code: "build", detail: expect.stringContaining('Could not resolve "not-installed"') });
   expect(await preview("Page")).toEqual({ ok: false, code: "screen" });
-  await settle();
-  expect(readPreviews(root)).toMatchObject({ "components/Slow.tsx#Slow": { ok: false, code: "async" }, "components/Broken.tsx#Broken": { code: "build" } });
+  await vi.waitFor(() => expect(readPreviews(root)).toMatchObject({ "components/Slow.tsx#Slow": { ok: false, code: "async" }, "components/Broken.tsx#Broken": { code: "build" } }));
 
   // Installing the package fixes it without touching the component.
   mkdirSync(join(root, "node_modules", "not-installed"), { recursive: true });
   writeFileSync(join(root, "node_modules", "not-installed", "index.js"), "export default 'ok';");
   expect((await preview("Broken")).ok).toBe(true);
-  // the status is written in the background; a slow CI runner needs more than settle()'s 50 ms
+  // statuses are written in the background: wait for them, not a fixed time
   await vi.waitFor(() => expect(readPreviews(root)["components/Broken.tsx#Broken"]).toEqual({ ok: false, code: "pending" })); // until the frame answers
 
   // The next run (a new sidecar) does not render it again by itself; a click (force) does.

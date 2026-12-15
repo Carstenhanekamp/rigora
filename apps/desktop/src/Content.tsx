@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Login, type Secret } from "./Blog.tsx";
 import { keyName, placeOf, remember, storedLogin, type Target, targetLabel, trust, trusted } from "./payloadPlace.ts";
 import { call } from "./sidecar.ts";
+import { StartDevServer } from "./StartDevServer.tsx";
 
 type Load<T> = { state: "loading" } | { state: "ready"; value: T } | { state: "error"; message: string };
 
@@ -204,8 +205,8 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
         </Panel>
       ) : content!.state === "offline" ? (
         <Panel title="Content">
-          <PanelState title={target === "local" ? "De dev-server draait niet" : `${targetLabel[target]} antwoordt niet`} text={target === "local" ? `Start de dev-server van dit project; Rigora leest de content via ${content!.url}.` : `Rigora bereikt ${content!.url} niet.`}>
-            <Button onPress={() => fetchContent(current!)}>Opnieuw</Button>
+          <PanelState title={target === "local" ? "De dev-server draait niet" : `${targetLabel[target]} antwoordt niet`} text={target === "local" ? `Rigora leest de content via ${content!.url}.` : `Rigora bereikt ${content!.url} niet.`}>
+            {target === "local" ? <StartDevServer expected={content!.url} onReady={() => fetchContent(current!)} /> : <Button onPress={() => fetchContent(current!)}>Opnieuw</Button>}
           </PanelState>
         </Panel>
       ) : target !== "local" && !trusted(content!.url) ? (

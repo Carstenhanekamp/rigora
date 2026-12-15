@@ -1,3 +1,4 @@
+import { EFFORTS, MODELS, type RunOptions } from "@rigora/mcp/task-prompt";
 import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, Switch, TopBar } from "@rigora/ui";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
@@ -10,6 +11,7 @@ import { profileLabel } from "./Mcp.tsx";
 import { applyAppearance, loadSettings, resolveMotion, saveSettings, type AppSettings, type Theme } from "./appSettings.ts";
 import { SHORTCUTS, shortcutLabel } from "./shortcuts.ts";
 import { call } from "./sidecar.ts";
+import { tellRunOptions } from "./Tasks.tsx";
 
 // Board Instellingen: Algemeen, Weergave and AI-tools (plan 0035, settings of this computer), Koppelingen
 // (plan 0027, API keys in the OS keychain), Meldingen (plan 0036, the computer's own notifications; e-mail is not in this repository),
@@ -282,7 +284,52 @@ function Appearance({ settings, update }: SectionProps) {
   );
 }
 
-function AiTools({ settings, update, onOpenMcp }: SectionProps & { onOpenMcp?: () => void }) {
+const MODEL_LABEL: Record<RunOptions["model"], string> = { opus: "Opus", sonnet: "Sonnet", haiku: "Haiku", fable: "Fable" };
+const EFFORT_LABEL: Record<RunOptions["effort"], string> = { low: "Laag", medium: "Middel", high: "Hoog", xhigh: "Extra hoog", max: "Maximaal" };
+
+function AiTools(props: SectionProps & { onOpenMcp?: () => void }) {
+  return (
+    <>
+      <ToClaude {...props} />
+      <Mcp {...props} />
+    </>
+  );
+}
+
+// Naar Claude (plan 0048): what Rigora passes to Claude Code for the tasks it starts itself.
+function ToClaude({ settings, update }: SectionProps) {
+  const [problem, setProblem] = useState<string>();
+  const set = (change: Partial<RunOptions>) => {
+    update(change);
+    tellRunOptions().then(() => setProblem(undefined), (e) => setProblem(message(e)));
+  };
+  return (
+    <Card title="Naar Claude" problem={problem}>
+      <Row label="Model" detail="Altijd de nieuwste versie">
+        <select aria-label="Model" value={settings.model} onChange={(e) => set({ model: e.target.value as RunOptions["model"] })} className={select}>
+          {MODELS.map((m) => (
+            <option key={m} value={m}>
+              {MODEL_LABEL[m]}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Denkkracht" detail="Hoger is grondiger, maar trager en duurder">
+        <select aria-label="Denkkracht" value={settings.effort} onChange={(e) => set({ effort: e.target.value as RunOptions["effort"] })} className={select}>
+          {EFFORTS.map((m) => (
+            <option key={m} value={m}>
+              {EFFORT_LABEL[m]}
+            </option>
+          ))}
+        </select>
+      </Row>
+    </Card>
+  );
+}
+
+const select = "h-(--size-button) w-36 rounded-(--radius-sm) border border-line bg-bg px-2 text-(length:--text-ui)";
+
+function Mcp({ settings, update, onOpenMcp }: SectionProps & { onOpenMcp?: () => void }) {
   return (
     <Card title="MCP-server">
       <Row label="Standaardprofiel" detail="Voor projecten zonder eigen profiel">

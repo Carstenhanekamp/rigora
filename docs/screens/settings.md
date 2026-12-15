@@ -4,13 +4,13 @@ Opened with the gear on the account card at the bottom of the sidebar, or with â
 
 - **Algemeen**: *Projectenmap* is the folder *Project openen* starts in. *Laatste project openen bij starten* (on by default) reopens the last project when the app starts.
 - **Weergave**: *Thema* Licht, Donker or Systeem (follows the OS, also while the app runs). *Minder beweging* follows the OS setting until you flip it; when on, animations and transitions are turned off.
-- **AI-tools**: *Standaardprofiel* is the MCP profile (Ontwerpen, Bouwen, Uitrollen) for a project that has none yet. When you click *Verbinden* for an AI tool on *MCP en AI-tools* and the project has no profile yet, Rigora writes the default to the project's `.rigora/config.json`. Opening a project writes nothing; a project with its own profile is never changed. Connecting Claude Code, Codex and Cursor happens per project on *MCP en AI-tools*; the button goes there.
+- **AI-tools**: *Naar Claude* sets the *Model* (Opus, Sonnet, Haiku or Fable, always the newest version) and *Denkkracht* (Claude Code's effort, Laag to Maximaal) for the tasks Rigora starts; Opus and Hoog by default. A change counts from the next task. See [Taken bij Claude](../tasks.md). *Standaardprofiel* is the MCP profile (Ontwerpen, Bouwen, Uitrollen) for a project that has none yet. When you click *Verbinden* for an AI tool on *MCP en AI-tools* and the project has no profile yet, Rigora writes the default to the project's `.rigora/config.json`. Opening a project writes nothing; a project with its own profile is never changed. Connecting Claude Code, Codex and Cursor happens per project on *MCP en AI-tools*; the button goes there.
 - **Koppelingen** holds your own API keys for the services Rigora can use. Rigora has no keys of its own and runs no service in between: requests go from your computer straight to the service, on your own account.
 - **Meldingen** chooses what the computer tells you about; see [Meldingen](#meldingen) below.
 - **Sneltoetsen** lists the shortcuts below.
 - **Over** shows the app version, the licence (AGPL-3.0), the source code on GitHub and *Issue openen*, which opens a new issue there in your browser.
 
-Algemeen, Weergave and the default profile are stored per computer in the app's own storage (`rigora.settings`), not in a project. Not here yet: Account and Server en team (not in this repository), Updates, open at login and running in the background (no updater, autostart or tray plugin yet), Taal (Dutch only), Dichtheid, and a maximum number of MCP tools (the server only advises one).
+Algemeen, Weergave and AI-tools are stored per computer in the app's own storage (`rigora.settings`), not in a project. Not here yet: Account and Server en team (not in this repository), Updates, open at login and running in the background (no updater, autostart or tray plugin yet), Taal (Dutch only), Dichtheid, and a maximum number of MCP tools (the server only advises one).
 
 ## Shortcuts
 
@@ -74,7 +74,7 @@ Notifications of the operating system (macOS Notification Center, Windows, the L
 | Switch | When | How Rigora notices |
 |---|---|---|
 | Een build mislukt | the CI of a branch turns *failed* (a new failing head, or it passed before) | while a project is open, GitHub through `gh` every 5 minutes; the first look after opening is the baseline, so old failures are not repeated |
-| Claude klaar is met een taak | a task Rigora started with *Naar Claude* ends in *Klaar voor review*, *Klaar* or *Mislukt* | when the Claude Code run exits; no polling |
+| Claude klaar is met een taak | a task Rigora started with *Naar Claude* ends in *Klaar voor review*, *Klaar*, *Jij bent aan zet* or *Mislukt* | when Rigora has checked it; no polling |
 | Er een beveiligingsissue met ernst hoog is | a scan finds a new finding of severity high or critical that is not ignored | compared with the findings before the scan |
 | Een domein of certificaat bijna verloopt | the Domeinen warning: registration within 30 days, certificate within 14 (most certificates renew themselves at 30) | the cached check, read hourly and refreshed once a day; each expiry date is told once |
 

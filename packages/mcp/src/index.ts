@@ -750,5 +750,5 @@ export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "
 export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability, isFindStale, MAX_QUESTIONS, MAX_SITES, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sitesOf, sourcesOf, testAi } from "./findability.ts";
 export { addRecipe, formatPackages, installRecipe, projectRecipes, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { addTask, formatTasks, readTasks, reportTask, retryTask, stopTask, taskPrompt } from "./tasks.ts";
-export { killAllTasks, killTask, onTaskEnd, pickUpTasks, readTaskLog, startTask } from "./runTask.ts";
+export { checkTask, killAllTasks, killTask, onTaskEnd, pickUpTasks, readTaskLog, setRunOptions, startTask } from "./runTask.ts";
 export { readMcpConfig, setDefaultProfile, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

@@ -1,7 +1,8 @@
-import type { ClaudeTask, Project } from "@rigora/protocol";
+import type { ClaudeTask, Project, TaskCheck } from "@rigora/protocol";
 import { Button, PanelSkeleton } from "@rigora/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { newTaskId, taskPrompt } from "@rigora/mcp/task-prompt";
+import { loadSettings } from "./appSettings.ts";
 import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
 import { call } from "./sidecar.ts";
@@ -10,8 +11,14 @@ import { call } from "./sidecar.ts";
 export type TasksLoad = { state: "loading" } | { state: "ready"; tasks: ClaudeTask[] } | { state: "error"; message: string };
 
 const POLL = 3000; // the MCP server writes the file from another process, so the app looks again every few seconds
-const ORDER: Record<ClaudeTask["state"], number> = { run: 0, queue: 1, pr: 2, failed: 3, done: 4, stopped: 5 };
-export const STATE_LABEL: Record<ClaudeTask["state"], string> = { run: "Bezig", queue: "In wachtrij", pr: "Klaar voor review", done: "Klaar", failed: "Mislukt", stopped: "Gestopt" };
+const ORDER: Record<ClaudeTask["state"], number> = { run: 0, check: 1, queue: 2, draft: 3, pr: 4, failed: 5, done: 6, stopped: 7 };
+export const STATE_LABEL: Record<ClaudeTask["state"], string> = { run: "Bezig", check: "Rigora controleert", queue: "In wachtrij", draft: "Jij bent aan zet", pr: "Klaar voor review", done: "Klaar", failed: "Mislukt", stopped: "Gestopt" };
+
+// Model and effort for the runs the sidecar starts (plan 0048); it cannot read the webview's storage.
+export const tellRunOptions = () => {
+  const { model, effort } = loadSettings();
+  return call("tasks.options", { model, effort });
+};
 
 export function useTasks(project: Project) {
   const [load, setLoad] = useState<TasksLoad>({ state: "loading" });
@@ -49,14 +56,15 @@ export function useTasks(project: Project) {
   };
   const stop = (id: string) => call("tasks.stop", { id }).then(refresh);
   const retry = (id: string) => call("tasks.retry", { id }).then(refresh);
-  return { load, send, stop, retry, sending };
+  const check = (id: string) => call("tasks.check", { id }).then(refresh);
+  return { load, send, stop, retry, check, sending };
 }
 
-// The task of an issue that is still Claude's (waiting, running or failed), for the chip that replaces its Naar Claude button.
+// The task of an issue that is not finished (waiting, running, checked, a draft or failed), for the chip that replaces its Naar Claude button.
 // A failed one stays, so the issue does not look unsent; Opnieuw is in the Bij Claude list.
 export const taskOf = (load: TasksLoad, key: string) =>
-  load.state === "ready" ? load.tasks.find((t) => (t.state === "run" || t.state === "queue" || t.state === "failed") && t.issues.includes(key)) : undefined;
-const chipLabel = { run: "Claude bezig", queue: "In wachtrij", failed: "Claude mislukt" } as Partial<Record<ClaudeTask["state"], string>>;
+  load.state === "ready" ? load.tasks.find((t) => t.state !== "pr" && t.state !== "done" && t.state !== "stopped" && t.issues.includes(key)) : undefined;
+const chipLabel = { run: "Claude bezig", check: "Rigora controleert", draft: "Jij bent aan zet", queue: "In wachtrij", failed: "Claude mislukt" } as Partial<Record<ClaudeTask["state"], string>>;
 // Mislukt: Opnieuw right on the issue, so it is not only in the Bij Claude list above a long list.
 export function TaskChip({ task, onRetry }: { task: ClaudeTask; onRetry?: (id: string) => Promise<unknown> }) {
   if (task.state === "failed" && onRetry)
@@ -77,6 +85,8 @@ export function TaskChip({ task, onRetry }: { task: ClaudeTask; onRetry?: (id: s
 export function TaskDot({ state }: { state: ClaudeTask["state"] }) {
   const style = {
     run: "orbit-dot bg-tile",
+    check: "orbit-dot bg-tile",
+    draft: "bg-warning-fg",
     queue: "shadow-[inset_0_0_0_1.5px_var(--color-fg-3)]",
     pr: "bg-live-fg",
     done: "bg-live-fg",
@@ -90,8 +100,20 @@ export function TaskDot({ state }: { state: ClaudeTask["state"] }) {
 export const clientLabel = (client?: string) => (!client ? "Claude" : /claude/i.test(client) ? "Claude Code" : /codex/i.test(client) ? "Codex" : /cursor/i.test(client) ? "Cursor" : client);
 const prLabel = (pr: string) => `PR #${pr.match(/(\d+)\/?$/)?.[1] ?? pr.replace(/^#/, "")}`;
 const progress = (t: ClaudeTask) => (t.steps?.length ? `stap ${Math.min((t.done ?? 0) + 1, t.steps.length)} van ${t.steps.length}` : "gestart");
+// "lint, test en build groen"; a check that was red before the task is named, so green never hides it.
+const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} en ${names.at(-1)}` : names[0]);
+export const checksOf = (t: ClaudeTask) => {
+  const names = (pick: (c: TaskCheck) => boolean) => (t.checks ?? []).filter(pick).map((c) => c.name);
+  const [green, old] = [names((c) => c.ok), names((c) => !c.ok && !!c.before)];
+  return [green.length && `${list(green)} groen`, old.length && `${list(old)} faalde al`].filter(Boolean).join(", ");
+};
 const subOf = (t: ClaudeTask) =>
-  [t.state !== "queue" && clientLabel(t.client), t.branch, t.state === "run" ? progress(t) : t.state === "queue" ? (t.note ?? "wacht tot Claude begint") : t.state === "failed" ? t.note : ago(t.updated)].filter(Boolean).join(" · ");
+  (t.state === "check"
+    ? [t.branch, t.note]
+    : [t.state !== "queue" && clientLabel(t.client), t.branch, t.state === "run" ? progress(t) : t.state === "queue" ? (t.note ?? "wacht tot Claude begint") : t.state === "failed" ? t.note : ago(t.updated), checksOf(t)]
+  )
+    .filter(Boolean)
+    .join(" · ");
 
 function PrButton({ pr }: { pr: string }) {
   return /^https?:\/\//.test(pr) ? (
@@ -105,15 +127,21 @@ function PrButton({ pr }: { pr: string }) {
 
 const summaryOf = (tasks: ClaudeTask[]) => {
   const n = (s: ClaudeTask["state"]) => tasks.filter((t) => t.state === s).length;
-  return [n("run") && `${n("run")} bezig`, n("queue") && `${n("queue")} in wachtrij`, n("pr") && `${n("pr")} klaar voor review`].filter(Boolean).join(" · ");
+  return [n("run") && `${n("run")} bezig`, n("check") && `${n("check")} in controle`, n("queue") && `${n("queue")} in wachtrij`, n("draft") && `${n("draft")} wacht${n("draft") === 1 ? "" : "en"} op jou`, n("pr") && `${n("pr")} klaar voor review`].filter(Boolean).join(" · ");
 };
 const EMPTY = "Niets bij Claude. Met Naar Claude stuur je een issue als taak naar Claude Code of Codex.";
 
 // Issues board, "Bij Claude": every task with its state, Stoppen while it waits or runs, the PR when it is done.
-export function TasksSection({ load, onStop, onRetry }: { load: TasksLoad; onStop: (id: string) => Promise<unknown>; onRetry: (id: string) => Promise<unknown> }) {
+type Act = (id: string) => Promise<unknown>;
+export function TasksSection({ load, onStop, onRetry, onCheck }: { load: TasksLoad; onStop: Act; onRetry: Act; onCheck: Act }) {
   const [failed, setFailed] = useState<string>();
   const [log, setLog] = useState<string>();
   const tasks = load.state === "ready" ? load.tasks : [];
+  const act = (t: ClaudeTask, label: string, run: Act) => (
+    <Button variant="ghost" className="h-6 px-2" aria-label={`${label}: ${t.title}`} onPress={() => (setFailed(undefined), run(t.id).catch(() => setFailed(t.id)))}>
+      {label}
+    </Button>
+  );
   return (
     <section aria-label="Bij Claude" className="overflow-hidden rounded-(--radius-md) border border-line bg-bg">
       <div className="flex items-baseline gap-2 px-4 pt-3 pb-2">
@@ -145,28 +173,18 @@ export function TasksSection({ load, onStop, onRetry }: { load: TasksLoad; onSto
                 )}
                 {failed === t.id && (
                   <div role="alert" className="text-(length:--text-sm) text-error-fg">
-                    {t.state === "failed" || t.state === "stopped" ? "Dat lukte niet" : "Stoppen lukte niet"}
+                    Dat lukte niet
                   </div>
                 )}
               </div>
               <span className="text-(length:--text-sm) whitespace-nowrap text-fg-2">{STATE_LABEL[t.state]}</span>
               <LogButton task={t} open={log === t.id} onToggle={() => setLog(log === t.id ? undefined : t.id)} />
-              {(t.state === "run" || t.state === "queue") && (
-                <Button variant="ghost" className="h-6 px-2" aria-label={`Stoppen: ${t.title}`} onPress={() => (setFailed(undefined), onStop(t.id).catch(() => setFailed(t.id)))}>
-                  Stoppen
-                </Button>
-              )}
-              {t.state === "failed" && (
-                <>
-                  <Button variant="ghost" className="h-6 px-2" aria-label={`Weghalen: ${t.title}`} onPress={() => (setFailed(undefined), onStop(t.id).catch(() => setFailed(t.id)))}>
-                    Weghalen
-                  </Button>
-                  <Button variant="ghost" className="h-6 px-2" aria-label={`Opnieuw: ${t.title}`} onPress={() => (setFailed(undefined), onRetry(t.id).catch(() => setFailed(t.id)))}>
-                    Opnieuw
-                  </Button>
-                </>
-              )}
+              {(t.state === "run" || t.state === "queue" || t.state === "check") && act(t, "Stoppen", onStop)}
+              {(t.state === "failed" || t.state === "draft") && act(t, "Weghalen", onStop)}
+              {t.state === "failed" && act(t, "Opnieuw", onRetry)}
+              {t.state === "draft" && act(t, "Opnieuw controleren", onCheck)}
               {t.pr && <PrButton pr={t.pr} />}
+              {t.state === "draft" && t.note && <div className="basis-full pl-5 text-(length:--text-sm) break-words">Open: {t.note}</div>}
               {log === t.id && (
                 <div className="basis-full">
                   <TaskLog task={t} />
@@ -188,7 +206,7 @@ export function TaskLog({ task }: { task: ClaudeTask }) {
   useEffect(() => {
     const read = () => call<string[]>("tasks.log", { id: task.id }).then((l) => (setLines((old) => (JSON.stringify(old) === JSON.stringify(l) ? old : l)), setError(undefined)), (e: Error) => setError(e.message));
     read();
-    if (task.state !== "run") return;
+    if (task.state !== "run" && task.state !== "check") return;
     const timer = setInterval(read, POLL);
     return () => clearInterval(timer);
   }, [task.id, task.state]);
@@ -294,8 +312,11 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
             {rest.map((t) => (
               <li key={t.id} className="flex items-center gap-2.5 px-1 py-2">
                 <TaskDot state={t.state} />
-                <span className="min-w-0 flex-1 truncate">{t.title}</span>
-                {t.pr ? <PrButton pr={t.pr} /> : <span className="text-(length:--text-sm) text-fg-2">{STATE_LABEL[t.state]}</span>}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{t.title}</span>
+                  {(t.state === "check" || t.state === "draft") && t.note && <span className="block truncate text-(length:--text-sm) text-fg-2">{t.note}</span>}
+                </span>
+                {t.pr && t.state === "pr" ? <PrButton pr={t.pr} /> : <span className="text-(length:--text-sm) text-fg-2">{STATE_LABEL[t.state]}</span>}
               </li>
             ))}
           </ul>

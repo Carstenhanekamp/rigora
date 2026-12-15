@@ -13,15 +13,15 @@ const repo = () => {
   const root = mkdtempSync(join(tmpdir(), "rigora-run-root-"));
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: root });
   git("init", "-q", "-b", "main");
-  writeFileSync(join(root, "a.txt"), "a\n");
+  writeFileSync(join(root, "package.json"), '{"scripts":{"test":"vitest"}}');
   git("add", ".");
   git("commit", "-q", "-m", "start");
   return { root, git };
 };
 const settled = async (root: string, id: string) => {
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 800; i++) {
     const t = (await readTasks(root)).find((x) => x.id === id);
-    if (t && !["queue", "run"].includes(t.state)) return t;
+    if (t && !["queue", "run", "check"].includes(t.state)) return t;
     await new Promise((r) => setTimeout(r, 25));
   }
   throw new Error("task did not settle");
@@ -29,8 +29,8 @@ const settled = async (root: string, id: string) => {
 
 it("lets Claude push only its own branch and talk only to Rigora's MCP server", () => {
   const args = claudeArgs("/p", "rigora/tabc123");
-  expect(args.slice(0, 4)).toEqual(["-p", "--output-format", "stream-json", "--verbose"]);
-  args.splice(1, 3);
+  expect(args.slice(0, 8)).toEqual(["-p", "--model", "opus", "--effort", "high", "--output-format", "stream-json", "--verbose"]);
+  args.splice(1, 7);
   expect(args.slice(0, 9)).toEqual(["-p", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--setting-sources", "project", "--strict-mcp-config", "--mcp-config"]);
   expect(JSON.parse(args[9]).mcpServers.rigora.args.slice(-2)).toEqual(["mcp", "/p"]);
   expect(args.slice(args.indexOf("--disallowedTools") + 1, args.indexOf("--allowedTools"))).toEqual(DENIED);
@@ -60,15 +60,15 @@ it("runs Claude in a worktree on rigora/<id>, keeps the branch and removes the f
   };
   const ended: string[] = [];
   onTaskEnd((_root, t) => ended.push(`${t.id}:${t.state}`));
-  expect(await startTask(root, task.id, { bin: "claude", spawn, signedIn })).toBe(true);
+  expect(await startTask(root, task.id, { bin: "claude", spawn, signedIn, pkg: async () => ({ code: 0, output: "" }) })).toBe(true);
   const t = await settled(root, task.id);
   expect([t.state, t.branch, t.client]).toEqual(["done", "rigora/" + task.id, "claude-code"]);
-  for (let i = 0; i < 200 && !ended.length; i++) await new Promise((r) => setTimeout(r, 25));
+  for (let i = 0; i < 800 && !ended.length; i++) await new Promise((r) => setTimeout(r, 25));
   expect(ended).toEqual([`${task.id}:done`]); // once, for the notification (plan 0036)
   onTaskEnd(() => {});
   expect(seen?.input).toContain(`Rigora-taak ${task.id}`);
-  expect((await readTaskLog(root, task.id)).slice(-1)).toEqual(["Bash: npm test"]);
-  for (let i = 0; i < 200 && existsSync(seen!.cwd); i++) await new Promise((r) => setTimeout(r, 25)); // cleanup runs just after done
+  expect(await readTaskLog(root, task.id)).toContain("Bash: npm test");
+  for (let i = 0; i < 800 && existsSync(seen!.cwd); i++) await new Promise((r) => setTimeout(r, 25)); // cleanup runs just after done
   expect(existsSync(seen!.cwd)).toBe(false);
   expect(git("log", "-1", "--format=%s", `rigora/${task.id}`).toString().trim()).toBe("fix");
   expect(existsSync(join(root, "fix.txt"))).toBe(false); // the user's working copy is untouched

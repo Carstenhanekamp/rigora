@@ -13,6 +13,7 @@ import { openFile, openUrl } from "./editor.ts";
 import { parseMenu } from "./menu.ts";
 import { isMac, matchShortcut, shortcutLabel, type ShortcutId } from "./shortcuts.ts";
 import { call, on } from "./sidecar.ts";
+import { tellRunOptions } from "./Tasks.tsx";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { BlogPage } from "./Blog.tsx";
 import { ContentPage } from "./Content.tsx";
@@ -293,6 +294,7 @@ export function App() {
   useEffect(startNotices, []);
 
   useEffect(() => {
+    tellRunOptions().catch(() => {}); // before the project opens, because that starts waiting tasks
     if (recent[0] && loadSettings().openLast) openProject(recent[0].path);
     call<{ name?: string }>("user.get").then((u) => setUser(u.name), () => {});
   }, []);

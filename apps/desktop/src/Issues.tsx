@@ -135,7 +135,7 @@ export function IssuesPage({
         </Panel>
       ) : groups.every(([, rows]) => rows.length === 0) ? (
         <div className="flex max-w-260 flex-col gap-5">
-        {tab === "open" && <TasksSection load={tasks.load} onStop={tasks.stop} onRetry={tasks.retry} />}
+        {tab === "open" && <TasksSection load={tasks.load} onStop={tasks.stop} onRetry={tasks.retry} onCheck={tasks.check} />}
         <Panel title="Issues">
           {tab === "open" ? (
             <PanelState title="Geen open issues" text="Fouten en waarschuwingen uit builds, scans, domeinen en het geheugen komen hier samen." />
@@ -151,7 +151,7 @@ export function IssuesPage({
               {sendFailed}
             </div>
           )}
-          {tab === "open" && <TasksSection load={tasks.load} onStop={tasks.stop} onRetry={tasks.retry} />}
+          {tab === "open" && <TasksSection load={tasks.load} onStop={tasks.stop} onRetry={tasks.retry} onCheck={tasks.check} />}
           {groups
             .filter(([, rows]) => rows.length)
             .map(([label, rows]) => (

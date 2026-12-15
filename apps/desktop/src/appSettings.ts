@@ -1,10 +1,11 @@
+import { RUN_DEFAULTS, runOptionsOf, type RunOptions } from "@rigora/mcp/task-prompt";
 import type { McpProfile } from "@rigora/protocol";
 
 // Settings of the app on this computer (plan 0035), in the webview's storage like the recent projects.
 // Project settings live in .rigora/config.json; keys in the OS keychain.
 export type Theme = "light" | "dark" | "system";
 
-export interface AppSettings {
+export interface AppSettings extends RunOptions {
   theme: Theme;
   reduceMotion?: boolean; // unset: follow the OS
   projectsDir?: string; // where Project openen starts
@@ -13,7 +14,7 @@ export interface AppSettings {
 }
 
 const key = "rigora.settings";
-export const DEFAULTS: AppSettings = { theme: "light", openLast: true, profile: "build" };
+export const DEFAULTS: AppSettings = { theme: "light", openLast: true, profile: "build", ...RUN_DEFAULTS };
 
 export function parseSettings(raw: string | null): AppSettings {
   let v: Record<string, unknown> = {};
@@ -27,6 +28,7 @@ export function parseSettings(raw: string | null): AppSettings {
     ...(typeof v.projectsDir === "string" && v.projectsDir && { projectsDir: v.projectsDir }),
     openLast: typeof v.openLast === "boolean" ? v.openLast : DEFAULTS.openLast,
     profile: ["design", "build", "ship"].includes(v.profile as string) ? (v.profile as McpProfile) : DEFAULTS.profile,
+    ...runOptionsOf(v),
   };
 }
 

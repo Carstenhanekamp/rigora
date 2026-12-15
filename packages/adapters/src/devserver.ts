@@ -39,6 +39,8 @@ export function busyPort(out: string): number | undefined {
 export function stopMessage(out: string): string {
   const port = busyPort(out);
   if (port) return `Poort ${port} is al in gebruik.`;
+  // sh "command not found", cmd "is not recognized", or Node missing a package: the project's packages are not installed
+  if (/command not found|is not recognized as an internal or external command|Cannot find module '(next|vite|payload)'/i.test(out)) return "De pakketten van het project zijn niet geïnstalleerd. Installeer ze eerst (bijvoorbeeld pnpm install).";
   const last = plain(out).split("\n").map((l) => l.trim()).filter(Boolean).at(-1);
   return last ? `De dev-server is gestopt: ${last.slice(0, 160)}` : "De dev-server is gestopt.";
 }

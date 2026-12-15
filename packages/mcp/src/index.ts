@@ -730,7 +730,7 @@ function recordCall(client: string, tool: string) {
 export { claudeState, connectClient, loginClaude, mcpTools, readMcpOverview, readMcpTools } from "./clients.ts";
 export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
-export { contentTargets, readContent, readRecord, readRecords, saveRecord } from "./content.ts";
+export { contentTargets, readContent, readRecord, readRecords, readSample, saveRecord } from "./content.ts";
 export { createDraft, formatBlog, formatPost, readBlog, readPost, readTemplates, savePost } from "./blog.ts";
 export { applyStaging, deployToStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";

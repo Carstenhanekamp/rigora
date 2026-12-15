@@ -276,6 +276,7 @@ export interface DataTable {
   source: "payload" | "prisma";
   file: string;
   fields: Field[];
+  auth?: boolean; // a Payload auth collection: its rows are accounts, so no sample rows
 }
 
 export interface FieldChange {

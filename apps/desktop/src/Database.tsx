@@ -1,8 +1,11 @@
-import type { DataModel, DataTable, Field, FieldChange, IndexStatus, Project } from "@rigora/protocol";
-import { Button, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
+import { cellText } from "@rigora/mcp/content-fields";
+import type { Content, ContentPage, ContentTarget, DataModel, DataTable, Field, FieldChange, IndexStatus, Project } from "@rigora/protocol";
+import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { Fragment, useEffect, useRef, useState } from "react";
+import type { Secret } from "./Blog.tsx";
 import { openFile } from "./editor.ts";
 import type { GitLoad } from "./Git.tsx";
+import { place, storedLogin, type Target, targetLabel } from "./payloadPlace.ts";
 import { call } from "./sidecar.ts";
 
 type Load = { state: "loading" } | { state: "ready"; model: DataModel } | { state: "error"; message: string };
@@ -17,6 +20,14 @@ const HEAD = 30;
 const ROW = 18;
 const MAX_FIELDS = 12;
 const PAD = 16;
+
+// Live counts and sample rows come from Payload's REST API with the Content screen's login (plan 0041). Counts are
+// kept a minute per place, so switching screens or places does not ask Payload again.
+type Live = { t: Target; secret?: Secret; content?: Content; error?: string }; // content undefined: loading
+const counted = new Map<string, { at: number; content: Content }>();
+const COUNT_MS = 60_000;
+const nl = (n: number) => n.toLocaleString("nl-NL");
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
 const kindLabel = { collection: "Collection", global: "Global", model: "Model" } as const;
 const changeText = (c: FieldChange, ref: string) => (c.change === "only-here" ? "alleen hier" : c.change === "only-there" ? `alleen op ${ref}` : `${c.here} hier, ${c.there} op ${ref}`);
@@ -71,7 +82,7 @@ function edge(from: Box, index: number, to: Box): string {
 }
 
 // Board Database (3.2): the data model from Payload and Prisma, read only, and what differs from another branch.
-export function DatabasePage({ project, index, git }: { project: Project; index?: IndexStatus; git: GitLoad }) {
+export function DatabasePage({ project, index, git, onLogin }: { project: Project; index?: IndexStatus; git: GitLoad; onLogin: () => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [compare, setCompare] = useState("");
   const [comparing, setComparing] = useState(false);
@@ -79,6 +90,11 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
   const [selected, setSelected] = useState<string>();
   const [copied, setCopied] = useState(false);
   const ticket = useRef(0);
+  const [targets, setTargets] = useState<Target[]>();
+  const [target, setTarget] = useState<ContentTarget>(place.target);
+  const [live, setLive] = useState<Live>();
+  const [sample, setSample] = useState<{ table: string; rows: { state: "loading" } | { state: "ready"; page: ContentPage } | { state: "error"; message: string } }>();
+  const tickets = useRef({ live: 0, sample: 0 });
 
   const fetch = async (ref = compare) => {
     const mine = ++ticket.current; // only the last answer counts when the branch changes quickly
@@ -107,6 +123,41 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
     else if (indexedAt) fetch();
   }, [indexedAt, index?.state]);
 
+  // Counts never hold up the diagram: they are asked once the model from the code is on screen.
+  const fetchLive = async (t: Target) => {
+    const mine = ++tickets.current.live;
+    setLive({ t });
+    const { secret } = await storedLogin(project, t); // none for a hosted address not trusted yet: Inloggen leads to Content
+    if (mine !== tickets.current.live) return;
+    if (!secret) return setLive({ t, content: { state: "login", url: t.url } });
+    const key = [project.path, t.id, t.url].join("\n");
+    const hit = counted.get(key);
+    if (hit && Date.now() - hit.at < COUNT_MS) return setLive({ t, secret, content: hit.content });
+    try {
+      // The address goes along, so the sidecar refuses when Hosting now names another (decision 0036).
+      const content = await call<Content | null>("content.get", { target: t.id, url: t.url, secret });
+      if (mine !== tickets.current.live || !content) return;
+      if (content.state === "ready") counted.set(key, { at: Date.now(), content });
+      setLive({ t, secret, content });
+    } catch (e) {
+      if (mine === tickets.current.live) setLive({ t, error: (e as Error).message });
+    }
+  };
+  const startLive = () =>
+    call<Target[]>("content.targets").then(
+      (list) => {
+        setTargets(list);
+        const t = list.find((x) => x.id === target) ?? list[0];
+        setTarget((place.target = t.id));
+        fetchLive(t);
+      },
+      () => setTargets([]),
+    );
+  const choose = (id: ContentTarget) => {
+    const t = targets?.find((x) => x.id === id);
+    if (t) (setTarget((place.target = id)), fetchLive(t));
+  };
+
   const model = load.state === "ready" ? load.model : undefined;
   const diff = model?.compare;
   const changes = diff?.changes ?? {};
@@ -120,9 +171,35 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
   const here = git.state === "ready" ? git.git?.branches.find((b) => b.current)?.name : undefined;
   const changeOf = (table: string, field: string) => changes[table]?.find((c) => c.field === field);
 
+  const hasPayload = !!model?.tables.some((t) => t.source === "payload" && t.kind === "collection");
+  useEffect(() => {
+    if (hasPayload) startLive();
+  }, [hasPayload]);
+  const liveCols = live?.content?.state === "ready" ? new Map(live.content.collections.map((c) => [c.slug, c])) : undefined;
+  const liveOf = (b: Box) => (b.t.source === "payload" && !b.there ? liveCols?.get(b.t.name) : undefined);
+  const col = current && !current.t.auth ? liveOf(current) : undefined;
+  // Five rows of the selected collection; never of an auth collection (the sidecar refuses those too).
+  useEffect(() => {
+    if (!col || !live?.secret) return setSample(undefined);
+    const mine = ++tickets.current.sample;
+    const table = col.slug;
+    setSample({ table, rows: { state: "loading" } });
+    call<ContentPage>("content.sample", { target: live.t.id, url: live.t.url, secret: live.secret, collection: table }).then(
+      (page) => mine === tickets.current.sample && setSample({ table, rows: { state: "ready", page } }),
+      (e) => {
+        if (mine !== tickets.current.sample) return;
+        if (/adres van Payload is gewijzigd/.test((e as Error).message)) return void startLive(); // asks the login for the new address
+        setSample({ table, rows: { state: "error", message: (e as Error).message } });
+      },
+    );
+  }, [col?.slug, live]);
+  const rowsOf = (n: number) => `${nl(n)} ${n === 1 ? "rij" : "rijen"}`;
+  const liveTable = current && current.t.source === "payload" && current.t.kind === "collection" && !current.there;
+
   return (
     <>
       <TopBar crumbs={[project.name, "Database"]} detail={detail}>
+        {hasPayload && targets && targets.length > 1 && <Segmented label="Omgeving" value={target} onChange={choose} options={targets.map((t) => ({ id: t.id, label: targetLabel[t.id] }))} />}
         {model && model.tables.length > 0 && (
           <label className="flex items-center gap-2 text-fg-2">
             <span className="sr-only sm:not-sr-only">Vergelijk met</span>
@@ -197,7 +274,11 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
                     >
                       <span className="flex h-7.5 items-center justify-between gap-2 border-b border-line px-2.5 font-semibold">
                         <span className="truncate">{b.t.name}</span>
-                        {tableChanged && <span className="text-(length:--text-xs) font-normal text-warning-fg">{b.there ? `op ${diff?.ref}` : diff?.onlyHere.includes(b.t.name) ? "nieuw" : "gewijzigd"}</span>}
+                        {tableChanged ? (
+                          <span className="text-(length:--text-xs) font-normal text-warning-fg">{b.there ? `op ${diff?.ref}` : diff?.onlyHere.includes(b.t.name) ? "nieuw" : "gewijzigd"}</span>
+                        ) : (
+                          liveOf(b)?.count !== undefined && <span className="text-(length:--text-xs) font-normal text-fg-2 tabular-nums">{nl(liveOf(b)!.count!)}</span>
+                        )}
                       </span>
                       <span className={`block px-2.5 pb-2 text-(length:--text-xs) ${mono}`}>
                         {b.fields.map((f) => (
@@ -223,7 +304,10 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
                   {current.t.source === "prisma" ? " · Prisma" : ""}
                 </div>
                 <h2 className="m-0 mt-0.5 text-(length:--text-md) font-semibold">{current.t.name}</h2>
-                <div className={`text-(length:--text-sm) text-fg-2 break-all ${mono}`}>{current.t.file}</div>
+                <div className="text-(length:--text-sm) text-fg-2">
+                  <span className={`break-all ${mono}`}>{current.t.file}</span>
+                  {liveOf(current)?.count !== undefined && <span className="tabular-nums"> · {rowsOf(liveOf(current)!.count!)}</span>}
+                </div>
               </div>
               <ul className="m-0 list-none p-0">
                 {current.t.fields.map((f) => {
@@ -259,6 +343,42 @@ export function DatabasePage({ project, index, git }: { project: Project; index?
                         ))}
                   {!current.there && !diff.onlyHere.includes(current.t.name) && (changes[current.t.name].length > 3 ? ` +${changes[current.t.name].length - 3}.` : ".")}
                 </div>
+              )}
+              {liveTable && live && !current.t.auth && (
+                <section aria-label="Voorbeeldrijen" className="flex flex-col gap-1">
+                  <h3 className="m-0 text-(length:--text-sm) font-medium text-fg-2">Voorbeeldrijen{target === "local" ? "" : ` · ${targetLabel[target].toLowerCase()}`}</h3>
+                  {!live.content && !live.error ? (
+                    <PanelSkeleton rows={2} />
+                  ) : live.error ? (
+                    <div className="text-(length:--text-sm) text-fg-2">{live.error}</div>
+                  ) : live.content!.state === "login" ? (
+                    <button type="button" onClick={onLogin} className="self-start text-(length:--text-sm) font-medium text-fg underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-accent-4">
+                      Inloggen
+                    </button>
+                  ) : live.content!.state === "offline" ? (
+                    <div className="text-(length:--text-sm) text-fg-2">{target === "local" ? "De dev-server draait niet." : `${targetLabel[target]} antwoordt niet.`}</div>
+                  ) : !col ? null : sample?.table !== col.slug || sample.rows.state === "loading" ? (
+                    <PanelSkeleton rows={2} />
+                  ) : sample.rows.state === "error" ? (
+                    <div className="text-(length:--text-sm) text-fg-2">{sample.rows.message}</div>
+                  ) : !sample.rows.page.docs.length ? (
+                    <div className="text-(length:--text-sm) text-fg-2">Nog geen rijen.</div>
+                  ) : (
+                    <ul className="m-0 list-none p-0">
+                      {sample.rows.page.docs.map((d) => (
+                        <li key={String(d.id)} className="truncate border-b border-line py-1.5">
+                          <span className="font-medium">{oneLine(col.title === "id" ? String(d.id) : cellText(undefined, d[col.title])) || "Zonder naam"}</span>
+                          {col.columns.map((f) => (
+                            <span key={f.name} className="text-fg-2">
+                              {" · "}
+                              {oneLine(cellText(f, d[f.name])) || "–"}
+                            </span>
+                          ))}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
               )}
               {!current.there && (
                 <div className="flex flex-wrap gap-2">

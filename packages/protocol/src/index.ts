@@ -717,11 +717,23 @@ export interface RecipeStatus {
   env: string[];
   changes: RecipeChange[]; // empty when installed
   key: string; // of the changes; install refuses another key
+  file?: string; // a recipe of the project itself: .rigora/recipes/<id>.json
+  detail: RecipeDetail; // the whole recipe, for Bekijk recept
+}
+
+export interface RecipeDetail {
+  steps: string[]; // what it does, in words
+  files: { path: string; text: string }[];
+  append: { path: string; lines: string[] }[]; // including env names in .env.example
+  packages: string[]; // "name" or "name (dev)"
+  commands: string[]; // scripts and tool steps
+  manual: string[];
 }
 
 export interface PackagesOverview {
   packageManager: "pnpm" | "yarn" | "bun" | "npm";
   recipes: RecipeStatus[];
+  refused: { file: string; reason: string }[]; // project recipes that are not listed
 }
 
 export interface InstallStep {

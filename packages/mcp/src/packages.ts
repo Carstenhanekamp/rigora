@@ -1,10 +1,11 @@
 import { exampleNames, packageManager } from "@rigora/adapters";
-import { writeText } from "@rigora/core";
+import { slugOf, writeText } from "@rigora/core";
 import type { InstallStep, PackagesOverview, RecipeChange, RecipeStatus, Route } from "@rigora/protocol";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile, realpath } from "node:fs/promises";
+import { readdir, readFile, realpath } from "node:fs/promises";
+import { oneLine } from "./taskPrompt.ts";
 import { basename, dirname, join, sep } from "node:path";
 import llmsTxt from "../../../recipes/llms-txt.json" with { type: "json" };
 import playwright from "../../../recipes/playwright.json" with { type: "json" };
@@ -26,41 +27,102 @@ export interface Recipe {
   env?: string[];
   exec?: string[][]; // a bin of the recipe's packages with its arguments, run with the package manager after the install
   manual?: string[];
+  steps?: string[]; // what it does, in words (Bekijk recept)
+  file?: string; // set by projectRecipes: a recipe of the project itself
 }
 
 // Bare names only, no version ranges: nothing in them a shell (Windows .cmd shims) could read.
 const PACKAGE = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/;
 const strings = (v: unknown, ok = (_: string) => true) => v === undefined || (Array.isArray(v) && v.every((s) => typeof s === "string" && ok(s)));
-const blocks = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((b) => typeof b?.path === "string" && strings(b.lines)));
+// Checked when a recipe is loaded, so a bad path refuses that recipe only; checked again after the placeholders are filled in.
+const pathOk = (p: string, own = false) => {
+  try {
+    return !!safePath(p.replace(/\{\{src\}\}/g, ""), own);
+  } catch {
+    return false;
+  }
+};
+const blocks = (v: unknown, own: boolean) => v === undefined || (Array.isArray(v) && v.every((b) => typeof b?.path === "string" && pathOk(b.path, own) && strings(b.lines)));
 
-export function checkRecipe(r: any): Recipe {
-  const ok =
-    /^[a-z0-9-]+$/.test(r?.id) &&
-    typeof r.name === "string" &&
-    typeof r.category === "string" &&
-    strings(r.detect?.packages) &&
-    strings(r.detect?.files) &&
-    strings(r.detect?.routes) &&
-    strings(r.packages, (s) => PACKAGE.test(s)) &&
-    strings(r.devPackages, (s) => PACKAGE.test(s)) &&
-    (r.scripts === undefined || Object.entries(r.scripts).every(([k, v]) => /^[\w:-]+$/.test(k) && typeof v === "string")) &&
-    blocks(r.files) &&
-    blocks(r.append) &&
-    strings(r.env, (s) => /^[A-Z][A-Z0-9_]*$/.test(s)) &&
-    (r.exec === undefined || (Array.isArray(r.exec) && r.exec.every((c: unknown) => Array.isArray(c) && c.length > 0 && strings(c, (a) => /^[\w@.:=/-]+$/.test(a))))) &&
-    strings(r.manual);
-  if (!ok) throw new Error(`Recept ${r?.id ?? "?"} is ongeldig`);
+// own: a recipe of the project, which may not write files that make tools run code (decision 0067).
+export function checkRecipe(r: any, own = false): Recipe {
+  const o = r && typeof r === "object" && !Array.isArray(r) ? r : {};
+  const bad = Object.entries({
+    id: typeof o.id === "string" && /^[a-z0-9-]+$/.test(o.id),
+    name: typeof o.name === "string" && o.name.trim() !== "",
+    category: typeof o.category === "string",
+    detect: strings(o.detect?.packages) && strings(o.detect?.files, pathOk) && strings(o.detect?.routes),
+    packages: strings(o.packages, (s) => PACKAGE.test(s)),
+    devPackages: strings(o.devPackages, (s) => PACKAGE.test(s)),
+    scripts: o.scripts === undefined || (typeof o.scripts === "object" && Object.entries(o.scripts).every(([k, v]) => /^[\w:-]+$/.test(k) && typeof v === "string")),
+    files: blocks(o.files, own),
+    append: blocks(o.append, own),
+    env: strings(o.env, (s) => /^[A-Z][A-Z0-9_]*$/.test(s)),
+    exec: o.exec === undefined || (Array.isArray(o.exec) && o.exec.every((c: unknown) => Array.isArray(c) && c.length > 0 && strings(c, (a) => /^[\w@.:=/-]+$/.test(a)))),
+    manual: strings(o.manual),
+    steps: strings(o.steps),
+  }).find(([, ok]) => !ok)?.[0];
+  if (bad) throw new Error(`Recept ${typeof o.id === "string" ? o.id : "?"} is ongeldig: ${bad}`);
   return r;
 }
 
-export const RECIPES: Recipe[] = [sitemapRobots, llmsTxt, playwright, rybbit].map(checkRecipe);
+export const RECIPES: Recipe[] = [sitemapRobots, llmsTxt, playwright, rybbit].map((r) => checkRecipe(r));
 
-// Relative with forward slashes, no "..", nothing in .git, and no env file other than .env.example.
-function safePath(p: string): string {
-  const parts = p.split("/");
-  if (!/^[\w@.()[\]-]+(\/[\w@.()[\]-]+)*$/.test(p) || parts.some((s) => s === ".." || s === ".") || parts[0] === ".git" || /(^|\/)\.env(?!\.example$)/.test(p)) throw new Error(`Pad niet toegestaan: ${p}`);
+export type Refused = PackagesOverview["refused"][number];
+const builtIn = (id: string, name: string) => RECIPES.find((b) => b.id === id || b.name.toLowerCase() === name.trim().toLowerCase());
+
+// Recipes of the project itself (decision 0067): anyone who can push can add one, so no exec or scripts, and Rigora's own win.
+export async function projectRecipes(root: string): Promise<{ recipes: Recipe[]; refused: Refused[] }> {
+  const names = await readdir(join(root, ".rigora", "recipes")).catch((e) => (e.code === "ENOENT" || e.code === "ENOTDIR" ? [] : Promise.reject(e)));
+  const recipes: Recipe[] = [];
+  const refused: Refused[] = [];
+  for (const name of names.filter((n) => n.endsWith(".json")).sort()) {
+    const file = `.rigora/recipes/${name}`;
+    try {
+      if (!(await inside(root, file))) throw new Error("wijst naar een map buiten het project");
+      const r = checkRecipe(JSON.parse(await readFile(at(root, file), "utf8")), true);
+      if (r.exec || r.scripts) throw new Error("exec en scripts zijn niet toegestaan in een eigen recept");
+      const same = builtIn(r.id, r.name);
+      if (same) throw new Error(`Rigora heeft al het recept ${same.name}; dat gaat voor`);
+      if (recipes.some((x) => x.id === r.id)) throw new Error(`id ${r.id} staat al in een ander bestand`);
+      recipes.push({ ...r, file });
+    } catch (e) {
+      refused.push({ file, reason: (e as Error).message });
+    }
+  }
+  return { recipes, refused };
+}
+
+// Eigen recept toevoegen: a starter file the user fills in in the editor. Never over an existing file.
+export async function addRecipe(root: string, input: { name?: unknown; category?: unknown; steps?: unknown }): Promise<string> {
+  const name = String(input.name ?? "").trim();
+  const category = String(input.category ?? "").trim();
+  const steps = Array.isArray(input.steps) ? input.steps.map(String).map((s) => s.trim()).filter(Boolean) : [];
+  const id = slugOf(name);
+  if (!id || !category) throw new Error("Geef het recept een naam en een categorie");
+  const same = builtIn(id, name);
+  if (same) throw new Error(`Rigora heeft al het recept ${same.name}`);
+  const file = `.rigora/recipes/${id}.json`;
+  await mustBeInside(root, file);
+  const recipe = checkRecipe({ id, name, category, steps, detect: { files: [] }, files: [], packages: [], devPackages: [], manual: [] });
+  await writeText(at(root, file), JSON.stringify(recipe, null, 2) + "\n", true).catch((e) => Promise.reject(e.code === "EEXIST" ? new Error(`${file} bestaat al`) : e));
+  return file;
+}
+
+// Relative with forward slashes, no "..", nothing in .git or node_modules, and no env file other than .env.example.
+// Segments are compared as the file system sees them: case-insensitive (APFS, NTFS) and without trailing dots (Windows),
+// so .Git/config or .git./config cannot reach .git/config.
+function safePath(p: string, own = false): string {
+  const parts = p.split("/").map((s) => s.toLowerCase().replace(/[. ]+$/, ""));
+  const refused =
+    !/^[\w@.()[\]-]+(\/[\w@.()[\]-]+)*$/.test(p) ||
+    parts.some((s, i) => s === "" || s === ".git" || s === "node_modules" || (s.startsWith(".env") && s !== ".env.example") || (own && ownRefused(s)));
+  if (refused) throw new Error(`Pad niet toegestaan: ${p}`);
   return p;
 }
+// Files through which a package manager, git hook, editor or AI tool runs code: not from a project recipe.
+const ownRefused = (s: string) =>
+  [".npmrc", ".yarn", ".husky", ".claude", ".cursor", ".mcp.json", "package.json", "pnpm-workspace.yaml", "bunfig.toml", ".vscode", ".idea", ".devcontainer", "lefthook.yml", ".gitlab-ci.yml", ".github"].includes(s) || s.startsWith(".yarnrc") || s.startsWith(".pnpmfile.");
 const at = (root: string, path: string) => join(root, ...path.split("/"));
 // Only a missing file counts as empty; any other read error fails, so the file is never rewritten from nothing.
 const read = (file: string) => readFile(file, "utf8").catch((e) => (e.code === "ENOENT" ? undefined : Promise.reject(e)));
@@ -71,12 +133,14 @@ async function inside(root: string, path: string): Promise<boolean> {
   const base = await realpath(root);
   for (let p = at(root, path); ; p = dirname(p)) {
     const real = await realpath(p).catch((e) => (e.code === "ENOENT" ? undefined : Promise.reject(e)));
-    if (real !== undefined) return real === base || real.startsWith(base + sep);
+    // Never into .git, however the path is spelled or linked.
+    const git = join(base, ".git");
+    if (real !== undefined) return (real === base || real.startsWith(base + sep)) && real !== git && !real.startsWith(git + sep);
     if (dirname(p) === p) return false;
   }
 }
 const mustBeInside = async (root: string, path: string) => {
-  if (!(await inside(root, path))) throw new Error(`${path} wijst naar een map buiten het project; niets geschreven`);
+  if (!(await inside(root, path))) throw new Error(`${path} wijst naar een map buiten het project of in .git; niets geschreven`);
 };
 type Pm = PackagesOverview["packageManager"];
 
@@ -98,12 +162,12 @@ const addCommand = (pm: Pm, dev: boolean, names: string[]) => (pm === "npm" ? ["
 async function plan(root: string, r: Recipe, pkg: Record<string, any>, deps: Record<string, unknown>, fill: (s: string) => string, pm: Pm): Promise<RecipeChange[]> {
   const changes: RecipeChange[] = [];
   for (const f of r.files ?? []) {
-    const path = safePath(fill(f.path));
+    const path = safePath(fill(f.path), !!r.file);
     changes.push(existsSync(at(root, path)) ? { kind: "keep", path } : { kind: "create", path, text: f.lines.map(fill).join("\n") + "\n" });
   }
   const append = [...(r.append ?? []).map((a) => ({ path: a.path, lines: a.lines })), ...(r.env?.length ? [{ path: ".env.example", lines: r.env.map((n) => `${n}=`) }] : [])];
   for (const a of append) {
-    const path = safePath(fill(a.path));
+    const path = safePath(fill(a.path), !!r.file);
     const text = (await inside(root, path)) ? ((await read(at(root, path))) ?? "") : "";
     const have = new Set([...text.split(/\r?\n/).map((l) => l.trim()), ...exampleNames(text).map((n) => `${n}=`)]);
     const lines = a.lines.map(fill).filter((l) => !have.has(l.trim()));
@@ -119,7 +183,8 @@ async function plan(root: string, r: Recipe, pkg: Record<string, any>, deps: Rec
   return changes;
 }
 
-export async function readPackages(root: string, routes: Route[] = [], recipes = RECIPES): Promise<PackagesOverview> {
+// Without recipes: Rigora's own and the project's.
+export async function readPackages(root: string, routes: Route[] = [], recipes?: Recipe[]): Promise<PackagesOverview> {
   const text = await read(join(root, "package.json"));
   if (text === undefined) throw new Error("Geen package.json in dit project");
   const pkg = JSON.parse(text);
@@ -127,21 +192,37 @@ export async function readPackages(root: string, routes: Route[] = [], recipes =
   const pm = packageManager(root) as Pm;
   const vars = varsOf(root, pkg, routes, pm);
   const fill = (s: string) => s.replace(/\{\{(\w+)\}\}/g, (m, k) => vars[k] ?? m);
-  return {
-    packageManager: pm,
-    recipes: await Promise.all(
-      recipes.map(async (r): Promise<RecipeStatus> => {
-        const d = r.detect ?? {};
-        const files = await Promise.all((d.files ?? []).map(async (f) => (existsSync(at(root, safePath(fill(f)))) && (await inside(root, fill(f))) ? fill(f) : undefined)));
-        // A recipe package that is missing (its install failed) keeps the recipe installable, so a retry finishes it.
-        const complete = [...(r.packages ?? []), ...(r.devPackages ?? [])].every((n) => n in deps);
-        const found = complete ? (d.packages?.find((p) => p in deps) ?? files.find((f) => f) ?? d.routes?.find((p) => routes.some((x) => x.path === p))) : undefined;
-        const changes = found ? [] : await plan(root, r, pkg, deps, fill, pm);
-        const key = createHash("sha256").update(JSON.stringify(changes)).digest("hex").slice(0, 16);
-        return { id: r.id, name: r.name, category: r.category, installed: !!found, ...(found ? { found } : {}), env: r.env ?? [], changes, key };
+  const own = recipes ? { recipes: [], refused: [] } : await projectRecipes(root);
+  const refused = [...own.refused];
+  const statuses = await Promise.all(
+    [...(recipes ?? RECIPES), ...own.recipes].map((r) =>
+      status(r).catch((e) => {
+        if (!r.file) throw e; // Rigora's own: a bug, not a bad file
+        refused.push({ file: r.file, reason: (e as Error).message }); // one bad project recipe (a path that fails once filled in) leaves the rest
+        return undefined;
       }),
     ),
-  };
+  );
+  return { packageManager: pm, refused: refused.sort((x, y) => x.file.localeCompare(y.file)), recipes: statuses.filter((r) => r !== undefined) };
+
+  async function status(r: Recipe): Promise<RecipeStatus> {
+    const d = r.detect ?? {};
+    const files = await Promise.all((d.files ?? []).map(async (f) => (existsSync(at(root, safePath(fill(f)))) && (await inside(root, fill(f))) ? fill(f) : undefined)));
+    // A recipe package that is missing (its install failed) keeps the recipe installable, so a retry finishes it.
+    const complete = [...(r.packages ?? []), ...(r.devPackages ?? [])].every((n) => n in deps);
+    const found = complete ? (d.packages?.find((p) => p in deps) ?? files.find((f) => f) ?? d.routes?.find((p) => routes.some((x) => x.path === p))) : undefined;
+    const changes = found ? [] : await plan(root, r, pkg, deps, fill, pm);
+    const key = createHash("sha256").update(JSON.stringify(changes)).digest("hex").slice(0, 16);
+    const detail = {
+      steps: r.steps ?? [],
+      files: (r.files ?? []).map((f) => ({ path: fill(f.path), text: f.lines.map(fill).join("\n") + "\n" })),
+      append: [...(r.append ?? []).map((a) => ({ path: fill(a.path), lines: a.lines.map(fill) })), ...(r.env?.length ? [{ path: ".env.example", lines: r.env.map((n) => `${n}=`) }] : [])],
+      packages: [...(r.packages ?? []), ...(r.devPackages ?? []).map((n) => `${n} (dev)`)],
+      commands: [...Object.entries(r.scripts ?? {}).map(([k, v]) => `script ${k}: ${v}`), ...(r.exec ?? []).map((c) => execCommand(pm, c).join(" "))],
+      manual: r.manual ?? [],
+    };
+    return { id: r.id, name: r.name, category: r.category, installed: !!found, ...(found ? { found } : {}), env: r.env ?? [], changes, key, ...(r.file ? { file: r.file } : {}), detail };
+  }
 }
 
 export type Install = (command: string[], cwd: string) => Promise<{ code: number; output: string }>;
@@ -222,17 +303,24 @@ export async function installRecipe(root: string, id: string, key: string, route
 const changeLine = (c: RecipeChange) =>
   c.kind === "create" ? `create ${c.path}` : c.kind === "keep" ? `keep ${c.path} (exists)` : c.kind === "append" ? `append to ${c.path}: ${c.lines.join(", ")}` : c.kind === "script" ? `add script ${c.name}: ${c.command}` : c.kind === "install" || c.kind === "exec" ? `run ${c.command.join(" ")}` : `by hand: ${c.text}`;
 
+// Project recipes are repository text: no control characters or line breaks that could pose as more of the answer.
+
 // Without an id: a summary and one line per recipe. With one: what installing it would change.
 export function formatPackages(o: PackagesOverview, id?: string): string {
   if (id) {
     const r = o.recipes.find((x) => x.id === id);
     if (!r) throw new Error(`No recipe ${id}. Call without an id for the list.`);
-    if (r.installed) return `${r.name}: installed (${r.found}).`;
-    return [`${r.name} (${r.category}) would:`, ...r.changes.map((c) => `- ${changeLine(c)}`), "Installing is a click in Rigora's Pakketten screen."].join("\n");
+    const from = r.file ? `, from the project (${r.file})` : "";
+    if (r.installed) return oneLine(`${r.name}${from}: installed (${r.found}).`);
+    return [`${r.name} (${r.category}${from}) would:`, ...r.changes.map((c) => `- ${changeLine(c)}`), "Installing is a click in Rigora's Pakketten screen."].map(oneLine).join("\n");
   }
   const width = Math.max(...o.recipes.map((r) => r.id.length));
+  const own = o.recipes.filter((r) => r.file).length;
   return [
-    `${o.recipes.length} recipes · ${o.recipes.filter((r) => r.installed).length} installed · ${o.packageManager}`,
-    ...o.recipes.map((r) => `${(r.installed ? "installed" : "available").padEnd(10)}${r.id.padEnd(width + 2)}${r.name} (${r.category})${r.installed ? ` · ${r.found}` : ""}`),
-  ].join("\n");
+    `${o.recipes.length} recipes${own ? ` (${own} from the project)` : ""} · ${o.recipes.filter((r) => r.installed).length} installed · ${o.packageManager}`,
+    ...o.recipes.map((r) => `${(r.installed ? "installed" : "available").padEnd(10)}${r.id.padEnd(width + 2)}${r.name} (${r.category})${r.file ? " · project" : ""}${r.installed ? ` · ${r.found}` : ""}`),
+    ...o.refused.map((x) => `refused   ${x.file}: ${x.reason}`),
+  ]
+    .map(oneLine)
+    .join("\n");
 }

@@ -1,9 +1,12 @@
 import type { ComponentInfo, GitOverview, IndexStatus, Issue, Memory, Project } from "@rigora/protocol";
-import { Button, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
+import { Button, Palette, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { groupNav } from "./nav.ts";
 import { addRecent, loadRecent } from "./recent.ts";
+import { filterPalette, paletteItems } from "./palette.ts";
+import { loadSettings } from "./appSettings.ts";
+import { matchShortcut, shortcutLabel } from "./shortcuts.ts";
 import { call, on } from "./sidecar.ts";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { BlogPage } from "./Blog.tsx";
@@ -234,6 +237,8 @@ export function App() {
   const [drafts, setDrafts] = useState<Drafts>({}); // unsaved edits survive a page or project switch
   const [workflowDrafts, setWorkflowDrafts] = useState<Record<string, WorkflowDraft>>({});
   const [focus, setFocus] = useState<{ route: string; component: string }>();
+  const [palette, setPalette] = useState<"all" | "projects">(); // ⌘K, or ⌘P for projects only (plan 0035)
+  const [query, setQuery] = useState("");
 
   async function openProject(path: string) {
     const ticket = ++opening.current;
@@ -244,13 +249,15 @@ export function App() {
       if (ticket !== opening.current) return; // a newer open won the race
       setRecent((list) => addRecent(list, { path: project.path, name: project.name }));
       setState({ status: "ready", project });
+      const { profile } = loadSettings(); // the default profile, for a project that has none yet
+      if (profile !== "build") void call("mcp.set", { profile, ifUnset: true }).catch(() => {});
     } catch (error) {
       if (ticket === opening.current) setState({ status: "error", path, message: (error as Error).message });
     }
   }
 
   async function pickFolder() {
-    const path = await open({ directory: true, title: "Project openen" });
+    const path = await open({ directory: true, title: "Project openen", defaultPath: loadSettings().projectsDir });
     if (typeof path === "string") await openProject(path);
   }
 
@@ -262,7 +269,7 @@ export function App() {
   useEffect(() => on<IndexStatus>("index.changed", (status) => (setIndex(status), setNow(Date.now()))), []);
 
   useEffect(() => {
-    if (recent[0]) openProject(recent[0].path);
+    if (recent[0] && loadSettings().openLast) openProject(recent[0].path);
     call<{ name?: string }>("user.get").then((u) => setUser(u.name), () => {});
   }, []);
 
@@ -337,12 +344,50 @@ export function App() {
   };
   const nav = groupNav(navItems.map((item) => ({ ...item, ...counts[item.id] })));
   const navigate = (id: string) => (setFocus(undefined), setPage(id));
+  const projects = [...(project ? [{ path: project.path, name: project.name, current: true }] : []), ...recent.filter((r) => r.path !== project?.path)];
+
+  // Shortcuts work everywhere in the window; Naar Claude presses the current screen's own top-bar button.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const id = matchShortcut(e);
+      if (!id) return;
+      e.preventDefault();
+      if (id === "search" || id === "project") (setQuery(""), setPalette(id === "search" ? "all" : "projects"));
+      else if (id === "settings") (setFocus(undefined), setPage("settings"));
+      else [...document.querySelectorAll<HTMLButtonElement>("main header button")].find((b) => !b.disabled && /naar claude$/i.test(b.textContent?.trim() ?? ""))?.click();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  const pickResult = (id: string) => {
+    setPalette(undefined);
+    const [kind, rest] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
+    if (kind === "action") void pickFolder(); // the only action: Project openen…
+    else if (kind === "screen") navigate(rest);
+    else if (kind === "project") rest !== project?.path && openProject(rest);
+    else if (kind === "route") (setFocus({ route: rest, component: "" }), setPage("structure"));
+    else if (kind === "issue") navigate("issues");
+    else if (kind === "component") {
+      const c = components.state === "ready" ? components.components.find((x) => `${x.file}#${x.name}` === rest) : undefined;
+      if (c?.usedIn[0]) (setFocus({ route: c.usedIn[0], component: rest }), setPage("structure"));
+      else navigate("components");
+    }
+  };
+  const sources = palette === "all" && {
+    screens: [...(project ? navItems : []), { id: "settings", label: "Instellingen" }],
+    components: components.state === "ready" ? components.components : [],
+    issues: issues.state === "ready" ? issues.issues : [],
+  };
+  const results = palette
+    ? filterPalette([...paletteItems({ screens: [], ...sources, projects }), { id: "action:open", group: "Projecten", label: "Project openen…" }], query, palette === "all" ? 6 : 20)
+    : [];
 
   return (
     <div className="flex h-full gap-4 overflow-hidden p-3">
       <Sidebar
         project={project && { name: project.name, detail: stack(project) }}
-        recent={[...(project ? [{ path: project.path, name: project.name, current: true }] : []), ...recent.filter((r) => r.path !== project?.path)]}
+        recent={projects}
         onOpenProject={pickFolder}
         onSwitchProject={openProject}
         nav={nav}
@@ -351,13 +396,23 @@ export function App() {
         user={user}
         onSettings={() => navigate("settings")}
         status={project ? indexLine(index, now) : undefined}
+        search={{ onPress: () => (setQuery(""), setPalette("all")), shortcut: shortcutLabel("search") }}
+      />
+      <Palette
+        isOpen={!!palette}
+        onClose={() => setPalette(undefined)}
+        label={palette === "projects" ? "Zoek een project" : "Zoeken"}
+        query={query}
+        onQueryChange={setQuery}
+        items={results}
+        onPick={(item) => pickResult(item.id)}
       />
       {/* Only the work area scrolls; relative keeps absolute (sr-only) text inside it, so the window itself never scrolls the sidebar away. */}
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-2 pb-2">
         {page === "settings" ? (
-          <SettingsPage />
+          <SettingsPage onOpenMcp={project && (() => navigate("mcp"))} />
         ) : project && page === "structure" ? (
-          <StructurePage key={project.path} project={project} index={index} focus={focus} />
+          <StructurePage key={`${project.path}|${focus?.route}|${focus?.component}`} project={project} index={index} focus={focus} />
         ) : project && page === "git" ? (
           <GitPage
             key={project.path}

@@ -1,21 +1,68 @@
-import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
+import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, Switch, TopBar } from "@rigora/ui";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
-import { type FormEvent, useEffect, useState } from "react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { openUrl } from "./editor.ts";
 import { KEY_SERVICES, readKey, type KeyId, type KeyService } from "./keys.ts";
+import { profileLabel } from "./Mcp.tsx";
+import { applyAppearance, loadSettings, resolveMotion, saveSettings, type AppSettings, type Theme } from "./appSettings.ts";
+import { SHORTCUTS, shortcutLabel } from "./shortcuts.ts";
 import { call } from "./sidecar.ts";
 
-// Board Instellingen: Koppelingen (plan 0027), the user's own API keys per computer in the OS keychain, and Over.
-// Account, team, notifications and e-mail are not in this repository.
+// Board Instellingen: Algemeen, Weergave and AI-tools (plan 0035, settings of this computer), Koppelingen
+// (plan 0027, API keys in the OS keychain), Sneltoetsen and Over. Account and Server en team are not in this repository.
+// shortcut: no Updates, open at login or tray: the app has no updater, autostart or tray plugin yet.
 
 type Load = { state: "loading" } | { state: "ready"; set: Record<string, boolean> } | { state: "error"; message: string };
 
 const card = "rounded-(--radius-md) border border-line bg-bg";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)); // invoke rejects with a string
 const REPO = "https://github.com/Carstenhanekamp/rigora";
+// A new section is one entry here and one line in SettingsPage (Meldingen goes after Koppelingen).
 const SECTIONS = [
-  { id: "keys", label: "Koppelingen", icon: <path d="M7.5 3v4M12.5 3v4M5.5 7h9v3a4.5 4.5 0 0 1-9 0zM10 14.5v3" /> },
+  {
+    id: "general",
+    label: "Algemeen",
+    icon: (
+      <>
+        <path d="M4 5.5h7M15 5.5h1M4 14.5h1M9 14.5h7" />
+        <circle cx="13" cy="5.5" r="2" />
+        <circle cx="7" cy="14.5" r="2" />
+      </>
+    ),
+  },
+  {
+    id: "appearance",
+    label: "Weergave",
+    icon: (
+      <>
+        <path d="M2.5 10s2.7-5 7.5-5 7.5 5 7.5 5-2.7 5-7.5 5-7.5-5-7.5-5z" />
+        <circle cx="10" cy="10" r="2" />
+      </>
+    ),
+  },
+  { id: "ai", label: "AI-tools", icon: <path d="M7.5 3v4M12.5 3v4M5.5 7h9v3a4.5 4.5 0 0 1-9 0zM10 14.5v3" /> },
+  {
+    id: "keys",
+    label: "Koppelingen",
+    icon: (
+      <>
+        <circle cx="7" cy="12.5" r="3.5" />
+        <path d="m9.5 10 6-6M13.5 6l2 2" />
+      </>
+    ),
+  },
+  {
+    id: "shortcuts",
+    label: "Sneltoetsen",
+    icon: (
+      <>
+        <rect x="2.5" y="5" width="15" height="10" rx="1.5" />
+        <path d="M5.5 8h.01M8.5 8h.01M11.5 8h.01M14.5 8h.01M6.5 12h7" />
+      </>
+    ),
+  },
   {
     id: "about",
     label: "Over",
@@ -110,9 +157,17 @@ function KeyDialog({ service, onClose, onSaved }: { service?: KeyService; onClos
   );
 }
 
-export function SettingsPage() {
+// Koppelingen first: Vindbaarheid and AI-testvragen send the user here to set a key.
+export function SettingsPage({ onOpenMcp }: { onOpenMcp?: () => void }) {
   const [section, setSection] = useState<SectionId>("keys");
   const current = SECTIONS.find((s) => s.id === section)!;
+  const [settings, setSettings] = useState(loadSettings);
+  const update = (change: Partial<AppSettings>) => {
+    const next = { ...settings, ...change };
+    saveSettings(next);
+    setSettings(next);
+    applyAppearance(next);
+  };
   return (
     <>
       <TopBar crumbs={["Instellingen", current.label]} />
@@ -133,9 +188,123 @@ export function SettingsPage() {
             </button>
           ))}
         </nav>
-        <div className="flex max-w-[720px] min-w-0 flex-1 flex-col">{section === "keys" ? <Keys /> : <About />}</div>
+        <div className="flex max-w-[720px] min-w-0 flex-1 flex-col gap-3">
+          {section === "general" && <General settings={settings} update={update} />}
+          {section === "appearance" && <Appearance settings={settings} update={update} />}
+          {section === "ai" && <AiTools settings={settings} update={update} onOpenMcp={onOpenMcp} />}
+          {section === "keys" && <Keys />}
+          {section === "shortcuts" && <Shortcuts />}
+          {section === "about" && <About />}
+        </div>
       </div>
     </>
+  );
+}
+
+// A card of rows with a name, an optional muted line and a control (board Instellingen).
+function Card({ title, problem, children }: { title: string; problem?: string; children: ReactNode }) {
+  return (
+    <section className={`${card} px-4 pb-1`}>
+      <h2 className="m-0 pt-3 pb-1 text-(length:--text-ui) font-semibold">{title}</h2>
+      {children}
+      {problem && (
+        <div role="alert" className="pb-2 text-(length:--text-sm) text-error-fg">
+          {problem}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Row({ label, detail, children }: { label: string; detail?: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-12 items-center gap-3 border-t border-line py-1.5">
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">{label}</span>
+        {detail && <span className="block text-(length:--text-sm) text-fg-2">{detail}</span>}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+type SectionProps = { settings: AppSettings; update: (change: Partial<AppSettings>) => void };
+
+function General({ settings, update }: SectionProps) {
+  const [problem, setProblem] = useState<string>();
+  const pick = async () => {
+    setProblem(undefined);
+    try {
+      const dir = await openDialog({ directory: true, title: "Projectenmap kiezen", defaultPath: settings.projectsDir });
+      if (typeof dir === "string") update({ projectsDir: dir });
+    } catch (e) {
+      setProblem(message(e));
+    }
+  };
+  return (
+    <Card title="Algemeen" problem={problem}>
+      <Row label="Projectenmap" detail="Hier begint Project openen">
+        <span title={settings.projectsDir} className={`max-w-[45%] min-w-0 truncate text-fg-2 ${settings.projectsDir ? "font-(family-name:--font-mono)" : ""}`}>
+          {settings.projectsDir ?? "Niet gekozen"}
+        </span>
+        <Button onPress={() => void pick()}>Wijzigen</Button>
+      </Row>
+      <Row label="Laatste project openen bij starten">
+        <Switch label="Laatste project openen bij starten" isSelected={settings.openLast} onChange={(openLast) => update({ openLast })} />
+      </Row>
+    </Card>
+  );
+}
+
+const THEMES: { id: Theme; label: string }[] = [
+  { id: "light", label: "Licht" },
+  { id: "dark", label: "Donker" },
+  { id: "system", label: "Systeem" },
+];
+
+function Appearance({ settings, update }: SectionProps) {
+  const osReduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return (
+    <Card title="Weergave">
+      <Row label="Thema">
+        <Segmented label="Thema" options={THEMES} value={settings.theme} onChange={(theme) => update({ theme })} />
+      </Row>
+      <Row label="Minder beweging" detail="Volgt standaard de instelling van je computer">
+        <Switch label="Minder beweging" isSelected={resolveMotion(settings.reduceMotion, osReduce)} onChange={(reduceMotion) => update({ reduceMotion })} />
+      </Row>
+    </Card>
+  );
+}
+
+function AiTools({ settings, update, onOpenMcp }: SectionProps & { onOpenMcp?: () => void }) {
+  return (
+    <Card title="MCP-server">
+      <Row label="Standaardprofiel" detail="Voor projecten zonder eigen profiel">
+        <Segmented
+          label="Standaardprofiel"
+          options={(["design", "build", "ship"] as const).map((id) => ({ id, label: profileLabel[id] }))}
+          value={settings.profile}
+          onChange={(profile) => update({ profile })}
+        />
+      </Row>
+      <Row label="Gekoppelde tools" detail={onOpenMcp ? "Claude Code, Codex en Cursor koppel je per project" : "Open eerst een project"}>
+        <Button isDisabled={!onOpenMcp} onPress={() => onOpenMcp?.()}>
+          Naar MCP en AI-tools
+        </Button>
+      </Row>
+    </Card>
+  );
+}
+
+function Shortcuts() {
+  return (
+    <Card title="Sneltoetsen">
+      {SHORTCUTS.map((s) => (
+        <Row key={s.id} label={s.label}>
+          <kbd className="rounded-(--radius-sm) bg-tile px-2 py-0.5 font-sans text-(length:--text-sm) text-fg-2 shadow-[0_0_0_1px_var(--line)]">{shortcutLabel(s.id)}</kbd>
+        </Row>
+      ))}
+    </Card>
   );
 }
 
@@ -144,34 +313,23 @@ function About() {
   const [problem, setProblem] = useState<string>();
   useEffect(() => void getVersion().then(setVersion, () => setVersion("onbekend")), []);
   const open = (url: string) => void openUrl(url).catch((e) => setProblem(message(e)));
-  const row = "flex min-h-12 items-center gap-3 border-t border-line py-1.5";
   return (
-    <section className={`${card} px-4 pb-1`}>
-      <h2 className="m-0 pt-3 pb-1 text-(length:--text-ui) font-semibold">Rigora</h2>
-      <div className={row}>
-        <span className="flex-1 font-medium">Versie</span>
+    <Card title="Rigora" problem={problem}>
+      <Row label="Versie">
         <span className="text-fg-2 tabular-nums">{version ?? "…"}</span>
-      </div>
-      <div className={row}>
-        <span className="flex-1 font-medium">Licentie</span>
+      </Row>
+      <Row label="Licentie">
         <span className="text-fg-2">AGPL-3.0</span>
-      </div>
-      <div className={row}>
-        <span className="flex-1 font-medium">Broncode</span>
+      </Row>
+      <Row label="Broncode">
         <Button variant="ghost" onPress={() => open(REPO)}>
           <span className="font-(family-name:--font-mono)">github.com/Carstenhanekamp/rigora</span>
         </Button>
-      </div>
-      <div className={row}>
-        <span className="flex-1 font-medium">Problemen melden</span>
+      </Row>
+      <Row label="Problemen melden">
         <Button onPress={() => open(`${REPO}/issues/new`)}>Issue openen</Button>
-      </div>
-      {problem && (
-        <div role="alert" className="pb-2 text-(length:--text-sm) text-error-fg">
-          {problem}
-        </div>
-      )}
-    </section>
+      </Row>
+    </Card>
   );
 }
 

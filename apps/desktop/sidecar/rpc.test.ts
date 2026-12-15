@@ -86,3 +86,13 @@ it("reads a page's focus keyword, also before the page is crawled", async () => 
   expect((await rpc("findability.keywordOf", { path: "/blog/a" })).result).toEqual({ site: "https://example.com", keyword: "facturen sturen" });
   expect((await rpc("findability.keywordOf", { path: "/blog/b" })).result.keyword).toBe("");
 });
+
+it("sets the app's default MCP profile only on a project without one", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rigora-rpc-profile-"));
+  const rpc = async (method: string, params?: object) => JSON.parse((await handleLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method, params }), () => {}))!);
+  await rpc("project.open", { path: root });
+  expect((await rpc("mcp.set", { profile: "ship", ifUnset: true })).result.profile).toBe("ship");
+  expect((await rpc("mcp.set", { profile: "design", ifUnset: true })).result).toBeNull();
+  expect(JSON.parse(readFileSync(join(root, ".rigora", "config.json"), "utf8")).mcp.profile).toBe("ship");
+  closeIndex();
+});

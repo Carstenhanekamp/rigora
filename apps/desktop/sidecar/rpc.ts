@@ -365,9 +365,11 @@ const methods: Record<string, Handler> = {
   "packages.retry": async (params) => retryExec(projectRoot(), String(params?.id ?? "")),
   "mcp.get": async () => (root ? readMcpOverview(root) : null),
   // { profile } switches the profile; { tool, on } sets one tool in the current profile.
+  // { profile, ifUnset: true } is the app's default profile (plan 0035): only for a project without one; answers null otherwise.
   "mcp.set": async (params) => {
     if (!root) throw new Error("No project open");
     if (params?.profile !== undefined && !PROFILES.includes(params.profile)) throw new Error(`Unknown profile: ${params.profile}`);
+    if (params?.ifUnset && ((await readConfig(root)).mcp as { profile?: unknown } | undefined)?.profile !== undefined) return null;
     const config = await updateMcpConfig(root, (c) => (params?.profile !== undefined ? { ...c, profile: params.profile } : setTool(c, String(params?.tool ?? ""), params?.on === true)));
     return mcpTools(config); // quick: the clients are not asked again
   },

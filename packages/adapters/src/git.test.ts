@@ -26,6 +26,14 @@ describe("repoUrl and repoName", () => {
     expect(() => repoName("https://github.com/acme/..")).toThrow();
   });
 
+  it("drops a query or fragment, and never lets the name leave the chosen folder", () => {
+    expect(repoUrl("https://github.com/acme/site?tab=readme#top")).toBe("https://github.com/acme/site");
+    expect(repoName(repoUrl("https://github.com/acme/site.git#readme"))).toBe("site");
+    expect(repoName(repoUrl("https://evil.example/o/..\\..\\pwn"))).toBe("pwn"); // backslashes split like slashes
+    for (const bad of ["https://evil.example/o/a\\..", "https://evil.example/o/..", "https://evil.example/o/a|b", "https://evil.example/o/a."])
+      expect(() => repoName(repoUrl(bad)), bad).toThrow("Geen mapnaam");
+  });
+
   it("maps git's errors to one line", () => {
     expect(cloneError("git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.", "site")).toMatch(/^Geen toegang/);
     expect(cloneError("fatal: could not read Username for 'https://github.com': terminal prompts disabled", "site")).toMatch(/^Geen toegang/);

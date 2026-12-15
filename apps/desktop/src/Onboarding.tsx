@@ -1,7 +1,7 @@
 import type { IndexStatus, McpClientId, McpProfile } from "@rigora/protocol";
 import { Badge, Button, PanelSkeleton, Segmented } from "@rigora/ui";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { State } from "./App.tsx";
 import { profileLabel, useMcp } from "./Mcp.tsx";
 import { call } from "./sidecar.ts";
@@ -12,7 +12,7 @@ export type Step = 1 | 2 | 3 | 4;
 
 const STEPS = ["Start", "Project", "AI-tools", "Indexeren"];
 const mono = "font-(family-name:--font-mono)";
-const field = `h-9 w-full min-w-0 rounded-(--radius-md) border border-line bg-bg px-3 text-(length:--text-md) outline-none focus:ring-2 focus:ring-accent-4 ${mono}`;
+const field = `h-(--size-input) w-full min-w-0 rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4 ${mono}`;
 const label = "mb-1.5 block text-(length:--text-ui) font-medium";
 const check = (
   <svg aria-hidden="true" width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -22,6 +22,7 @@ const check = (
 
 export function Onboarding({ start, state, index, onOpen, onDone }: { start: Step; state: State; index?: IndexStatus; onOpen: (path: string) => Promise<void>; onDone: () => void }) {
   const [step, setStep] = useState<Step>(start);
+  const [picked, setPicked] = useState(false); // a project opened in this flow, not one that was already open
   const project = state.status === "ready" ? state.project : undefined;
   // Back from the step the onboarding was opened at (Project toevoegen… in the switcher) closes it.
   const back = () => (step === start ? onDone() : setStep((step - 1) as Step));
@@ -45,7 +46,7 @@ export function Onboarding({ start, state, index, onOpen, onDone }: { start: Ste
           {step === 1 ? (
             <StartStep />
           ) : step === 2 ? (
-            <ProjectStep state={state} onOpen={onOpen} />
+            <ProjectStep state={state} picked={picked} onOpen={(path) => (setPicked(true), onOpen(path))} />
           ) : step === 3 && project ? (
             <ToolsStep key={project.path} />
           ) : (
@@ -53,18 +54,18 @@ export function Onboarding({ start, state, index, onOpen, onDone }: { start: Ste
           )}
           <div className="flex items-center justify-between">
             {step > 1 ? (
-              <Button className="h-9 px-4" onPress={back}>
+              <Button onPress={back}>
                 Terug
               </Button>
             ) : (
               <span />
             )}
             {step < 4 ? (
-              <Button variant="primary" className="h-9 px-4" isDisabled={step === 2 && !project} onPress={next}>
+              <Button variant="primary" isDisabled={step === 2 && !(picked && project)} onPress={next}>
                 Verder
               </Button>
             ) : (
-              <Button variant="primary" className="h-9 px-4" onPress={onDone}>
+              <Button variant="primary" onPress={onDone}>
                 Naar het overzicht
               </Button>
             )}
@@ -128,8 +129,8 @@ function Choice({ title, text, on, disabled, icon, badge }: { title: string; tex
 function StartStep() {
   return (
     <Card title="Welkom bij Rigora" text="Kies hoe je werkt.">
-      <div role="radiogroup" aria-label="Werkwijze" className="flex flex-col gap-2.5">
-        <div role="radio" aria-checked="true">
+      <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+        <li>
           <Choice
             on
             title="Lokaal"
@@ -141,8 +142,8 @@ function StartStep() {
               </svg>
             }
           />
-        </div>
-        <div role="radio" aria-checked="false" aria-disabled="true">
+        </li>
+        <li>
           <Choice
             disabled
             badge="Binnenkort"
@@ -156,36 +157,41 @@ function StartStep() {
               </svg>
             }
           />
-        </div>
-      </div>
+        </li>
+      </ul>
     </Card>
   );
 }
 
 // Decision 0062: an existing folder or a clone with the user's own git access; no deploy keys, tokens or recipes yet.
-function ProjectStep({ state, onOpen }: { state: State; onOpen: (path: string) => Promise<void> }) {
+function ProjectStep({ state, picked, onOpen }: { state: State; picked: boolean; onOpen: (path: string) => Promise<void> }) {
   const [source, setSource] = useState<"map" | "repo">("map");
-  const [mine, setMine] = useState(false); // the found box only shows a project opened here
   const [url, setUrl] = useState("");
   const [parent, setParent] = useState<string>();
   const [cloning, setCloning] = useState(false);
   const [failed, setFailed] = useState<string>();
 
-  const openHere = (path: string) => (setMine(true), onOpen(path));
+  // A clone that ends after Terug, Overslaan, another source or a picked folder is not opened.
+  const ticket = useRef(0);
+  useEffect(() => () => void ticket.current++, []);
   const pickFolder = async () => {
     const path = await open({ directory: true, title: "Project openen" });
-    if (typeof path === "string") await openHere(path);
+    if (typeof path === "string") (ticket.current++, await onOpen(path));
   };
   const pickParent = async () => {
     const path = await open({ directory: true, title: "Clonen naar" });
     if (typeof path === "string") setParent(path);
   };
   const clone = async () => {
+    const mine = ++ticket.current;
     setCloning(true);
     setFailed(undefined);
     await call<string>("project.clone", { url, parent })
-      .then(openHere, (e) => setFailed((e as Error).message))
-      .finally(() => setCloning(false));
+      .then(
+        (dest) => void (mine === ticket.current && onOpen(dest)),
+        (e) => void (mine === ticket.current && setFailed((e as Error).message)),
+      )
+      .finally(() => mine === ticket.current && setCloning(false));
   };
 
   const path = state.status === "ready" ? state.project.path : state.status === "none" ? undefined : state.path;
@@ -195,7 +201,7 @@ function ProjectStep({ state, onOpen }: { state: State; onOpen: (path: string) =
         <Segmented
           label="Bron"
           value={source}
-          onChange={(s) => (setSource(s), setFailed(undefined))}
+          onChange={(s) => (ticket.current++, setSource(s), setFailed(undefined), setCloning(false))}
           options={[
             { id: "map", label: "Map openen" },
           { id: "repo", label: "Repository clonen" },
@@ -206,8 +212,8 @@ function ProjectStep({ state, onOpen }: { state: State; onOpen: (path: string) =
         <div>
           <span className={label}>Map</span>
           <div className="flex gap-2">
-            <input readOnly aria-label="Map" value={mine && path ? path : ""} placeholder="Nog geen map gekozen" className={field} />
-            <Button className="h-9 px-3.5" onPress={pickFolder}>
+            <input readOnly aria-label="Map" value={picked && path ? path : ""} placeholder="Nog geen map gekozen" className={field} />
+            <Button onPress={pickFolder}>
               Kiezen…
             </Button>
           </div>
@@ -222,7 +228,7 @@ function ProjectStep({ state, onOpen }: { state: State; onOpen: (path: string) =
             <span className={label}>Clonen naar</span>
             <div className="flex gap-2">
               <input readOnly aria-label="Clonen naar" value={parent ?? ""} placeholder="Nog geen map gekozen" className={field} />
-              <Button className="h-9 px-3.5" onPress={pickParent}>
+              <Button onPress={pickParent}>
                 Kiezen…
               </Button>
             </div>
@@ -233,13 +239,13 @@ function ProjectStep({ state, onOpen }: { state: State; onOpen: (path: string) =
                 {failed}
               </span>
             )}
-            <Button className="h-9 px-4" isDisabled={!url.trim() || !parent || cloning} onPress={clone}>
+            <Button isDisabled={!url.trim() || !parent || cloning} onPress={clone}>
               {cloning ? "Clonen…" : "Clonen"}
             </Button>
           </div>
         </>
       )}
-      {mine && state.status !== "none" && <Found state={state} />}
+      {picked && state.status !== "none" && <Found state={state} />}
     </Card>
   );
 }

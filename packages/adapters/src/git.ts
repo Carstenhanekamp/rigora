@@ -174,7 +174,7 @@ export function remoteName(url?: string): string | undefined {
 
 // Repository clonen (plan 0039): what the user typed, as a URL git accepts. "github.com/owner/repo" becomes https.
 export function repoUrl(input: string): string {
-  const url = input.trim();
+  const url = input.trim().replace(/[?#].*$/, ""); // a URL copied from the browser can carry ?tab=… or #readme
   if (!url) throw new Error("Vul de URL van een repository in.");
   if (/\s/.test(url) || url.startsWith("-")) throw new Error(`Geen geldige repository-URL: ${url}`);
   if (/^(https?|ssh|git|file):\/\/[^/]*\/./.test(url) || /^[\w.-]+@[\w.-]+:./.test(url)) return url;
@@ -184,8 +184,9 @@ export function repoUrl(input: string): string {
 
 // The folder a clone goes into: the last part of the URL without ".git".
 export function repoName(url: string): string {
-  const name = url.replace(/\/+$/, "").split(/[/:]/).pop()!.replace(/\.git$/, "");
-  if (!name || name === "." || name === "..") throw new Error(`Geen mapnaam te vinden in ${url}`);
+  const name = url.replace(/[\\/]+$/, "").split(/[\\/:]/).pop()!.replace(/\.git$/, "");
+  // Never a path: on Windows a backslash or ".." in the name would leave the chosen folder.
+  if (!name || name === "." || name === ".." || /[<>:"|?*\\\x00-\x1f]|[. ]$/.test(name)) throw new Error(`Geen mapnaam te vinden in ${url}`);
   return name;
 }
 
@@ -205,7 +206,11 @@ export async function cloneRepo(input: string, parent: string): Promise<string> 
   const name = repoName(url);
   if (!isAbsolute(parent)) throw new Error(`Geen volledige map: ${parent}`);
   const dest = join(parent, name);
-  await exec("git", ["clone", "--", url, dest], { env, timeout: 10 * 60_000 }).catch((error: Error & { stderr?: string }) => {
+  // Decision 0062, no prompts: also not Git Credential Manager's window on Windows. A user's own core.sshCommand stays.
+  const own = await exec("git", ["config", "core.sshCommand"], { cwd: parent }).then((r) => r.stdout.trim(), () => "");
+  const cloneEnv: NodeJS.ProcessEnv = { ...env, GCM_INTERACTIVE: "never", GIT_ASKPASS: "" };
+  if (own && !process.env.GIT_SSH_COMMAND) delete cloneEnv.GIT_SSH_COMMAND;
+  await exec("git", ["clone", "--", url, dest], { env: cloneEnv, timeout: 10 * 60_000 }).catch((error: Error & { stderr?: string }) => {
     throw new Error(cloneError(String(error.stderr || error.message), name));
   });
   return dest;

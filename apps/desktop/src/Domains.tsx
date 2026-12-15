@@ -1,10 +1,11 @@
 import type { CheckState, DomainCheck, DomainsOverview, Project } from "@rigora/protocol";
-import { Badge, Button, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
+import { Badge, Button, ErrorLine, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
 import { readNotices, saveNotices } from "./notifications.ts";
 import { call } from "./sidecar.ts";
+import { isOffline, staleText } from "./states.ts";
 
 type Load = { state: "loading" } | { state: "ready"; domains: DomainsOverview } | { state: "error"; message: string };
 
@@ -40,6 +41,7 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [busy, setBusy] = useState<"check" | "add" | "remove">();
   const [failed, setFailed] = useState<string>();
+  const [stale, setStale] = useState<string>(); // a check failed; the last results stay (Verouderd)
   const [adding, setAdding] = useState(false);
   const [input, setInput] = useState("");
   const [selected, setSelected] = useState<string>();
@@ -54,10 +56,11 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
     try {
       const domains = await call<DomainsOverview>(method, params);
       setLoad({ state: "ready", domains });
+      setStale(undefined);
       onChange(); // the issue list and its badge
       return domains;
     } catch (e) {
-      setFailed((e as Error).message);
+      (kind === "check" ? setStale : setFailed)((e as Error).message);
     } finally {
       setBusy(undefined);
     }
@@ -92,7 +95,7 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
   const checks = d?.checks ?? [];
   const name = d?.names.includes(selected ?? "") ? selected! : d?.names[0];
   const current = checks.find((c) => c.name === name);
-  const detail = d && (d.names.length ? `${d.names.length === 1 ? "1 domein" : `${d.names.length} domeinen`}${d.checkedAt ? ` · gecontroleerd ${ago(d.checkedAt)}` : ""}` : undefined);
+  const detail = d && (d.names.length ? `${d.names.length === 1 ? "1 domein" : `${d.names.length} domeinen`}${stale ? ` · ${staleText(stale, d.checkedAt)}` : d.checkedAt ? ` · gecontroleerd ${ago(d.checkedAt)}` : ""}` : undefined);
 
   const addForm = (
     <form onSubmit={add} className={`${card} flex flex-wrap items-center gap-2 px-4 py-3`}>
@@ -144,7 +147,7 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
       <TopBar crumbs={[project.name, "Domeinen"]} detail={detail}>
         {d && d.names.length > 0 && (
           <Button isDisabled={busy !== undefined} onPress={() => act("check", "domains.check")}>
-            {busy === "check" ? "Controleren…" : "Controleer nu"}
+            {busy === "check" ? "Controleren…" : stale ? "Opnieuw" : "Controleer nu"}
           </Button>
         )}
         {d && (
@@ -165,11 +168,7 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
         </Panel>
       ) : !d.names.length ? (
         <div className="flex flex-col gap-3">
-          {failed && (
-            <div role="alert" className="text-(length:--text-sm) text-error-fg">
-              {failed}
-            </div>
-          )}
+          {failed && <ErrorLine>{failed}</ErrorLine>}
           {adding ? (
             addForm
           ) : (
@@ -185,11 +184,8 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
       ) : (
         <div className="flex min-h-0 flex-1 flex-wrap content-start items-start gap-3 overflow-y-auto">
           <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-3">
-            {failed && (
-              <div role="alert" className="text-(length:--text-sm) text-error-fg">
-                {failed}
-              </div>
-            )}
+            {failed && <ErrorLine>{failed}</ErrorLine>}
+            {stale && !isOffline(stale) && <ErrorLine>{stale}</ErrorLine>}
             {adding && addForm}
             <div className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-px overflow-hidden rounded-(--radius-md) border border-line bg-line">
               {tiles.map((t) => (

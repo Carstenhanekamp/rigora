@@ -441,6 +441,10 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         excerpt: z.string().optional(),
         description: z.string().optional().describe("Meta description"),
         body: z.string().optional().describe("The whole body as Markdown"),
+        extra: z
+          .record(z.string(), z.union([z.string(), z.number(), z.array(z.union([z.string(), z.number()])), z.null()]))
+          .optional()
+          .describe("Category, tags or author when editing, by field name as rigora_blog shows them under Fields: ids of related records, select values or tags; not the featured image"),
       },
     },
     async ({ path, ...input }) => {
@@ -731,7 +735,7 @@ export { claudeState, connectClient, loginClaude, mcpTools, readMcpOverview, rea
 export { AUDITS, formatSecurity, placeOf, readSecurity, reportFindings, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { contentTargets, readContent, readRecord, readRecords, readSample, saveRecord } from "./content.ts";
-export { createDraft, formatBlog, formatPost, readBlog, readPost, readTemplates, savePost } from "./blog.ts";
+export { createDraft, formatBlog, formatPost, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "./blog.ts";
 export { applyStaging, deployToStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";
 export { addEnvironment, formatHosting, KINDS, kindLabel, readHosting, readHosts, removeEnvironment, TARGETS, targetLabel } from "./hosting.ts";

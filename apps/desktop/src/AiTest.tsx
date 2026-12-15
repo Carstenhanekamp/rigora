@@ -1,5 +1,5 @@
 import type { AiAnswer, AiProvider, AiTestRun, FindabilityOverview } from "@rigora/protocol";
-import { Badge, Button, PanelState } from "@rigora/ui";
+import { Badge, Button, ErrorLine, PanelState } from "@rigora/ui";
 import { useEffect, useState, type FormEvent } from "react";
 import { Card } from "./Findability.tsx";
 import { ago } from "./Git.tsx";
@@ -116,11 +116,7 @@ export function AiQuestions({ d, keys, failed, onSaved, onNavigate }: { d: Finda
   const answers = run?.results.find((r) => r.question === cur)?.answers ?? [];
   const full = questions.length >= MAX_QUESTIONS;
   const add = adding && <QuestionInput id="question-add" label="Toevoegen" busy={busy} onSave={(q) => save([...questions, q], q)} onCancel={() => setAdding(false)} />;
-  const alert = (problem || failed) && (
-    <div role="alert" className="text-(length:--text-sm) text-error-fg">
-      {problem ?? failed}
-    </div>
-  );
+  const alert = (problem || failed) && <ErrorLine>{problem ?? failed}</ErrorLine>;
 
   if (!questions.length)
     return (

@@ -1,10 +1,11 @@
 import { devUrl, fromMarkdown, payloadApi, PayloadError, readKeychain, secretOf, toMarkdown, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
-import type { Blog, BlogFields, BlogMapping, BlogPost, BlogPostDetail, BlogTemplate, Collection } from "@rigora/protocol";
+import type { Blog, BlogChoice, BlogExtra, BlogExtraValue, BlogFields, BlogMapping, BlogMedia, BlogPost, BlogPostDetail, BlogRef, BlogTemplate, Collection, Field } from "@rigora/protocol";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { blogChecks, blogScore } from "./blogChecks.ts";
 import { payloadKeyName } from "./blogKey.ts";
 import { BUILT_IN, needsTitle, parseTemplate, PLACEHOLDER, slugOf } from "./blogTemplates.ts";
+import { humanize, titleField } from "./contentFields.ts";
 
 // Blog (plan 0023): the posts collection from the index, its posts from the project's own running Payload.
 
@@ -21,7 +22,66 @@ export function mappingOf(c: Collection): BlogMapping {
     body: find(["content", "body", "text"], ["richText"]) ?? c.fields.find((f) => f.type === "richText")!.name,
     seo: find(["meta", "seo"], ["group"]),
     date: find(["publishedAt", "publishedDate", "publishDate", "date"], ["date"]),
+    extras: extrasOf(c),
   };
+}
+
+// Category, tags, author and featured image (plan 0042): by name and type, only when the collection has them.
+// Never a read-only or hidden field; a relationship or upload to more than one collection is left to Payload.
+const ROLES = [
+  ["category", ["category", "categories", "categorie"], ["relationship", "select"]],
+  ["tags", ["tags", "tag", "keywords"], ["relationship", "select", "text"]],
+  ["author", ["author", "authors", "auteur"], ["relationship", "select"]],
+] as const;
+const IMAGES = ["heroImage", "featuredImage", "image", "coverImage", "cover", "thumbnail"];
+const usable = (f: Field) =>
+  !f.readOnly && !f.hidden && (f.type === "select" ? !!f.options?.length : f.type === "text" ? !!f.list : f.relationTo?.length === 1);
+
+function extrasOf(c: Collection): BlogExtra[] {
+  const of = (f: Field, role: BlogExtra["role"]): BlogExtra => ({ name: f.name, role, type: f.type as BlogExtra["type"], relationTo: f.relationTo?.[0], many: !!f.list, options: f.options });
+  const out: BlogExtra[] = [];
+  for (const [role, names, types] of ROLES) {
+    const f = names.map((n) => c.fields.find((x) => x.name === n)).find((x) => x && (types as readonly string[]).includes(x.type) && usable(x));
+    if (f) out.push(of(f, role));
+  }
+  const uploads = c.fields.filter((f) => f.type === "upload" && !f.list && usable(f));
+  const image = IMAGES.map((n) => uploads.find((f) => f.name === n)).find(Boolean) ?? uploads[0];
+  if (image) out.push(of(image, "image"));
+  return out;
+}
+
+// depth 0 gives ids; a populated doc or { relationTo, value } gives its id.
+const refOf = (v: unknown): BlogRef | undefined => {
+  const x = v && typeof v === "object" ? ((v as { value?: unknown }).value ?? (v as { id?: unknown }).id) : v;
+  return typeof x === "string" || typeof x === "number" ? x : undefined;
+};
+const isRef = (x: BlogRef | string | undefined): x is BlogRef => x !== undefined;
+function extraValue(e: BlogExtra, v: unknown): BlogExtraValue {
+  const one = (x: unknown) => (e.type === "relationship" || e.type === "upload" ? refOf(x) : typeof x === "string" ? x : undefined);
+  if (e.many) return Array.isArray(v) ? (v.map(one).filter(isRef) as BlogRef[]) : [];
+  return one(v) ?? null;
+}
+
+// A value from the screen, checked against its field before it goes to Payload.
+export function cleanExtra(e: BlogExtra, v: unknown): BlogExtraValue {
+  const bad = () => new Error(`${humanize(e.name)}: geen geldige waarde`);
+  const one = (x: unknown): BlogRef => {
+    if (e.type === "select") {
+      if (typeof x !== "string" || !e.options?.includes(x)) throw bad();
+      return x;
+    }
+    if (e.type === "text") {
+      if (typeof x !== "string" || !x.trim() || x.length > 100) throw bad();
+      return x.trim();
+    }
+    if ((typeof x === "string" && /^[\w-]{1,64}$/.test(x)) || (typeof x === "number" && Number.isSafeInteger(x))) return x;
+    throw bad();
+  };
+  if (e.many) {
+    if (!Array.isArray(v) || v.length > 50) throw bad();
+    return v.map(one);
+  }
+  return v === null || v === "" ? null : one(v);
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
@@ -45,6 +105,7 @@ function detailOf(m: BlogMapping, d: PayloadDoc): BlogPostDetail {
     excerpt: m.excerpt ? (str(d[m.excerpt]) ?? "") : undefined,
     description: seo ? (str((d[seo] as Record<string, unknown> | null)?.description) ?? "") : undefined,
     body: toMarkdown(d[m.body]).markdown,
+    ...(m.extras?.length ? { extra: Object.fromEntries(m.extras.map((e) => [e.name, extraValue(e, d[e.name])])) } : {}),
   };
   return { ...postOf(m, d), fields, checks: blogChecks(fields) };
 }
@@ -116,11 +177,77 @@ export async function savePost(root: string, collections: Collection[], id: stri
   if (m.excerpt && typeof f.excerpt === "string" && f.excerpt !== now.excerpt) data[m.excerpt] = f.excerpt;
   const seo = seoOf(m, doc);
   if (seo && typeof f.description === "string" && f.description !== now.description) data[seo] = { ...((doc[seo] as object | null) ?? {}), description: f.description };
+  for (const [k, v] of Object.entries(f.extra ?? {})) {
+    const e = m.extras?.find((x) => x.name === k);
+    if (!e) throw new Error(`${humanize(k)} kan hier niet worden bewerkt; open de post in Payload`);
+    // Only a changed value is checked and sent: a stored value that no longer fits (an old option) never blocks a save.
+    if (JSON.stringify(v) === JSON.stringify(now.extra?.[k])) continue;
+    const value = cleanExtra(e, v);
+    if (JSON.stringify(value) !== JSON.stringify(now.extra?.[k])) data[k] = value;
+  }
   const drafts = await hasDrafts(payload);
   if (!drafts && !change.publish) throw new Error(`${c.slug} heeft geen concepten: opslaan zet de post meteen live.`);
   if (drafts) data._status = change.publish ? "published" : "draft";
   if (!Object.keys(data).length) return detailOf(m, doc);
   return detailOf(m, await payload.update(id, data, drafts && !change.publish));
+}
+
+// The choices of the relationship and select extras: the first 50 records of each related collection, by their
+// title field (as the Content screen picks it). A collection the login cannot read gives no choices.
+const CHOICES = 50;
+export async function readChoices(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http): Promise<Record<string, BlogChoice[]>> {
+  const p = await api(root, collections, secret, http);
+  const out: Record<string, BlogChoice[]> = {};
+  for (const e of p.mapping.extras ?? []) {
+    if (e.type === "select") out[e.name] = (e.options ?? []).map((o) => ({ value: o, label: o }));
+    if (e.type !== "relationship" || !e.relationTo) continue;
+    const related = collections.find((c) => c.slug === e.relationTo);
+    const title = related ? titleField(related.fields.filter((f) => !f.hidden)) : "id";
+    const r = await p.api
+      .of(e.relationTo)
+      .page({ page: 1, limit: CHOICES, select: title === "id" ? [] : [title] })
+      .catch((error) => (error instanceof PayloadError && error.kind !== "offline" ? undefined : Promise.reject(error)));
+    out[e.name] = (r?.docs ?? []).map((d) => ({ value: d.id, label: line(title !== "id" && d[title] ? d[title] : `#${d.id}`, 80) }));
+  }
+  return out;
+}
+
+// The featured image's media collection, and whether its alt text may be edited here.
+async function media(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http) {
+  const p = await api(root, collections, secret, http);
+  const e = p.mapping.extras?.find((x) => x.role === "image");
+  if (!e?.relationTo) throw new Error(`${p.c.slug} heeft geen uitgelichte foto`);
+  const alt = collections.find((c) => c.slug === e.relationTo)?.fields.some((f) => f.name === "alt" && (f.type === "text" || f.type === "textarea") && !f.readOnly && !f.hidden);
+  return { image: p.api.image, docs: p.api.of(e.relationTo), alt: !!alt };
+}
+const num = (v: unknown) => (typeof v === "number" ? v : undefined);
+
+export async function readMedia(root: string, collections: Collection[], id: string, secret?: PayloadSecret, http?: Http): Promise<BlogMedia> {
+  const m = await media(root, collections, secret, http);
+  const d = await m.docs.get(id);
+  const sizes = d.sizes as Record<string, { url?: unknown } | undefined> | undefined;
+  const src = [sizes?.thumbnail?.url, d.thumbnailURL, d.url].find((u): u is string => typeof u === "string" && u !== "");
+  return { id: d.id, filename: str(d.filename), width: num(d.width), height: num(d.height), updatedAt: str(d.updatedAt), ...(m.alt ? { alt: str(d.alt) ?? "" } : {}), thumb: src ? await m.image(src) : undefined };
+}
+
+// Vervangen: 20 media docs, newest first, or those whose file name contains the words. No uploads (plan 0042).
+export async function listMedia(root: string, collections: Collection[], search: string | undefined, secret?: PayloadSecret, http?: Http): Promise<BlogChoice[]> {
+  const m = await media(root, collections, secret, http);
+  const text = search?.trim().slice(0, 100);
+  const r = await m.docs.page({ page: 1, limit: 20, select: ["filename"], search: text ? { field: "filename", text } : undefined });
+  return (r.docs ?? []).map((d) => ({ value: d.id, label: line(str(d.filename) ?? `#${d.id}`, 80) }));
+}
+
+// The alt text, saved on the media doc on a click, with that doc's own updatedAt check (as the post's).
+export async function saveAlt(root: string, collections: Collection[], id: string, change: { alt: unknown; base: unknown }, secret?: PayloadSecret, http?: Http): Promise<BlogMedia> {
+  const m = await media(root, collections, secret, http);
+  if (!m.alt) throw new Error("De media-collectie heeft geen bewerkbaar alt-veld; bewerk het in Payload");
+  if (typeof change.alt !== "string" || change.alt.length > 1000) throw new Error("Alt-tekst: geen geldige waarde");
+  const d = await m.docs.get(id);
+  if (!d.updatedAt) throw new Error("Deze foto heeft geen wijzigingstijd, dus Rigora kan niet zien of iemand anders hem wijzigde. Bewerk hem in Payload.");
+  if (d.updatedAt !== change.base) throw new Error("Deze foto is intussen gewijzigd. Kopieer je alt-tekst en open de post opnieuw.");
+  if (d.alt !== change.alt) await m.docs.update(id, { alt: change.alt }, false);
+  return readMedia(root, collections, id, secret, http);
 }
 
 // For `rigora mcp`: the login the Blog screen put in the OS keychain (decision 0025). None on Windows (no reader).
@@ -188,11 +315,18 @@ export async function saveDraft(
   secret?: PayloadSecret,
   http?: Http,
 ): Promise<{ post: BlogPostDetail; changed: string[] }> {
-  const { base, ...given } = change;
+  const { base, extra, ...given } = change;
   const now = await readPost(root, collections, id, secret, http);
   const fields: BlogFields = { ...now.fields };
   for (const k of ["title", "slug", "excerpt", "description", "body"] as const) if (typeof given[k] === "string" && now.fields[k] !== undefined) fields[k] = given[k]!;
-  const changed = (Object.keys(fields) as (keyof BlogFields)[]).filter((k) => fields[k] !== now.fields[k]);
+  // Category, tags and author by field name, checked by savePost; the featured image only on the Blog screen.
+  const image = postsCollection(collections) && mappingOf(postsCollection(collections)!).extras?.find((e) => e.role === "image")?.name;
+  if (extra && image && image in extra) throw new Error(`${image} is the featured image; pick it on Rigora's Blog screen.`);
+  if (extra) fields.extra = { ...now.fields.extra, ...extra };
+  const changed = [
+    ...(["title", "slug", "excerpt", "description", "body"] as const).filter((k) => fields[k] !== now.fields[k]),
+    ...Object.keys(extra ?? {}).filter((k) => JSON.stringify(fields.extra?.[k]) !== JSON.stringify(now.fields.extra?.[k])),
+  ];
   if (!changed.length) return { post: now, changed };
   return { post: await savePost(root, collections, id, { fields, base, publish: false }, secret, http), changed };
 }
@@ -210,6 +344,7 @@ export async function blogDraftAnswer(
   if (!c) return formatBlog({ state: "none" });
   if (await schedules(root, c)) return `${c.slug} uses scheduled publishing, so a draft could go live without a click; edit it on Rigora's Blog screen.`;
   const { post, base, template, ...fields } = input;
+  if (!post && fields.extra) return "extra is for editing: create the draft first, then pass post, base and extra.";
   if (!post) {
     const t = (await readTemplates(root)).find((x) => x.name === (template ?? "artikel"));
     if (t && needsTitle(t) && !fields.title?.trim()) return `Template ${t.name} has only an example title ("${t.title}"); pass title.`;
@@ -252,6 +387,7 @@ export function formatPost(p: BlogPostDetail): string {
     `${line(p.title)} · ${p.status ?? "no drafts"} · ${line(p.slug ?? p.id, 80)} · updatedAt ${p.updatedAt}`,
     ...(p.fields.excerpt ? [`Excerpt: ${line(p.fields.excerpt, 400)}`] : []),
     ...(p.fields.description !== undefined ? [`Meta description: ${line(p.fields.description, 400) || "(empty)"}`] : []),
+    ...(p.fields.extra ? [`Fields: ${Object.entries(p.fields.extra).map(([k, v]) => `${k} ${line((Array.isArray(v) ? v.slice(0, 10).join(", ") : (v ?? "")) || "(empty)", 200)}`).join(" · ")}`] : []),
     `Checks: SEO ${blogScore(p.checks, "seo")}, GEO ${blogScore(p.checks, "geo")}${open.length ? "" : ", all fine"}`,
     ...open.map((k) => `  ${k.state === "bad" ? "problem" : "warning"}  ${k.group}  ${line(k.text)}`),
     "",

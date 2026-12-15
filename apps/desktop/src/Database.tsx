@@ -1,7 +1,7 @@
 import { payloadKeyName } from "@rigora/mcp/blog-key";
 import { cellText } from "@rigora/mcp/content-fields";
 import type { Content, ContentPage, ContentTarget, DataModel, DataTable, Field, FieldChange, IndexStatus, Project } from "@rigora/protocol";
-import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { Button, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { Secret } from "./Blog.tsx";
 import { openFile } from "./editor.ts";
@@ -243,11 +243,7 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
       ) : (
         <div className="flex min-h-0 flex-1 flex-wrap content-start items-start gap-3 overflow-y-auto">
           <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-3">
-            {failed && (
-              <div role="alert" className="text-(length:--text-sm) text-error-fg">
-                {failed}
-              </div>
-            )}
+            {failed && <ErrorLine>{failed}</ErrorLine>}
             {comparing && <div className="text-(length:--text-sm) text-fg-2">Vergelijken…</div>}
             <section
               aria-label="Datamodel"

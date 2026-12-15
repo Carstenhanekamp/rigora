@@ -1,6 +1,6 @@
 ---
 status: approved
-step: ship
+step: done
 ---
 
 # 0017: Branchgraaf with GitHub branches and a longer period

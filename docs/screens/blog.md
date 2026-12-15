@@ -4,7 +4,7 @@ The posts of the project's own Payload, edited in Rigora: title, intro, text, UR
 
 ## Before you start
 
-- Start the project's dev server (for example `pnpm dev`). Rigora uses `http://localhost:<port>`, with the port from the `dev` script in `package.json` (`-p`, `--port` or `PORT=`), else 3000.
+- Start the project's dev server: *Dev-server starten* on the screen does it for you (as *Echte pagina* does), or run `pnpm dev` yourself. When the project's packages are not installed, it says so. Rigora uses `http://localhost:<port>`, with the port from the `dev` script in `package.json` (`-p`, `--port` or `PORT=`), else 3000.
 - Sign in with your Payload e-mail and password, or an API key (when the users collection has `useAPIKey`; Rigora checks it with `/api/users/me` before keeping it). Before any login is sent, Rigora checks that the server on that port is this project's Payload: its `/api/access` must list the posts collection with the fields the index found. Rigora keeps it in the keychain of your computer (macOS Keychain, Windows Credential Manager, Secret Service on Linux), never in a file. *Afmelden* removes it.
 
 ## The screen

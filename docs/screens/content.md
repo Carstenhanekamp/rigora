@@ -4,7 +4,7 @@ The records of the project's own Payload CMS: every collection with its count, t
 
 ## Before you start
 
-- **Lokaal**: start the project's dev server (for example `pnpm dev`). Rigora uses `http://localhost:<port>`, with the port from the `dev` script in `package.json`, else 3000, as on the Blog screen.
+- **Lokaal**: start the project's dev server with *Dev-server starten* on the screen, or `pnpm dev` yourself. Rigora uses `http://localhost:<port>`, with the port from the `dev` script in `package.json`, else 3000, as on the Blog screen.
 - **Productie** and **Staging**: add the environment with its `https://` address on Hosting. Rigora talks to the Payload at that address's origin; IP addresses, `localhost` and local-network names (`.local`, `.internal`, a name without a dot) are not used. The switch in the top bar shows when there is more than one place to choose. Because the address comes from a file in the repo, Rigora asks once per computer whether you trust it (*Adres vertrouwen*) before it asks for a login there.
 - Sign in with your Payload e-mail and password, or an API key. The login for *Lokaal* is the same as on the Blog screen. A hosted Payload has its own login per address, and every call carries the address the login was given for: when the address in Hosting or `package.json` changes while the screen is open, Rigora stops and asks you to sign in again, so a login never goes to an address you did not sign in to. Before a login is sent, the server's `/api/access` must list every collection of the project. Logins stay in your computer's keychain, never in a file. *Afmelden* removes the login of the current place.
 

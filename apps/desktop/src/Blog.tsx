@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openUrl } from "./editor.ts";
 import { call } from "./sidecar.ts";
+import { StartDevServer } from "./StartDevServer.tsx";
 import { TaskChip, taskOf, useTasks } from "./Tasks.tsx";
 
 export type Secret = { email: string; password: string } | { apiKey: string };
@@ -246,8 +247,8 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
         </Panel>
       ) : blog!.state === "offline" ? (
         <Panel title="Blog">
-          <PanelState title="De dev-server draait niet" text={`Start de dev-server van dit project; Rigora leest de posts uit ${blog!.collection} via ${blog!.url}.`}>
-            <Button onPress={fetchBlog}>Opnieuw</Button>
+          <PanelState title="De dev-server draait niet" text={`Rigora leest de posts uit ${blog!.collection} via ${blog!.url}.`}>
+            <StartDevServer expected={blog!.url} onReady={fetchBlog} />
           </PanelState>
         </Panel>
       ) : blog!.state === "login" || !blog!.signedIn ? (

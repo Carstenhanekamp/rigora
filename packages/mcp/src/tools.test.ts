@@ -3,7 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createMcpServer, memoryInstructions, readCalls, startMcpServer } from "./index.ts";
 import { connectClient, parseAuthStatus } from "./clients.ts";
 import { activeTools, readMcpConfig, setDefaultProfile, setTool, TOOLS, updateMcpConfig, writeMcpConfig } from "./tools.ts";
@@ -53,8 +53,8 @@ describe("profiles", () => {
     expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["rigora_project_info"]);
     await client.callTool({ name: "rigora_project_info", arguments: { path: "example-shop" } });
     await client.close();
-    await new Promise((r) => setTimeout(r, 50)); // the note is written in the background
-    expect((await readCalls())["test-client"]).toMatchObject({ tool: "rigora_project_info" });
+    // the note is written in the background
+    await vi.waitFor(async () => expect((await readCalls())["test-client"]).toMatchObject({ tool: "rigora_project_info" }));
   });
 
   it("logs a decision and reads the memory back", async () => {

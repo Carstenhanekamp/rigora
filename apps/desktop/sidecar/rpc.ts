@@ -3,12 +3,13 @@ import { addNote, buildIssues, fileOf, inboxKey, noteOf, readConfig, readGitUser
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, planStaging, readHosting, removeEnvironment } from "@rigora/mcp";
 import { createDraft, readBlog, readPost, readTemplates, savePost } from "@rigora/mcp";
+import { contentTargets, readContent, readRecord, readRecords, saveRecord } from "@rigora/mcp";
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { addTask, killTask, pickUpTasks, readTasks, retryTask, startTask, stopTask } from "@rigora/mcp";
 import { connectClient, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readSecurity, readSteps, readWorkflow, refreshDomains, runChecksOnce, saveSteps, scanSecurity, setDefaultProfile, setDomain, setTool, syncAgents, templateSteps, updateMcpConfig } from "@rigora/mcp";
-import type { IndexStatus, WorkflowStep } from "@rigora/protocol";
+import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
 import { join } from "node:path";
@@ -71,6 +72,8 @@ const blogCollections = () => {
   if (!index) throw new Error("De index is nog niet klaar");
   return index.structure().collections;
 };
+// The target and the address the UI's login belongs to; content.ts refuses when the address changed since.
+const targetOf = (params: any): { id: ContentTarget; url: string } => ({ id: params?.target === "production" || params?.target === "staging" ? params.target : "local", url: String(params?.url ?? "") });
 const memory = async (dir: string) => readMemory(dir, (await readHandled())[dir] ?? []);
 // Only items in the list can be read or written, so an id never reaches outside the project or the inbox.
 async function memoryItem(dir: string, id: unknown) {
@@ -240,6 +243,22 @@ const methods: Record<string, Handler> = {
   // Nieuwe post: always a draft (plan 0024).
   "blog.create": async (params) => createDraft(projectRoot(), blogCollections(), { template: String(params?.template ?? ""), title: String(params?.title ?? "") }, secretOf(params?.secret)),
   "blog.save": async (params) => savePost(projectRoot(), blogCollections(), String(params?.id ?? ""), { fields: params?.fields, base: String(params?.base ?? ""), publish: params?.publish === true }, secretOf(params?.secret)),
+  // Content (plan 0034, decision 0036): like Blog, the UI sends the login from the keychain with every call.
+  // target: the dev server, or production or staging at their https address from Hosting.
+  "content.targets": async () => contentTargets(projectRoot()),
+  "content.get": async (params) => (root && index ? readContent(root, index.structure().collections, targetOf(params), secretOf(params?.secret)) : null),
+  "content.list": async (params) =>
+    readRecords(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), page: Number(params?.page) || 1, search: typeof params?.search === "string" ? params.search : undefined }, secretOf(params?.secret)),
+  "content.record": async (params) => readRecord(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), id: String(params?.id ?? "") }, secretOf(params?.secret)),
+  // Only from a click on Opslaan; never a delete.
+  "content.save": async (params) =>
+    saveRecord(
+      projectRoot(),
+      blogCollections(),
+      targetOf(params),
+      { collection: String(params?.collection ?? ""), id: typeof params?.id === "string" && params.id ? params.id : undefined, values: params?.values && typeof params.values === "object" ? params.values : {}, base: typeof params?.base === "string" ? params.base : undefined },
+      secretOf(params?.secret),
+    ),
   "domains.get": async () => (root ? readDomains(root) : null),
   "domains.check": async () => refreshDomains(projectRoot()),
   "domains.add": async (params) => {

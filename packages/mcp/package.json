@@ -10,6 +10,7 @@
     "./blog-checks": "./src/blogChecks.ts",
     "./blog-key": "./src/blogKey.ts",
     "./blog-templates": "./src/blogTemplates.ts",
+    "./content-fields": "./src/contentFields.ts",
     "./task-prompt": "./src/taskPrompt.ts"
   },
   "scripts": {

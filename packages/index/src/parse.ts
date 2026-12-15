@@ -181,11 +181,13 @@ function collectionsOf(sf: SourceFile, file: string): Collection[] {
     if (!slug) continue;
     const fields = obj.getProperty("fields");
     const items = Node.isPropertyAssignment(fields) ? fields.getInitializerIfKind(SyntaxKind.ArrayLiteralExpression)?.getElements() ?? [] : [];
+    const auth = obj.getProperty("auth");
     out.push({
       slug,
       file,
       fields: fieldsOf(items),
       ...(global ? { global } : {}),
+      ...(Node.isPropertyAssignment(auth) && auth.getInitializer()?.getText() !== "false" ? { auth: true } : {}),
     });
   }
   return out;
@@ -207,8 +209,20 @@ function fieldsOf(items: Node[]): Field[] {
       if (!Node.isArrayLiteralExpression(init)) return undefined;
       return init.getElements().flatMap((e) => (literal(e) ? [literal(e)!] : Node.isObjectLiteralExpression(e) && stringProp(e, "value") ? [stringProp(e, "value")!] : []));
     };
-    const flag = (key: string) => f.getProperty(key)?.getLastChild()?.getText() === "true" || undefined;
-    const field: Field = { name, type, relationTo: strings("relationTo"), options: strings("options"), required: flag("required"), unique: flag("unique"), list: flag("hasMany") };
+    const flag = (key: string, obj = f) => obj.getProperty(key)?.getLastChild()?.getText() === "true" || undefined;
+    const admin = f.getProperty("admin");
+    const adminObj = Node.isPropertyAssignment(admin) ? admin.getInitializerIfKind(SyntaxKind.ObjectLiteralExpression) : undefined;
+    const field: Field = {
+      name,
+      type,
+      relationTo: strings("relationTo"),
+      options: strings("options"),
+      required: flag("required"),
+      unique: flag("unique"),
+      list: flag("hasMany"),
+      readOnly: (adminObj && flag("readOnly", adminObj)) || undefined,
+      hidden: (flag("hidden") ?? (adminObj && flag("hidden", adminObj))) || undefined,
+    };
     return [Object.fromEntries(Object.entries(field).filter(([, v]) => v !== undefined)) as Field];
   });
 }

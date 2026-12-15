@@ -320,9 +320,10 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
     const mark = (...undo: string[]) => gh(["pr", "ready", branch, ...undo], dir);
     let unsure: string | undefined;
     if (!task.pr) {
-      // Claude did not name a PR; there may be one, and then it is still a draft.
+      // Claude did not name a PR; there may be one, and then it is still a draft. Without GitHub or a login there is none:
+      // Claude uses the same gh.
       const found = await gh(["pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // \"\""], dir).catch((e: Error) => {
-        if (!(e instanceof GhMissing) && !/no git remotes|none of the git remotes/i.test(e.message)) unsure = "niet zeker of er een PR is: GitHub antwoordt niet";
+        if (!(e instanceof GhMissing) && !/no git remotes|none of the git remotes|auth login|GH_TOKEN/i.test(e.message)) unsure = "niet zeker of er een PR is: GitHub antwoordt niet";
         return "";
       });
       task.pr = found.trim() || undefined;

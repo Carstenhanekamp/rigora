@@ -21,7 +21,8 @@ The Werkwijze bewerken screen offers three templates per kind of project. A temp
 - Only scripts that the project's `package.json` has, through the existing check catalog. The catalog now also knows `build` and `generate:types`.
 - Default from the project index (`kindOf`): Payload → Next.js + Payload; Next.js without Payload → Alleen frontend; else API-service.
 - `templateOf(steps, catalog)`: the template whose checks the current steps have, or none when they were changed. Steps are matched to the template by their place (Ontwerpen/design … Uitrollen/ship).
-- `applyTemplate(steps, template)`: sets only the checks of matched steps; every other field (name, when, rules, on, approve, fail, kept text, source) stays. Without steps it is the whole template.
+- A step with `build` warns instead of repairing (a build often fails on a missing env variable) and gets a rule that says so; checks are matched on their command only, so a hand-written `make build` stays kept text.
+- `applyTemplate(steps, template)`: sets only the checks of matched steps (plus warn and the build rule when build is added); every other field (name, when, rules, on, approve, fail, kept text, source) stays. Without steps it is the whole template.
 - All of this is pure (no Node), so the screen computes it from the catalog it already has; the `workflow.template` call goes.
 
 ## Screen

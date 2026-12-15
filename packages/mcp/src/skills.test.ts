@@ -149,6 +149,9 @@ it("picks the template from the index and only uses the project's own scripts", 
   // No test script in package.json: no unit-test check; API-service has no build and no e2e.
   expect(ids("api")).toEqual([[], ["script:typecheck"], ["script:typecheck", "script:lint"], [], []]);
   expect(templateSteps(cat, "api")[3].rules).not.toContain("Draai de e2e-tests op staging");
+  // A step with build warns instead of repairing code, and says why; without build it repairs.
+  expect(templateSteps(cat, "frontend")[2]).toMatchObject({ fail: "warn", rules: expect.arrayContaining(["Faalt build door een ontbrekende env-variabele, meld dat en verander geen code."]) });
+  expect(templateSteps(cat, "api")[2]).toMatchObject({ fail: "fix", tries: 3 });
 });
 
 it("applies a template to the checks only and knows which template the steps follow", () => {
@@ -164,12 +167,25 @@ it("applies a template to the checks only and knows which template the steps fol
   const extra = { ...steps[0], folder: "release-notes", checks: ["script:build"] };
   expect(templateOf([own, extra], cat)).toBeUndefined();
   const out = applyTemplate([own, extra], templateSteps(cat, "frontend"));
-  expect(out[0]).toEqual({ ...own, checks: ["script:typecheck", "script:build"] });
+  expect(out[0]).toEqual({ ...own, checks: ["script:typecheck", "script:build"], fail: "warn", tries: undefined, rules: ["Mijn regel", "Faalt build door een ontbrekende env-variabele, meld dat en verander geen code."] });
   expect(out[1]).toBe(extra);
   // Without a generate:types script Payload and frontend are the same; the project's own kind wins, a kind that does not fit does not.
   expect(templateOf(out, cat, "frontend")).toBe("frontend");
   expect(templateOf(out, cat, "api")).toBe("payload");
+  // A workflow saved from the first default (no build in Checken) on a Next.js project is the frontend template, not API-service or own checks.
+  const old = templateSteps(cat, "frontend").map((x, i) => (i === 2 ? { ...x, checks: x.checks.filter((c) => c !== "script:build") } : x));
+  expect(templateOf(old, cat, "frontend")).toBe("frontend");
+  expect(templateOf(old, cat, "payload")).toBe("payload");
   // Without steps, applying is the whole template; steps without a known place follow no template.
   expect(applyTemplate([], steps)).toBe(steps);
   expect(templateOf([extra], cat)).toBeUndefined();
+});
+
+it("matches a check on its command, so a hand-written build line stays as it is", () => {
+  const cat = [{ id: "script:build", label: "Build", command: "pnpm run build" }];
+  const text = "---\nname: checken\ndescription: Checks\n---\n\n# Checken\n\n1. Bouw\n\n## Checks\n- Build: `make build`\n- Build: `pnpm run build`\n";
+  const step = parseSkill("checken", text, cat);
+  expect(step.checks).toEqual(["script:build"]);
+  expect(step.keep.checks).toEqual(["- Build: `make build`"]);
+  expect(renderSkill(step, cat)).toContain("- Build: `pnpm run build`\n- Build: `make build`");
 });

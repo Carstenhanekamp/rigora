@@ -51,17 +51,17 @@ Under the steps, **Sjabloon** picks the checks per kind of project (plan 0045). 
 
 | Template | Checks |
 |---|---|
-| Next.js + Payload | `generate:types` and typecheck in Bouwen; typecheck, lint and `build` in Checken; `test` and `e2e` in Testen |
+| Next.js + Payload | `generate:types` and typecheck in Bouwen; typecheck, lint and `build` in Checken (then a failing check warns: a build often fails on a missing env variable, and the agent must not change code for that); `test` and `e2e` in Testen |
 | Alleen frontend | the same without `generate:types` |
 | API-service | typecheck and lint in Checken, `test` in Testen; no `build`, no e2e |
 
 The scans in Checken and *Review door jou* in Uitrollen are in every template. The default comes from the project index: Payload gives Next.js + Payload, Next.js without Payload gives Alleen frontend, anything else API-service.
 
-A template only changes the checks of the five known steps (Ontwerpen to Uitrollen, or design to ship); names, rules, *Wanneer*, *Actief*, the fail rule, approval and other steps stay. It changes the editor, not the files: **Opslaan** writes it, **Herstellen** undoes it. When your steps have their own checks (they match no template, shown as *Eigen checks*), picking a template asks first.
+A template only changes the checks of the five known steps (Ontwerpen to Uitrollen, or design to ship); names, rules, *Wanneer*, *Actief*, the fail rule, approval and other steps stay. Only a step that gets `build` also gets *Waarschuwen* and the rule about a missing env variable. A workflow without `build` still counts as its frontend template. It changes the editor, not the files: **Opslaan** writes it, **Herstellen** undoes it. When your steps have their own checks (they match no template, shown as *Eigen checks*), picking a template asks first.
 
 ## Not yet
 
-The CI workflow file (`.github/workflows/rigora.yml`) from the checks, deleting a step (turn it off, or delete its folder by hand).
+The CI workflow file (`.github/workflows/rigora.yml`) from the checks, running `build` and `generate:types` from *Draai checks opnieuw* (they are instructions in the SKILL.md for the agent only), deleting a step (turn it off, or delete its folder by hand).
 
 ## MCP
 

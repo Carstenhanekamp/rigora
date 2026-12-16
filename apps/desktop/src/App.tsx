@@ -387,7 +387,7 @@ export function App() {
         ...activity.map((a) => ({ ...a, detail: runningText(a.since, now) })),
         ...(tasks.load.state === "ready" ? tasks.load.tasks : [])
           .filter((t) => t.state === "run" || t.state === "check")
-          .map((t) => ({ id: t.id, label: t.title, detail: t.state === "check" ? "Rigora controleert" : `Claude bezig · ${progress(t)}`, page: "issues" })),
+          .map((t) => ({ id: t.id, label: t.title, detail: t.state === "check" ? "controle" : progress(t), page: "issues" })),
       ];
 
   // Shortcuts work everywhere in the window; Naar Claude presses the current screen's own top-bar button.

@@ -12,10 +12,13 @@ export interface AppSettings extends RunOptions {
   openLast: boolean; // open the last project at start
   resume: Resume; // where Verder in Claude Code goes
   profile: McpProfile; // for projects without a profile of their own
+  aiLimit: number; // requests of the AI test questions per month (decision 0077)
 }
 
 const key = "rigora.settings";
-export const DEFAULTS: AppSettings = { theme: "light", openLast: true, profile: "build", resume: "desktop", ...RUN_DEFAULTS };
+export const DEFAULTS: AppSettings = { theme: "light", openLast: true, profile: "build", resume: "desktop", aiLimit: 200, ...RUN_DEFAULTS };
+export const MAX_AI_LIMIT = 10_000;
+export const isAiLimit = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_AI_LIMIT;
 
 export function parseSettings(raw: string | null): AppSettings {
   let v: Record<string, unknown> = {};
@@ -30,6 +33,7 @@ export function parseSettings(raw: string | null): AppSettings {
     openLast: typeof v.openLast === "boolean" ? v.openLast : DEFAULTS.openLast,
     profile: ["design", "build", "ship"].includes(v.profile as string) ? (v.profile as McpProfile) : DEFAULTS.profile,
     resume: RESUME.find((r) => r === v.resume) ?? DEFAULTS.resume,
+    aiLimit: isAiLimit(v.aiLimit) ? v.aiLimit : DEFAULTS.aiLimit,
     ...runOptionsOf(v),
   };
 }

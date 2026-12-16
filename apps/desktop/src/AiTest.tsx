@@ -75,7 +75,11 @@ function QuestionInput({ id, initial = "", label, busy, onSave, onCancel }: { id
   );
 }
 
-export function AiQuestions({ d, keys, failed, onSaved, onNavigate }: { d: FindabilityOverview; keys?: AiProvider[]; failed?: string; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
+// Requests (one per question and model) this test costs, and this month's count on this computer.
+export type AiUsage = { cost: number; used: number; limit: number };
+export const overLimit = (u: AiUsage) => u.used + u.cost > u.limit;
+
+export function AiQuestions({ d, keys, usage, failed, onSaved, onNavigate }: { d: FindabilityOverview; keys?: AiProvider[]; usage?: AiUsage; failed?: string; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
   const questions = d.questions ?? [];
   const run = d.aitest;
   const [sel, setSel] = useState<string>();
@@ -184,6 +188,19 @@ export function AiQuestions({ d, keys, failed, onSaved, onNavigate }: { d: Finda
               </tbody>
             </table>
           </div>
+          {usage && (
+            <div className="flex min-h-10 items-center gap-2 border-t border-line px-4 py-1 text-(length:--text-sm) text-fg-2 tabular-nums">
+              <span className="min-w-0 flex-1">
+                {usage.cost === 1 ? "1 verzoek" : `${usage.cost} verzoeken`} per test · {usage.used} van {usage.limit} gebruikt deze maand
+                {overLimit(usage) && <span className="text-warning-fg"> · past niet in je maandlimiet</span>}
+              </span>
+              {overLimit(usage) && (
+                <Button variant="ghost" onPress={() => onNavigate("settings")}>
+                  Limiet aanpassen
+                </Button>
+              )}
+            </div>
+          )}
           {(add || alert) && (
             <div className="flex flex-col gap-2 border-t border-line px-4 py-3">
               {add}

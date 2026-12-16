@@ -250,11 +250,11 @@ describe("AI test questions (decision 0031)", () => {
   it("asks every question to every provider with a key, two at a time, and keeps the last test per site", async () => {
     const root = mkdtempSync(join(tmpdir(), "rigora-find-ai-"));
     await setSites(root, ["https://voorbeeld.nl", "https://docs.voorbeeld.nl"]);
-    await expect(testAi(root, undefined, { openai: "sk-openai-12345678" })).rejects.toThrow("Geen testvragen");
+    await expect(testAi(root, undefined, { openai: "sk-openai-12345678" }, 1000)).rejects.toThrow("Geen testvragen");
     const o = await setQuestions(root, "voorbeeld.nl", ["Waar koop ik een hamer?", "Beste zaag?"]);
     expect(o.questions).toEqual(["Waar koop ik een hamer?", "Beste zaag?"]);
     expect((await readFindability(root, "docs.voorbeeld.nl")).questions).toBeUndefined(); // per site
-    await expect(testAi(root, undefined, { openai: "" })).rejects.toThrow("Geen sleutels");
+    await expect(testAi(root, undefined, { openai: "" }, 1000)).rejects.toThrow("Geen sleutels");
 
     const keys = { openai: "sk-openai-12345678", anthropic: "sk-ant-12345678", gemini: 42 };
     let busy = 0;
@@ -268,7 +268,7 @@ describe("AI test questions (decision 0031)", () => {
       if (provider === "anthropic" && question === "Beste zaag?") throw new Error(`boom ${key}`);
       return provider === "openai" ? { text: "Bij Voorbeeld", hosts: ["www.voorbeeld.nl", "gids.example"] } : { text: "Elders", hosts: ["gids.example"] };
     };
-    const tested = await testAi(root, "voorbeeld.nl", keys, (p) => progress.push(p.done), ask);
+    const tested = await testAi(root, "voorbeeld.nl", keys, 1000, (p) => progress.push(p.done), ask);
     expect(most).toBe(2);
     expect(progress).toEqual([1, 2, 3, 4]);
     const run = tested.aitest!;
@@ -290,7 +290,7 @@ describe("AI test questions (decision 0031)", () => {
     await updateConfig(root, "environments", () => [{ kind: "production", target: "vercel", url: "https://voorbeeld.nl" }]);
     await refreshFindability(root, routes, web);
     await setQuestions(root, undefined, ["Vraag één", "Vraag twee"]);
-    const o = await testAi(root, undefined, { openai: "sk-openai-12345678", perplexity: "pplx-12345678" }, undefined, async (p, _k, q) => ({ text: p === "openai" && q === "Vraag één" ? "voorbeeld.nl" : "niets", hosts: p === "perplexity" ? ["voorbeeld.nl"] : [] }));
+    const o = await testAi(root, undefined, { openai: "sk-openai-12345678", perplexity: "pplx-12345678" }, 1000, undefined, async (p, _k, q) => ({ text: p === "openai" && q === "Vraag één" ? "voorbeeld.nl" : "niets", hosts: p === "perplexity" ? ["voorbeeld.nl"] : [] }));
     expect(formatFindability(o, undefined, o.aitest!.checkedAt)).toContain("AI answers to 2 test questions: mentioned in 1 of 4, cited in 2 (ChatGPT 1/2, Perplexity 0/2) · 0 min ago");
   });
 });

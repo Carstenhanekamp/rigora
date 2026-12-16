@@ -1,7 +1,8 @@
 import type { AiProvider, BingStats, FindabilityOverview, FindabilityReport, FindCategory, FindIssue, FindPage, FindRule, Project } from "@rigora/protocol";
 import { Badge, Button, Dialog, ErrorLine, MenuButton, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { AI_PROVIDERS, AiQuestions, aiTile, readAiKeys } from "./AiTest.tsx";
+import { AI_PROVIDERS, AiQuestions, aiTile, overLimit, readAiKeys, type AiUsage } from "./AiTest.tsx";
+import { loadSettings } from "./appSettings.ts";
 import { Mark } from "./Domains.tsx";
 import { openFile } from "./editor.ts";
 import { readKey } from "./keys.ts";
@@ -568,7 +569,7 @@ const kindLabel = { search: "Zoeken", user: "Op verzoek", training: "Training" }
 
 type Testing = { site: string; done: number; total: number };
 
-function Ai({ r, d, keys, testing, failed, onSaved, onNavigate }: { r: FindabilityReport; d: FindabilityOverview; keys?: AiProvider[]; testing?: Testing; failed?: string; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
+function Ai({ r, d, keys, usage, testing, failed, onSaved, onNavigate }: { r: FindabilityReport; d: FindabilityOverview; keys?: AiProvider[]; usage?: AiUsage; testing?: Testing; failed?: string; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
   const ok = r.pages.filter((p) => p.state === "ok");
   const search = r.bots.filter((b) => b.kind !== "training");
   const has = (p: FindPage, id: string) => p.rules.find((x) => x.id === id || x.id.startsWith(`${id}-`));
@@ -594,7 +595,7 @@ function Ai({ r, d, keys, testing, failed, onSaved, onNavigate }: { r: Findabili
           aiTile(d.aitest, testing?.site === d.site ? testing : undefined),
         ]}
       />
-      <AiQuestions key={d.site} d={d} keys={keys} failed={failed} onSaved={onSaved} onNavigate={onNavigate} />
+      <AiQuestions key={d.site} d={d} keys={keys} usage={usage} failed={failed} onSaved={onSaved} onNavigate={onNavigate} />
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-[1_1_320px]">
           <Card title="AI-crawlers" detail={<span className={mono}>robots.txt</span>}>
@@ -816,7 +817,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
     try {
       const keys = await readAiKeys();
       setAiKeys(AI_PROVIDERS.filter((p) => keys[p]));
-      const data = await call<FindabilityOverview>("findability.aitest", { site, keys });
+      const data = await call<FindabilityOverview>("findability.aitest", { site, keys, limit: aiLimit });
       if (shown.current === data.site) setLoad({ state: "ready", data });
     } catch (e) {
       if (shown.current === site) setAiFailed(`Testen mislukt: ${(e as Error).message}`);
@@ -824,7 +825,13 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
       setTesting(undefined);
     }
   };
-  const aiBlocked = !d?.questions?.length ? "Geen testvragen" : aiKeys && !aiKeys.length ? "Geen AI-modellen ingesteld" : undefined;
+  // Maandlimiet (decision 0077): what this test costs and what is left, before the click. The sidecar counts and refuses.
+  const aiLimit = loadSettings().aiLimit;
+  const [aiUsed, setAiUsed] = useState<number>();
+  useEffect(() => void call<number>("findability.aiused").then(setAiUsed, () => {}), [!!testing, testsNow]);
+  const aiCost = (d?.questions?.length ?? 0) * (aiKeys?.length ?? 0);
+  const usage = aiUsed !== undefined && aiCost ? { cost: aiCost, used: aiUsed, limit: aiLimit } : undefined;
+  const aiBlocked = !d?.questions?.length ? "Geen testvragen" : aiKeys && !aiKeys.length ? "Geen AI-modellen ingesteld" : usage && !testing && overLimit(usage) ? "Maandlimiet" : undefined;
   // Saves the focus keyword; the answer has the page's new rules and scores.
   const keyword = async (path: string, kw: string) => {
     const data = await call<FindabilityOverview>("findability.keyword", { site: d?.site, path, keyword: kw });
@@ -933,7 +940,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
           <div className="shrink-0 min-[1400px]:hidden">
             <Segmented label="Weergave" value={tab} onChange={setTab} options={tabs} />
           </div>
-          {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} hasKey={hasKey} onNavigate={onNavigate} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} hasKey={hasKey} /> : <Ai r={r} d={d} keys={aiKeys} testing={testing} failed={aiFailed} onSaved={(data) => shown.current === data.site && setLoad({ state: "ready", data })} onNavigate={onNavigate} />}
+          {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} hasKey={hasKey} onNavigate={onNavigate} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} hasKey={hasKey} /> : <Ai r={r} d={d} keys={aiKeys} usage={usage} testing={testing} failed={aiFailed} onSaved={(data) => shown.current === data.site && setLoad({ state: "ready", data })} onNavigate={onNavigate} />}
         </div>
       )}
     </>

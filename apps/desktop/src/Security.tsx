@@ -35,9 +35,10 @@ export function SecurityPage({ project, onChange, requested }: { project: Projec
   const [clicked, setScanning] = useState(false);
   const active = useRunning();
   const scansNow = (s: SecuritySource) => active.some((a) => a.id === `scan:${s}`);
-  const scanning = clicked || SOURCES.some(scansNow); // also a scan from before the user came to this page (plan 0051)
+  // Also a scan from before the user came to this page (plan 0051). OSV-Scanner alone may be the automatic one, which must not block a full scan.
+  const scanning = clicked || SOURCES.some((s) => s !== "osv" && scansNow(s));
   const [own, setInstalling] = useState<SecuritySource>();
-  const installing = useBusy("security.install", () => void (own || fetch())) || !!own;
+  const installing = useBusy("security.install", (error) => void (own || (setFailed(error), fetch()))) || !!own;
   const [failed, setFailed] = useState<string>();
   const [copied, setCopied] = useState<string>();
 

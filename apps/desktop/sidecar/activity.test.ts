@@ -21,7 +21,7 @@ it("shows what runs longer than half a second, per project", () => {
   expect(activityOf("/a")).toHaveLength(1);
   endAgain();
   expect(activityOf("/a")).toEqual([]);
-  expect(changed).toHaveBeenLastCalledWith("/a");
+  expect(changed).toHaveBeenLastCalledWith("/a", undefined);
 });
 
 it("runs the same long call once, and again after it ended or failed", async () => {
@@ -36,6 +36,20 @@ it("runs the same long call once, and again after it ended or failed", async () 
   finish("ok");
   expect(await Promise.all([first, second])).toEqual(["ok", "ok"]);
   expect(activityOf("/a")).toEqual([]);
+
+  const changed = vi.fn();
+  onActivity(changed);
+  let fail = (_: Error) => {};
+  const failing = once("/a", "git.fetch", {}, () => new Promise((_, reject) => (fail = reject)));
+  vi.advanceTimersByTime(500);
+  fail(new Error("offline"));
+  await expect(failing).rejects.toThrow("offline");
+  expect(changed).toHaveBeenLastCalledWith("/a", { id: "git.fetch", message: "offline" }); // a page the user came back to shows it
+
+  const login = vi.fn(() => new Promise(() => {}));
+  void once("/a", "mcp.login", {}, login);
+  void once("/a", "mcp.login", {}, login);
+  expect(login).toHaveBeenCalledTimes(2); // the first browser tab may be closed
 
   await expect(once("/a", "findability.aitest", { site: "x" }, () => Promise.reject(new Error("offline")))).rejects.toThrow("offline");
   expect(await once("/a", "findability.aitest", { site: "x" }, async () => "again")).toBe("again");

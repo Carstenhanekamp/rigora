@@ -42,7 +42,7 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [own, setBusy] = useState<"check" | "add" | "remove">();
   // A check from before the user came to this page: read its result, without starting a new one.
-  const checking = useBusy("domains.check", () => void (own || call<DomainsOverview | null>("domains.get").then((domains) => domains && setLoad({ state: "ready", domains }), () => {})));
+  const checking = useBusy("domains.check", (error) => void (own || setStale(error) || call<DomainsOverview | null>("domains.get").then((domains) => domains && setLoad({ state: "ready", domains }), () => {})));
   const busy = own ?? (checking ? "check" : undefined);
   const [failed, setFailed] = useState<string>();
   const [stale, setStale] = useState<string>(); // a check failed; the last results stay (Verouderd)

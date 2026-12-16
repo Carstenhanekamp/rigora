@@ -166,7 +166,11 @@ const methods: Record<string, Handler> = {
       clearPreviews();
       startIndex(project.path, notify);
       onTaskEnd((_root, task) => (notify("notice", taskNotice(task)), notify("task.ended", { id: task.id }))); // Git shows the new branch and PR
-      onActivity((dir) => dir === root && notify("activity.changed", activityOf(dir)));
+      onActivity((dir, failed) => {
+        if (dir !== root) return;
+        if (failed) notify("activity.failed", failed); // first, so a page knows why its action ended
+        notify("activity.changed", activityOf(dir));
+      });
       onScan((dir, s) => begin(dir, { id: `scan:${s}`, label: `${sourceName[s]}-scan`, page: "security" }));
       restartNotices(notify);
       void pickUpTasks(project.path).catch(() => {}); // tasks sent before the app was closed (plan 0033)

@@ -794,8 +794,8 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
   const host = d?.site ? hostOf(d.site) : "";
   // A crawl or AI test from before the user came to this page: show it, and read the result when it ends.
   const reread = () => void call<FindabilityOverview | null>("findability.get", custom.current && shown.current ? { site: shown.current } : {}).then((data) => data && data.site === shown.current && setLoad({ state: "ready", data }), () => {});
-  const crawlsNow = useBusy("findability.check", () => running.current.size || reread());
-  const testsNow = useBusy("findability.aitest", () => testing || reread());
+  const crawlsNow = useBusy("findability.check", (error) => running.current.size || (setFailed(error), reread()));
+  const testsNow = useBusy("findability.aitest", (error) => testing || (setAiFailed(error && `Testen mislukt: ${error}`), reread()));
   const busy = !!d?.site && (crawling.has(d.site) || (crawlsNow && !crawling.size));
   const onOpen = (file: string) => void openFile(project.path, file).catch((e) => setProblem(String(e)));
   const prompt = (i: FindIssue) =>

@@ -53,7 +53,7 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
       (e) => setLoad({ state: "error", message: (e as Error).message }),
     );
   useEffect(() => void fetch(), []);
-  const checking = useBusy("workflow.run", () => void (own || fetch())); // checks from before the user came to this page
+  const checking = useBusy("workflow.run", (error) => void (own || (setFailed(error), fetch()))); // checks from before the user came to this page
   const busy = own ?? (checking ? "run" : undefined);
   const act = async (kind: "run" | "sync", method: string, params?: { plan: string }) => {
     setBusy(kind);

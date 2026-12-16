@@ -65,7 +65,7 @@ const merged = (b: GitBranch, git: GitOverview) => (b.name === git.defaultBranch
 // Git board: environments, the branch graph per day, the selected commit and the branches table.
 export function GitPage({ project, load, onRetry, onFetch }: { project: Project; load: GitLoad; onRetry: () => void; onFetch: () => Promise<void> }) {
   const [own, setFetching] = useState(false);
-  const fetching = useBusy("git.fetch", () => void (own || onRetry())) || own; // also from before the user came to this page
+  const fetching = useBusy("git.fetch", (error) => !own && setStale(error ? { error } : undefined)) || own; // also from before the user came to this page; App reads the result
   const [stale, setStale] = useState<{ error: string; at?: number }>(); // Ophalen failed; the local state stays, with the last fetch's time
   const [creating, setCreating] = useState(false);
   const tasks = useTasks(project);

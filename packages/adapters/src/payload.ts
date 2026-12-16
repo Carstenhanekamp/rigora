@@ -13,9 +13,11 @@ export type PayloadDoc = Record<string, unknown> & { id: string | number; update
 
 export class PayloadError extends Error {
   kind: "offline" | "auth" | "api";
-  constructor(message: string, kind: PayloadError["kind"]) {
+  status?: number;
+  constructor(message: string, kind: PayloadError["kind"], status?: number) {
     super(message);
     this.kind = kind;
+    this.status = status;
   }
 }
 
@@ -51,8 +53,22 @@ const IMAGE_MAX = 3 * 1024 * 1024;
 const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/json" };
 const firstError = (body: any) => (Array.isArray(body?.errors) ? body.errors.map((e: any) => e?.message).filter(Boolean)[0] : undefined) as string | undefined;
 
+// Which of these collections the Payload behind `get` (a visitor's GET on /api) does not have. Payload 3 leaves a
+// collection out of /api/access when the visitor may do nothing with it: a closed one then answers 401 or 403 with
+// Payload's own errors, one that does not exist 404.
+export async function missingCollections(get: (path: string) => Promise<Response>, access: any, slugs: string[]): Promise<string[]> {
+  const listed = access?.collections;
+  if (!listed || typeof listed !== "object" || !Object.keys(listed).length) return slugs;
+  const closed = async (slug: string) => {
+    const r = await get(`/${encodeURIComponent(slug)}?limit=1&depth=0`);
+    const body: any = await r.json().catch(() => undefined);
+    return (r.status === 401 || r.status === 403) && Array.isArray(body?.errors);
+  };
+  return (await Promise.all(slugs.map(async (s) => (listed[s] || (await closed(s)) ? [] : [s])))).flat();
+}
+
 // fields: names the index expects in the collection; before any login is sent, the server must show that it is
-// this project's Payload (its /api/access lists the collection with those fields, and every one of `collections`).
+// this project's Payload (it has the collection, with those fields as far as a visitor sees them, and every one of `collections`).
 // hosted: also an https origin (the Content screen's production and staging, decision 0036).
 // shortcut: logins go to the `users` collection (Payload's default admin.user); read admin.user from the config when a project uses another.
 export function payloadApi(base: string, collection: string, secret?: PayloadSecret, http: Http = fetch, fields: string[] = [], opts: { collections?: string[]; hosted?: boolean } = {}) {
@@ -69,11 +85,10 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
   const verify = async () => {
     const r = await send("/access", { headers: JSON_HEADERS });
     const body: any = await r.json().catch(() => undefined);
-    const access = body?.collections?.[collection];
-    const known = access?.fields ? Object.keys(access.fields) : undefined;
-    const missing = known ? fields.filter((f) => !known.includes(f)) : [];
-    const absent = (opts.collections ?? []).filter((c) => !body?.collections?.[c]);
-    if (!r.ok || !access || missing.length || absent.length)
+    const known = body?.collections?.[collection]?.fields; // an object, or true: every field
+    const missing = known && typeof known === "object" ? fields.filter((f) => !(f in known)) : [];
+    const absent = await missingCollections((path) => send(path, { headers: JSON_HEADERS }), r.ok ? body : undefined, [...new Set([collection, ...(opts.collections ?? [])])]);
+    if (missing.length || absent.length)
       throw new PayloadError(`Op ${base} draait niet de Payload van dit project (geen collectie ${absent.length ? absent.join(", ") : `${collection}${missing.length ? ` met ${missing.join(", ")}` : ""}`})`, "api");
   };
   const key = createHash("sha256").update(JSON.stringify([base, secret?.email, secret?.password])).digest("hex");
@@ -113,7 +128,7 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     }
     const body: any = await r.json().catch(() => undefined);
     if (r.status === 401 || r.status === 403) throw new PayloadError(firstError(body) ?? "Payload vraagt om in te loggen", "auth");
-    if (!r.ok || body === undefined) throw new PayloadError(firstError(body) ?? `Payload gaf ${r.status} op /api${path.split("?")[0]}`, "api");
+    if (!r.ok || body === undefined) throw new PayloadError(firstError(body) ?? `Payload gaf ${r.status} op /api${path.split("?")[0]}`, "api", r.status);
     return body;
   };
   // Any of the project's collections, with the same login (the Content screen).
@@ -128,6 +143,16 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
         if (q.search?.text) p.set(`where[${q.search.field}][like]`, q.search.text);
         return request(`/${c}?${p}`);
       },
+      // Whether a save can be a draft: Payload then has a `_status` field here. For an account that may do everything
+      // /api/access says only `fields: true`; a query on a field that does not exist is answered with 400.
+      drafts: async (): Promise<boolean> => {
+        const fields = (await request("/access"))?.collections?.[slug]?.fields;
+        if (fields && typeof fields === "object") return "_status" in fields;
+        return request(`/${c}?limit=1&depth=0&where[_status][exists]=true`).then(
+          () => true,
+          (e) => (e instanceof PayloadError && e.status === 400 ? false : Promise.reject(e)),
+        );
+      },
       get: (id: string): Promise<PayloadDoc> => request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=true`),
       // draft: a new document that is not live (a collection with drafts); without, it is saved as is.
       create: async (data: Record<string, unknown>, draft = true): Promise<PayloadDoc> =>
@@ -141,10 +166,9 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
   const own = of(collection);
   return {
     of,
-    // Which collections have drafts and which fields each shows the signed-in user, from one /api/access.
-    access: async (): Promise<Record<string, string[]>> => Object.fromEntries(Object.entries((await request("/access"))?.collections ?? {}).map(([k, v]: [string, any]) => [k, Object.keys(v?.fields ?? {})])),
-    // The collection's fields as Payload itself reports them to the signed-in user; with drafts on, `_status` is one.
-    fields: async (): Promise<string[]> => Object.keys((await request("/access"))?.collections?.[collection]?.fields ?? {}),
+    // Checks the server and, with a login, signs in.
+    open: async (): Promise<void> => void (await request("/access")),
+    drafts: own.drafts,
     // shortcut: the newest 200 posts, whole documents; page or use `select` (Payload 3) for blogs larger than that.
     list: async (): Promise<PayloadDoc[]> => (await request(`/${c}?limit=200&depth=0&draft=true&sort=-updatedAt`)).docs ?? [],
     get: own.get,

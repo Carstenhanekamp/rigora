@@ -56,4 +56,4 @@ export async function readGitOverview(root: string, run?: Run, days?: number): P
   return { remote, defaultBranch: local.defaultBranch, protected: isProtected, branches: local.branches, commits: local.commits, before: local.before, github };
 }
 export { fromMarkdown, toMarkdown, type Lexical, type LexNode } from "./lexical.ts";
-export { devUrl, payloadApi, PayloadError, publicHost, secretOf, type Http, type PayloadDoc, type PayloadSecret } from "./payload.ts";
+export { devUrl, missingCollections, payloadApi, PayloadError, publicHost, secretOf, type Http, type PayloadDoc, type PayloadSecret } from "./payload.ts";

@@ -101,6 +101,11 @@ export function BlogPage({ project, index, onContent }: { project: Project; inde
   const fetchBlog = async (t: Target) => {
     const mine = ++ticket.current;
     setLoad({ state: "loading" });
+    // Read again: post 12 of one place is not post 12 of another.
+    setAccess(undefined);
+    setPosts({});
+    setChoices(undefined);
+    setChoicesFailed(undefined);
     try {
       const { secret, keychain } = await storedLogin(project, t);
       const blog = await call<Blog | null>("blog.get", { target: t.id, url: t.url, secret });
@@ -126,11 +131,7 @@ export function BlogPage({ project, index, onContent }: { project: Project; inde
   );
   const choose = (t: Target) => {
     setTarget(remember(project, t.id));
-    setAccess(undefined);
     setSelected(undefined);
-    setPosts({});
-    setChoices(undefined);
-    setChoicesFailed(undefined);
     setCreating(false);
     fetchBlog(t);
   };
@@ -213,7 +214,6 @@ export function BlogPage({ project, index, onContent }: { project: Project; inde
   const signOut = async () => {
     if (!here) return;
     await invoke("secret_delete", { name: await keyName(project, here) }).catch((e) => setKeychain(String(e)));
-    setPosts({});
     fetchBlog(here);
   };
 
@@ -388,7 +388,7 @@ export function BlogPage({ project, index, onContent }: { project: Project; inde
                     <textarea
                       value={fields.body}
                       onChange={(e) => edit({ body: e.target.value })}
-                      onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "s" && (e.preventDefault(), dirty && save(!withDrafts))}
+                      onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "s" && (e.preventDefault(), dirty && (withDrafts || local) && save(!withDrafts))}
                       className="block w-full flex-1 resize-none border-0 bg-transparent p-0 text-(length:--text-md) leading-relaxed outline-none"
                     />
                   </label>

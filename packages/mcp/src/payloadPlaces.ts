@@ -1,4 +1,5 @@
-import { apexOf, devUrl, publicHost, targetFromFiles, type Http } from "@rigora/adapters";
+import { apexOf, devUrl, missingCollections, publicHost, targetFromFiles, type Http } from "@rigora/adapters";
+import { updateConfig } from "@rigora/core";
 import type { Collection, ContentTarget } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -34,14 +35,15 @@ export async function placeOf(root: string, where: ContentWhere): Promise<{ url:
 
 export const payloadCollections = (collections: Collection[]) => collections.filter((c) => !c.global);
 
-// The project's live Payload when Hosting has no production address yet: the first domain from Domeinen whose public
-// /api/access lists every collection of the project. Asked without a login.
+// The project's live Payload when Hosting has no production address yet: the first domain from Domeinen whose
+// Payload has every collection of the project. Asked without a login.
 export async function findLive(root: string, collections: Collection[], http: Http = fetch): Promise<string | undefined> {
   const slugs = payloadCollections(collections).map((c) => c.slug);
   const { production, domains } = await sitesOf(root);
   if (!slugs.length || production) return undefined;
   const ask = async (site: string, retry = true): Promise<string | undefined> => {
-    const r = await http(`${site}/api/access`, { headers: { Accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(10_000) });
+    const get = (path: string) => http(`${site}/api${path}`, { headers: { Accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(10_000) });
+    const r = await get("/access");
     const to = r.headers.get("location");
     if (r.status >= 300 && r.status < 400 && to && retry) {
       // example.com → www.example.com, once and only within the same domain
@@ -49,8 +51,7 @@ export async function findLive(root: string, collections: Collection[], http: Ht
       const next = URL.canParse(to, site) ? new URL(to, site) : undefined;
       return next && isPublic(next.href) && apexOf(next.hostname) === apexOf(new URL(site).hostname) ? ask(next.origin, false) : undefined;
     }
-    const body: any = r.ok ? await r.json() : undefined;
-    return slugs.every((s) => body?.collections?.[s]) ? site : undefined;
+    return (await missingCollections(get, r.ok ? await r.json() : undefined, slugs)).length ? undefined : site;
   };
   const found = await Promise.all(domains.filter(isPublic).map((d) => ask(d).catch(() => undefined)));
   return found.find(Boolean);
@@ -60,6 +61,15 @@ export async function findLive(root: string, collections: Collection[], http: Ht
 export async function linkLive(root: string, collections: Collection[], url: string, http?: Http) {
   if (!url || (await findLive(root, collections, http)) !== url) throw new Error("Op dit adres is de Payload van dit project niet meer gevonden");
   const old = (await readEnvironments(root)).find((e) => e.kind === "production");
+  const same = (await sitesOf(root)).domains.filter((d) => apexOf(new URL(d).hostname) === apexOf(new URL(url).hostname));
   await addEnvironment(root, { ...(old ?? { kind: "production", target: targetFromFiles(root) ?? "other" }), url });
+  // Vindbaarheid now reads this address: what was kept for example.com goes along to www.example.com.
+  await updateConfig(root, "findability", (f: any) => {
+    const along = (all: any) => {
+      const from = all?.[url] ? undefined : same.find((d) => all?.[d]);
+      return from ? { ...all, [url]: all[from] } : all;
+    };
+    return f && typeof f === "object" ? { ...f, ...(f.keywords ? { keywords: along(f.keywords) } : {}), ...(f.questions ? { questions: along(f.questions) } : {}) } : f;
+  });
   return contentTargets(root);
 }

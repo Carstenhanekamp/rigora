@@ -118,7 +118,7 @@ async function connect(root: string, collections: Collection[], secret?: Payload
   const { url, hosted } = await placeOf(root, where);
   const mapping = mappingOf(c);
   const expected = [mapping.title, mapping.body].filter((name) => c.fields.some((f) => f.name === name));
-  // A hosted Payload shows a visitor no fields of a closed collection, so there every collection must be listed instead, as on Content.
+  // On a hosted Payload every collection of the project must be there, as on Content.
   return { c, url, mapping, api: hosted ? payloadApi(url, c.slug, secret, http, [], { collections: payloadCollections(collections).map((x) => x.slug), hosted }) : payloadApi(url, c.slug, secret, http, expected) };
 }
 
@@ -130,9 +130,6 @@ async function headingsOf(root: string, c: Collection) {
   return list ? [...list.matchAll(/h[1-6]/g)].map((m) => m[0]) : undefined;
 }
 
-// Whether saves make draft versions, as Payload itself reports it: with drafts on, `_status` is one of the
-// collection's fields in /api/access. Needs the login; the collection file is never the signal (comments, plugins).
-const hasDrafts = async (payload: { fields: () => Promise<string[]> }) => (await payload.fields()).includes("_status");
 // Scheduled publishing can make a draft go live without a click, so AI tools do not write there.
 // shortcut: read from the collection file; only ever used to refuse, so a mention in a comment errs on the safe side.
 const schedules = async (root: string, c: Collection) => /schedulePublish\s*:\s*(true|\{)/.test(await readFile(join(root, ...c.file.split("/")), "utf8").catch(() => ""));
@@ -143,7 +140,7 @@ export async function readBlog(root: string, collections: Collection[], secret?:
   if (!p) return { state: "none" };
   try {
     const docs = await p.api.list();
-    return { state: "ready", url: p.url, collection: p.c.slug, file: p.c.file, mapping: p.mapping, signedIn: !!secret, drafts: secret ? await hasDrafts(p.api) : docs.some((d) => "_status" in d), posts: docs.map((d) => postOf(p.mapping, d)) };
+    return { state: "ready", url: p.url, collection: p.c.slug, file: p.c.file, mapping: p.mapping, signedIn: !!secret, drafts: secret ? await p.api.drafts() : docs.some((d) => "_status" in d), posts: docs.map((d) => postOf(p.mapping, d)) };
   } catch (error) {
     if (!(error instanceof PayloadError) || error.kind === "api") throw error;
     if (error.kind === "offline") return { state: "offline", url: p.url, collection: p.c.slug };
@@ -188,7 +185,7 @@ export async function savePost(root: string, collections: Collection[], id: stri
     const value = cleanExtra(e, v);
     if (JSON.stringify(value) !== JSON.stringify(now.extra?.[k])) data[k] = value;
   }
-  const drafts = await hasDrafts(payload);
+  const drafts = await payload.drafts();
   if (!drafts && !change.publish) throw new Error(`${c.slug} heeft geen concepten: opslaan zet de post meteen live.`);
   if (drafts) data._status = change.publish ? "published" : "draft";
   if (!Object.keys(data).length) return detailOf(m, doc);
@@ -287,7 +284,7 @@ export async function createDraft(
   const { c, mapping: m, api: payload } = await api(root, collections, secret, http, where);
   const t = (await readTemplates(root)).find((x) => x.name === input.template);
   if (!t) throw new Error(`Geen sjabloon ${input.template}`);
-  if (!(await hasDrafts(payload))) throw new Error(`${c.slug} heeft geen concepten: een nieuwe post zou meteen live staan. Maak hem in Payload.`);
+  if (!(await payload.drafts())) throw new Error(`${c.slug} heeft geen concepten: een nieuwe post zou meteen live staan. Maak hem in Payload.`);
   const docs = await payload.list();
   const title = (input.title ?? t.title).trim();
   if (!title || PLACEHOLDER.test(title)) throw new Error(`Geef de post een eigen titel; "${t.title}" uit het sjabloon is een voorbeeld.`);

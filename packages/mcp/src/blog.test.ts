@@ -274,6 +274,19 @@ it("reads and saves posts on production, only at the address the login was given
   await expect(readPost(root, collections, "12", secret, moved.http, { id: "production", url: "https://oud.example.com" })).rejects.toThrow("gewijzigd");
   expect(moved.calls).toEqual([]); // the login went nowhere
   const other = fakePayload({ collections: { posts: {} } });
-  await expect(readBlog(root, collections, secret, other.http, live)).rejects.toThrow("draait niet de Payload van dit project");
+  const unknown: Http = async (url, init) => (new URL(url).pathname === "/api/users" ? new Response("{}", { status: 404 }) : other.http(url, init));
+  await expect(readBlog(root, collections, secret, unknown, live)).rejects.toThrow("draait niet de Payload van dit project");
   expect(other.calls.some((c) => c.url.includes("/login"))).toBe(false);
+});
+
+it("sees drafts for an account that may do everything, where Payload only says fields: true", async () => {
+  const root = project();
+  const base = fakePayload({ collections: { users: {}, posts: { fields: true } } });
+  const http = (known: boolean): Http => async (url, init) =>
+    new URL(url).searchParams.has("where[_status][exists]") && !known ? new Response(JSON.stringify({ errors: [{ message: "The following path cannot be queried: _status" }] }), { status: 400 }) : base.http(url, init);
+  expect(await readBlog(root, collections, secret, http(true))).toMatchObject({ state: "ready", drafts: true });
+  expect(await readBlog(root, collections, secret, http(false))).toMatchObject({ state: "ready", drafts: false });
+  const post = await readPost(root, collections, "12", secret, http(true));
+  await savePost(root, collections, "12", { fields: { ...post.fields, title: "Concept" }, base: post.updatedAt, publish: false }, secret, http(true));
+  expect(base.calls.at(-1)).toMatchObject({ method: "PATCH", url: expect.stringContaining("draft=true"), body: { title: "Concept", _status: "draft" } });
 });

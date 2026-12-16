@@ -5,7 +5,7 @@ The posts of the project's own Payload, edited in Rigora: title, intro, text, UR
 ## Before you start
 
 - Start the project's dev server: *Dev-server starten* on the screen does it for you (as *Echte pagina* does), or run `pnpm dev` yourself. When the project's packages are not installed, it says so. Rigora uses `http://localhost:<port>`, with the port from the `dev` script in `package.json` (`-p`, `--port` or `PORT=`), else 3000.
-- Sign in with your Payload e-mail and password, or an API key (when the users collection has `useAPIKey`; Rigora checks it with `/api/users/me` before keeping it). Before any login is sent, Rigora checks that the server on that port is this project's Payload: its `/api/access` must list the posts collection with the fields the index found. Rigora keeps it in the keychain of your computer (macOS Keychain, Windows Credential Manager, Secret Service on Linux), never in a file. *Afmelden* removes it.
+- Sign in with your Payload e-mail and password, or an API key (when the users collection has `useAPIKey`; Rigora checks it with `/api/users/me` before keeping it). Before any login is sent, Rigora checks that the server on that port is this project's Payload: it must have the posts collection, with the fields the index found as far as a visitor may see them. Rigora keeps it in the keychain of your computer (macOS Keychain, Windows Credential Manager, Secret Service on Linux), never in a file. *Afmelden* removes it.
 
 - **Productie** and **Staging**: the switch in the top bar, with the same addresses, *Koppel live site*, *Adres vertrouwen* and login per address as on [Content](content.md). *Publiceren op productie* puts a change on the live site at once. Posts, unsaved changes and logins are kept per place.
 
@@ -28,7 +28,7 @@ The posts of the project's own Payload, edited in Rigora: title, intro, text, UR
 
 ## New posts
 
-*Nieuwe post* (top bar, or the empty list) opens a dialog: pick a template, give the post a title, and *Concept maken* creates it as a draft in Payload and opens it. A new post is never published. Whether a collection has drafts is what Payload itself reports (`_status` among the collection's fields in `/api/access`, for the signed-in user), not what the collection file says. A collection without drafts gets no *Nieuwe post*, because a new post there would be live at once, and there *Opslaan* saves live. If Payload ever answers a new post without draft status, Rigora says so and asks you to check it in Payload.
+*Nieuwe post* (top bar, or the empty list) opens a dialog: pick a template, give the post a title, and *Concept maken* creates it as a draft in Payload and opens it. A new post is never published. Whether a collection has drafts is what Payload itself reports (`_status` among the collection's fields in `/api/access`, or when that says only `fields: true`, whether it accepts a query on `_status`), not what the collection file says. A collection without drafts gets no *Nieuwe post*, because a new post there would be live at once, and there *Opslaan* saves live. If Payload ever answers a new post without draft status, Rigora says so and asks you to check it in Payload.
 
 A new post is the collection's main document with `_status: "draft"`. Payload's REST API and its local API return drafts to signed-in users, so the site's front end must only show posts with `_status` equal to `published` (most Payload templates do this already).
 

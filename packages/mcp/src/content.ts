@@ -22,7 +22,7 @@ async function connect(root: string, collections: Collection[], where: ContentWh
 
 // shortcut: admin.useAsTitle and labels as string literals before `fields:` in the collection file; a label per
 // locale or from a shared constant is not seen (the slug shows then).
-async function describe(root: string, c: Collection): Promise<Omit<ContentCollection, "count" | "drafts">> {
+async function describe(root: string, c: Collection): Promise<Omit<ContentCollection, "count">> {
   const text = await readFile(join(root, ...c.file.split("/")), "utf8").catch(() => "");
   const slug = c.slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const from = text.slice(Math.max(0, text.search(new RegExp(`slug\\s*:\\s*["'\`]${slug}["'\`]`))));
@@ -47,13 +47,13 @@ export async function readContent(root: string, collections: Collection[], where
   const p = await connect(root, collections, where, secret, http);
   if (!p) return { state: "none" };
   try {
-    const access = await p.api.access(); // with a login: checks the server, then signs in
+    await p.api.open(); // with a login: checks the server, then signs in
     if (!secret && !anonymous) return { state: "login", url: p.url };
     // A collection without read access gets no count; it is still listed.
     const counts = await Promise.all(p.list.map((c) => p.api.of(c.slug).count().catch((e) => (e instanceof PayloadError && e.kind !== "offline" ? undefined : Promise.reject(e)))));
     if (!secret && counts.every((n) => n === undefined)) return { state: "login", url: p.url };
     const described = await Promise.all(p.list.map((c) => describe(root, c)));
-    return { state: "ready", url: p.url, signedIn: !!secret, collections: described.map((c, i) => ({ ...c, count: counts[i], drafts: access[c.slug]?.includes("_status") ?? false })) };
+    return { state: "ready", url: p.url, signedIn: !!secret, collections: described.map((c, i) => ({ ...c, count: counts[i] })) };
   } catch (error) {
     if (!(error instanceof PayloadError) || error.kind === "api") throw error;
     if (error.kind === "offline") return { state: "offline", url: p.url };
@@ -132,7 +132,7 @@ export async function saveRecord(
   secret?: PayloadSecret,
   http?: Http,
 ): Promise<ContentDoc> {
-  const { p, c, api } = await collectionOf(root, collections, where, change.collection, secret, http);
+  const { c, api } = await collectionOf(root, collections, where, change.collection, secret, http);
   const fields = new Map(c.fields.filter(editable).map((f) => [f.name, f]));
   const data: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(change.values ?? {})) {
@@ -140,7 +140,7 @@ export async function saveRecord(
     if (!f) throw new Error(`${humanize(k)} kan hier niet worden bewerkt; open het record in Payload`);
     data[k] = cleanValue(f, v);
   }
-  if (!change.id) return pick(await api.create(data, (await p.api.access())[c.slug]?.includes("_status") ?? false), c.fields);
+  if (!change.id) return pick(await api.create(data, await api.drafts()), c.fields);
   const doc = await api.get(change.id);
   if (!doc.updatedAt) throw new Error("Dit record heeft geen wijzigingstijd (timestamps staat uit), dus Rigora kan niet zien of iemand anders het wijzigde. Bewerk het in Payload.");
   if (doc.updatedAt !== change.base) throw new Error("Dit record is intussen gewijzigd. Kopieer je wijziging, kies Herstellen en voeg hem opnieuw toe.");

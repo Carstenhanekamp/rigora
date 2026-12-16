@@ -87,9 +87,9 @@ it("asks for a login, then lists the collections with counts, labels and title f
 
   const content = await readContent(root, collections, "local", secret, http);
   if (content.state !== "ready") throw new Error(content.state);
-  expect(content.collections.map((c) => [c.slug, c.label, c.singular, c.title, c.count, c.drafts, c.columns.map((f) => f.name)])).toEqual([
-    ["customers", "Klanten", "Klant", "email", 312, true, ["name", "invoices", "kind"]],
-    ["pages", "Pages", "Pages", "title", 8, false, []],
+  expect(content.collections.map((c) => [c.slug, c.label, c.singular, c.title, c.count, c.columns.map((f) => f.name)])).toEqual([
+    ["customers", "Klanten", "Klant", "email", 312, ["name", "invoices", "kind"]],
+    ["pages", "Pages", "Pages", "title", 8, []],
   ]);
   expect(formatContent(content).split("\n")).toEqual([
     "2 collections in Payload on http://localhost:3005. Pass collection for its records.",
@@ -253,7 +253,7 @@ it("refuses to save a record without updatedAt, and never edits read-only or hid
 it("finds the live Payload on the project's domains without a login, and connects it on a click", async () => {
   const root = project();
   const config = (value: unknown) => writeFileSync(join(root, ".rigora", "config.json"), JSON.stringify(value));
-  config({ domains: ["other.example", "example.com", "intern.local"], environments: [{ kind: "production", target: "vps", branch: "live" }] });
+  config({ domains: ["other.example", "example.com", "intern.local"], environments: [{ kind: "production", target: "vps", branch: "live" }], findability: { keywords: { "https://example.com": { "/": "bakker" } } } });
   const asked: string[] = [];
   const web = (access: Record<string, unknown>, to = "https://www.example.com/api/access"): Http => async (url, init) => {
     asked.push(`${url} ${JSON.stringify(init?.headers)}`);
@@ -262,6 +262,10 @@ it("finds the live Payload on the project's domains without a login, and connect
     return new Response("<html>", { status: 200 }); // a site without Payload
   };
   const both = { customers: {}, pages: {}, users: {} };
+  // A collection closed to visitors is left out of /api/access; it answers 403 itself, an unknown one 404.
+  const closed = (status: number): Http => async (url, init) => (new URL(url).pathname === "/api/customers" ? new Response(JSON.stringify({ errors: [{ message: "x" }] }), { status }) : web({ pages: {}, users: {} })(url, init));
+  expect(await findLive(root, collections, closed(403))).toBe("https://www.example.com");
+  expect(await findLive(root, collections, closed(404))).toBeUndefined();
   expect(await findLive(root, collections, web(both))).toBe("https://www.example.com");
   expect(asked.some((c) => /Authorization|intern\.local/.test(c))).toBe(false); // no login, no local-network name
   expect(await findLive(root, collections, web({ customers: {} }))).toBeUndefined(); // another Payload
@@ -273,7 +277,9 @@ it("finds the live Payload on the project's domains without a login, and connect
     { id: "local", url: "http://localhost:3005" },
     { id: "production", url: "https://www.example.com" },
   ]);
-  expect(JSON.parse(readFileSync(join(root, ".rigora", "config.json"), "utf8")).environments).toEqual([{ kind: "production", target: "vps", branch: "live", url: "https://www.example.com" }]);
+  const saved = JSON.parse(readFileSync(join(root, ".rigora", "config.json"), "utf8"));
+  expect(saved.findability.keywords["https://www.example.com"]).toEqual({ "/": "bakker" }); // Vindbaarheid keeps its keywords
+  expect(saved.environments).toEqual([{ kind: "production", target: "vps", branch: "live", url: "https://www.example.com" }]);
   asked.length = 0;
   expect(await findLive(root, collections, web(both))).toBeUndefined(); // connected: nothing is asked any more
   expect(asked).toEqual([]);

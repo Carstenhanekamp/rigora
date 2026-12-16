@@ -134,10 +134,16 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
     if (!col || !doc || busy || !dirty) return;
     setBusy(true);
     setFailed(undefined);
+    const mine = tickets.current.record; // another record or place on screen when the answer comes: only the stored edit changes
     try {
       const isNew = shown === "new";
       const saved = await call<ContentDoc>("content.save", { ...where(), collection: col.slug, ...(isNew ? {} : { id: shown, base: draft?.base }), values: changes });
+      // What was typed during the save stays, from the saved version on.
+      const now = edits.get(key)?.values ?? {};
+      const typed = Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(changes[k])));
       edits.delete(key);
+      if (Object.keys(typed).length) edits.set(isNew ? [project.path, target, col.slug, String(saved.id)].join("\0") : key, { values: typed, base: saved.updatedAt });
+      if (mine !== tickets.current.record) return;
       setRecord({ state: "ready", value: saved });
       if (isNew) {
         setLoad((l) => (l.state === "ready" && l.value.state === "ready" ? { state: "ready", value: { ...l.value, collections: l.value.collections.map((c) => (c.slug === col.slug && c.count !== undefined ? { ...c, count: c.count + 1 } : c)) } } : l));
@@ -146,7 +152,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
         else (setPage(1), setQuery(""));
       } else setList((l) => (l.state === "ready" ? { state: "ready", value: { ...l.value, docs: l.value.docs.map((d) => (String(d.id) === shown ? { ...d, ...saved } : d)) } } : l));
     } catch (error) {
-      if (!moved((error as Error).message)) setFailed((error as Error).message);
+      if (mine === tickets.current.record && !moved((error as Error).message)) setFailed((error as Error).message);
     } finally {
       setBusy(false);
     }
@@ -370,6 +376,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                   </Button>
                   <h2 className="m-0 min-w-40 flex-1 truncate text-(length:--text-md) font-semibold tracking-tight">{name}</h2>
                   {doc && actions}
+                  {doc && problem && <ErrorLine className="w-full">{problem}</ErrorLine>}
                 </div>
               ) : (
                 <div>
@@ -390,7 +397,6 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                 </PanelState>
               ) : (
                 <>
-                  {large && problem && <ErrorLine className="px-5 pt-4">{problem}</ErrorLine>}
                   <div className={large ? "@container p-5" : undefined}>
                     <div className={large ? "mx-auto grid max-w-[960px] gap-x-5 gap-y-4 @2xl:grid-cols-2" : "flex flex-col gap-3"}>
                       {col.fields.map((f) => (
@@ -446,8 +452,8 @@ function FieldInput({ field: f, value, old, rows, onChange }: { field: Field; va
       ) : f.type === "select" ? (
         <select value={text} onChange={(e) => onChange(e.target.value || null)} className={input}>
           <option value="">–</option>
-          {/* the record's own value always shows, also when the index does not know it as an option */}
-          {[...new Set([...(f.options ?? []), ...(text ? [text] : [])])].map((o) => (
+          {/* the record's own value is always there, also when the index does not know it as an option */}
+          {[...new Set([...(f.options ?? []), ...[old, text].filter((v): v is string => typeof v === "string" && v !== "")])].map((o) => (
             <option key={o} value={o}>
               {o}
             </option>

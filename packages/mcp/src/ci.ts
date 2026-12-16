@@ -6,6 +6,7 @@ import { lstat, mkdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, sep } from "node:path";
 import { readSteps } from "./skills.ts";
 import { stepOfSkill } from "./skillText.ts";
+import { git } from "./verifyTask.ts";
 
 // The CI file (plan 0047): GitHub runs the project's own check scripts of Checken and Testen on every pull request.
 
@@ -86,6 +87,9 @@ export async function writeCi(root: string, branch: string, shown: string): Prom
   if (ci.state === "foreign") throw new Error(".github/workflows/rigora.yml is niet door Rigora gemaakt; Rigora overschrijft het niet");
   if (!ci.yaml) throw new Error("De stappen Checken en Testen hebben geen scripts uit package.json");
   if (ci.yaml !== shown) throw new Error("De checks zijn intussen gewijzigd; open het CI-bestand opnieuw");
+  // shortcut: GitHub only reads the repository's top folder; write there with a working-directory when projects in a subfolder need CI.
+  const prefix = await git(root, ["rev-parse", "--show-prefix"]).then((r) => r.stdout.trim(), () => "");
+  if (prefix) throw new Error(`GitHub leest CI-bestanden alleen in de hoofdmap van de repository; dit project staat in ${prefix}`);
   // A cloned repo can ship .github or .github/workflows as a link: never write outside the project.
   for (const d of [".github", join(".github", "workflows")]) if ((await lstat(join(root, d)).catch(() => undefined))?.isSymbolicLink()) throw new Error(`${d} is een link; Rigora schrijft het CI-bestand niet`);
   const file = join(root, ...CI_PATH);

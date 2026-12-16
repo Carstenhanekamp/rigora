@@ -1,5 +1,5 @@
-import type { ComponentInfo, GitOverview, IndexStatus, Issue, Memory, Project } from "@rigora/protocol";
-import { Button, Palette, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
+import type { AppFolder, ComponentInfo, GitOverview, IndexStatus, Issue, Memory, Project } from "@rigora/protocol";
+import { Button, Dialog, Palette, Panel, PanelSkeleton, PanelState, Sidebar, TopBar, type NavItem } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -235,7 +235,7 @@ function indexLine(index: IndexStatus | undefined, now: number, refresh: () => v
   return { tone: "ok", text: "Index actueel", detail, title: `${files.toLocaleString("nl-NL")} bestanden. Klik om opnieuw te indexeren.`, ...press } as const;
 }
 
-const stack = (p: Project) => (p.framework === "nextjs" ? "Next.js" : "Onbekend framework") + (p.payload ? " · Payload" : "");
+const stack = (p: Pick<Project, "framework" | "payload">) => (p.framework === "nextjs" ? "Next.js" : "Onbekend framework") + (p.payload ? " · Payload" : "");
 
 export function App() {
   const [recent, setRecent] = useState(loadRecent);
@@ -245,6 +245,8 @@ export function App() {
   const [user, setUser] = useState<string>();
   const [index, setIndex] = useState<IndexStatus>();
   const opening = useRef(0);
+  const looking = useRef(0);
+  const [apps, setApps] = useState<AppFolder[]>([]); // several in the picked folder: the user chooses (plan 0054)
   const [now, setNow] = useState(Date.now);
   const [page, setPage] = useState("overview");
   const [components, setComponents] = useState<ComponentsLoad>({ state: "loading" });
@@ -261,14 +263,23 @@ export function App() {
   const [settingsAt, setSettingsAt] = useState<{ section?: SectionId; n: number }>({ n: 0 }); // n remounts the page
   const [settingsVersion, setSettingsVersion] = useState(0); // the menu changed a setting: Instellingen reads it again
 
-  async function openProject(path: string) {
+  async function openProject(picked: string) {
+    const look = ++looking.current;
+    setState((s) => (s.status === "ready" ? s : { status: "loading", path: picked })); // an open project stays until the choice is made
+    const found = await call<AppFolder[]>("project.apps", { path: picked }).catch(() => []); // project.open says what is wrong
+    if (look !== looking.current) return;
+    if (found.length > 1) {
+      setState((s) => (s.status === "ready" ? s : { status: "none" }));
+      return setApps(found);
+    }
+    const path = found[0]?.path ?? picked;
     const ticket = ++opening.current;
     setState({ status: "loading", path });
     setIndex(undefined);
     try {
       const project = await call<Project>("project.open", { path });
       if (ticket !== opening.current) return; // a newer open won the race
-      setRecent((list) => addRecent(list, { path: project.path, name: project.name }));
+      setRecent((list) => addRecent(list.filter((r) => path === picked || r.path !== picked), { path: project.path, name: project.name }));
       setState({ status: "ready", project });
     } catch (error) {
       if (ticket === opening.current) setState({ status: "error", path, message: (error as Error).message });
@@ -466,11 +477,42 @@ export function App() {
     ? filterPalette([...paletteItems({ screens: [], ...sources, projects }), { id: "action:open", group: "Projecten", label: "Project openen…" }], query, palette === "all" ? 6 : 20)
     : [];
 
+  const chooseApp = (
+    <Dialog title="Welke app wil je openen?" isOpen={apps.length > 0} onClose={() => setApps([])}>
+      <ul className="m-0 mt-3 list-none border-t border-line p-0">
+        {apps.map((a) => (
+          <li key={a.path} className="border-b border-line">
+            <button
+              type="button"
+              onClick={() => (setApps([]), void openProject(a.path))}
+              className="flex min-h-12 w-full items-center gap-3 rounded-(--radius-sm) px-2 py-1.5 text-left outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent-4"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{a.name}</span>
+                <span className="block truncate font-(family-name:--font-mono) text-(length:--text-sm) text-fg-2">{a.folder}</span>
+              </span>
+              <span className="shrink-0 text-(length:--text-sm) text-fg-2">{stack({ framework: "nextjs", payload: a.payload })}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4 flex justify-end">
+        <Button onPress={() => setApps([])}>Annuleren</Button>
+      </div>
+    </Dialog>
+  );
+
   if (onboarding)
-    return <Onboarding start={onboarding} state={state} index={index} onOpen={openProject} onDone={() => (localStorage.setItem("rigora.onboarded", "1"), setOnboarding(undefined), navigate("overview"))} />;
+    return (
+      <>
+        {chooseApp}
+        <Onboarding start={onboarding} state={state} index={index} onOpen={openProject} onDone={() => (localStorage.setItem("rigora.onboarded", "1"), setOnboarding(undefined), navigate("overview"))} />
+      </>
+    );
 
   return (
     <div className="flex h-full gap-4 overflow-hidden p-3">
+      {chooseApp}
       <Sidebar
         project={project && { name: project.name, detail: stack(project) }}
         recent={projects}

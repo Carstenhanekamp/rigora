@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -57,6 +58,13 @@ it("reads the state from the skills and never overwrites a file Rigora did not m
   expect(ci.yaml?.match(/run: "pnpm run (\w+)"/g)).toEqual(['run: "pnpm run lint"', 'run: "pnpm run test"']);
 
   await expect(writeCi(root, "main", "other text")).rejects.toThrow("intussen gewijzigd");
+  // A project in a subfolder of its repository: GitHub would never read the file there.
+  const repo = mkdtempSync(join(tmpdir(), "rigora-ci-repo-"));
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  cpSync(root, join(repo, "site"), { recursive: true });
+  await expect(writeCi(join(repo, "site"), "main", ci.yaml!)).rejects.toThrow("dit project staat in site/");
+  expect(existsSync(join(repo, "site", ".github"))).toBe(false);
+
   await writeCi(root, "main", ci.yaml!);
   expect(readFileSync(join(root, ".github", "workflows", "rigora.yml"), "utf8")).toBe(ci.yaml);
   expect((await readCi(root)).state).toBe("synced");

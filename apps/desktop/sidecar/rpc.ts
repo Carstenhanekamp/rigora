@@ -1,5 +1,5 @@
 import { cachedRun, changedFiles, cloneRepo, createBranch, fetchedAt, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveNet, liveWeb, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, type Scanner, SCANNERS, secretOf, testKey } from "@rigora/adapters";
-import { addNote, buildIssues, fileOf, groupPackages, inboxKey, newMemoryFile, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
+import { addNote, buildIssues, fileOf, findApps, groupPackages, inboxKey, newMemoryFile, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, finishMove, markMoveStep, moveDns, planStaging, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove } from "@rigora/mcp";
 import { createDraft, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "@rigora/mcp";
@@ -157,6 +157,7 @@ function previewComponent(params: any) {
 }
 
 const methods: Record<string, Handler> = {
+  "project.apps": async (params) => findApps(String(params?.path ?? "")),
   "project.open": async (params, notify) => {
     const ticket = ++opens;
     const project = await readProject(String(params?.path ?? ""));

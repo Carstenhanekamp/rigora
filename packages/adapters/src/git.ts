@@ -266,5 +266,5 @@ export async function schemaFilesAt(root: string, ref: string): Promise<{ path: 
   const payload = found.split("\n").filter(Boolean).map((l) => l.slice(ref.length + 1));
   const prisma = (await git(root, ["-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", ref])).split("\n").filter((p) => prismaPath.test(p));
   const paths = [...payload, ...prisma].filter((p) => !p.split("/").some((part) => part === "node_modules" || part.startsWith(".")));
-  return Promise.all(paths.map(async (path) => ({ path, text: await git(root, ["show", `${ref}:${path}`]) })));
+  return Promise.all(paths.map(async (path) => ({ path, text: await git(root, ["show", `${ref}:./${path}`]) }))); // ./: from root, which can be a subfolder of the repository
 }

@@ -8,9 +8,11 @@ import { formatDataModel, readDataModel } from "./datamodel.ts";
 const orders = (extra = "") => `import type { CollectionConfig } from "payload";
 export default { slug: "orders", fields: [{ name: "customer", type: "relationship", relationTo: "customers" }, { name: "total", type: "number" }${extra}] } satisfies CollectionConfig;`;
 
-it("reads Prisma from disk, compares with a branch through git, and answers in short lines", async () => {
-  const root = mkdtempSync(join(tmpdir(), "rigora-db-"));
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+it.each(["", "site"])("reads Prisma from disk, compares with a branch through git, and answers in short lines (folder in the repository: %j)", async (folder) => {
+  const repo = mkdtempSync(join(tmpdir(), "rigora-db-"));
+  const root = join(repo, folder);
+  mkdirSync(root, { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe" });
   git("init", "-q", "-b", "main");
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "T");

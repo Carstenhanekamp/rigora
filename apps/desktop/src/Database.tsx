@@ -390,7 +390,7 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
                     variant="primary"
                     onPress={() => navigator.clipboard.writeText(promptFor(project.name, current.t)).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), () => setFailed("Kopiëren lukte niet."))}
                   >
-                    {copied ? "Gekopieerd" : "Vraag Claude om wijziging"}
+                    {copied ? "Gekopieerd" : "Kopieer opdracht"}
                   </Button>
                 </div>
               )}

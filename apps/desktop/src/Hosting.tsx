@@ -6,7 +6,7 @@ import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
 import { call } from "./sidecar.ts";
 import { StagingWizard } from "./StagingWizard.tsx";
-import { TaskChip, TaskDot, taskOf, useTasks } from "./Tasks.tsx";
+import { SendButton, TaskChip, TaskDot, taskOf, useTasks } from "./Tasks.tsx";
 
 type Load = { state: "loading" } | { state: "ready"; data: HostingOverview } | { state: "error"; message: string };
 
@@ -114,8 +114,7 @@ function DnsRows({ load }: { load: DnsRow[] | "loading" | { error: string } }) {
 }
 
 // A running move: five steps, each with its state and action. Every change is the user's click.
-function MoveSteps({ project, move, onData, onProblem }: { project: Project; move: NonNullable<HostingOverview["move"]>; onData: (d: HostingOverview) => void; onProblem: (p?: string) => void }) {
-  const tasks = useTasks(project);
+function MoveSteps({ project, move, tasks, onData, onProblem }: { project: Project; move: NonNullable<HostingOverview["move"]>; tasks: ReturnType<typeof useTasks>; onData: (d: HostingOverview) => void; onProblem: (p?: string) => void }) {
   const [busy, setBusy] = useState<string>();
   const [stopping, setStopping] = useState(false);
   const [dns, setDns] = useState<DnsRow[] | "loading" | { error: string }>("loading");
@@ -196,7 +195,7 @@ function MoveSteps({ project, move, onData, onProblem }: { project: Project; mov
 }
 
 // Verhuizen card (board Hosting): pick the new target, then the checklist.
-function MoveCard({ project, production, move, onData, onProblem }: { project: Project; production: HostingEnv; move?: HostingOverview["move"]; onData: (d: HostingOverview) => void; onProblem: (p?: string) => void }) {
+function MoveCard({ project, production, move, tasks, onData, onProblem }: { project: Project; tasks: ReturnType<typeof useTasks>; production: HostingEnv; move?: HostingOverview["move"]; onData: (d: HostingOverview) => void; onProblem: (p?: string) => void }) {
   const choices = (["vercel", "amplify", "vps", "homeserver"] as const).filter((t) => t !== production.target);
   const [to, setTo] = useState<HostTarget>(production.target === "vps" ? choices[0] : "vps");
   const [url, setUrl] = useState("");
@@ -219,7 +218,7 @@ function MoveCard({ project, production, move, onData, onProblem }: { project: P
         Verhuizen · {targetLabel[move?.from ?? production.target]} → {targetLabel[move?.to.target ?? to]}
       </h2>
       {move ? (
-        <MoveSteps project={project} move={move} onData={onData} onProblem={onProblem} />
+        <MoveSteps project={project} move={move} tasks={tasks} onData={onData} onProblem={onProblem} />
       ) : (
         <form onSubmit={start} className="mt-1.5 flex flex-col gap-2.5">
           <ol className="m-0 list-none p-0">
@@ -331,7 +330,7 @@ export function HostingPage({ project, requested }: { project: Project; requeste
   const [form, setForm] = useState<{ kind: EnvKind; target: HostTarget; branch: string; url: string }>(blank);
   const [busy, setBusy] = useState<"add" | "remove">();
   const [problem, setProblem] = useState<string>();
-  const [copied, setCopied] = useState(false);
+  const tasks = useTasks(project);
   const [wizard, setWizard] = useState(false);
   const [deploying, setDeploying] = useState(false);
 
@@ -363,6 +362,7 @@ export function HostingPage({ project, requested }: { project: Project; requeste
   const d = load.state === "ready" ? load.data : undefined;
   const current = d?.environments.find((e) => e.kind === selected) ?? d?.environments[0];
   const open = current?.ready.filter((r) => r.state === "error") ?? [];
+  const readyTask = current && taskOf(tasks.load, `hosting:ready:${current.kind}`);
   const stagingBranch = d?.environments.find((e) => e.kind === "staging")?.branch;
   const production = d?.environments.find((e) => e.kind === "production");
   useEffect(() => {
@@ -494,19 +494,12 @@ export function HostingPage({ project, requested }: { project: Project; requeste
                 ))}
               </ul>
               <div className="mt-3 flex flex-wrap gap-2">
-                {open.length > 0 && (
-                  <Button
-                    variant="primary"
-                    onPress={() =>
-                      navigator.clipboard.writeText(promptFor(project.name, current)).then(
-                        () => (setCopied(true), setTimeout(() => setCopied(false), 1500)),
-                        () => setProblem("Kopiëren lukte niet."),
-                      )
-                    }
-                  >
-                    {copied ? "Gekopieerd" : "Maak taken voor Claude"}
-                  </Button>
-                )}
+                {open.length > 0 &&
+                  (readyTask ? (
+                    <TaskChip task={readyTask} onRetry={tasks.retry} />
+                  ) : (
+                    <SendButton variant="primary" tasks={tasks} title={`${kindLabel[current.kind]} klaarmaken om uit te rollen`} prompt={() => promptFor(project.name, current)} issues={[`hosting:ready:${current.kind}`]} onFail={setProblem} />
+                  ))}
                 {current.deployment?.logUrl && <Button onPress={() => void openUrl(current.deployment!.logUrl!).catch((e) => setProblem(String(e)))}>Logs</Button>}
                 <Button
                   onPress={() => (
@@ -551,7 +544,7 @@ export function HostingPage({ project, requested }: { project: Project; requeste
                 <p className="m-0 mt-1.5 text-(length:--text-sm) text-fg-2">{d.github.state === "off" ? d.github.reason : "Geen uitrol gevonden op GitHub."}</p>
               )}
             </section>
-            {production && <MoveCard project={project} production={production} move={d.move} onData={(data) => setLoad({ state: "ready", data })} onProblem={setProblem} />}
+            {production && <MoveCard project={project} production={production} move={d.move} tasks={tasks} onData={(data) => setLoad({ state: "ready", data })} onProblem={setProblem} />}
           </aside>
         </div>
       )}

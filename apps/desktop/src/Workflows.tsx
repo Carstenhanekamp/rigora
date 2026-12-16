@@ -307,7 +307,7 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
                             )
                           }
                         >
-                          {copied ? "Gekopieerd" : "Fouten naar Claude"}
+                          {copied ? "Gekopieerd" : "Kopieer opdracht"}
                         </Button>
                       )}
                       {hasScripts && (

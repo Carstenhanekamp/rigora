@@ -4,7 +4,7 @@
 
 ## How a task moves
 
-1. **In wachtrij**: you click *Naar Claude* on an issue (Issues) or in the top bar (Overzicht, Issues). Rigora adds a task, copies a prompt that starts with `Rigora-taak <id>`, and starts Claude Code (below). Without Claude Code or Git the task waits: paste the prompt in Claude Code or Codex yourself.
+1. **In wachtrij**: you click *Naar Claude*, for example on an issue, a security finding or a findability problem, or in the top bar. The button says *Verstuurd* or makes place for the task's state. Rigora adds a task, copies a prompt that starts with `Rigora-taak <id>`, and starts Claude Code (below). Without Claude Code or Git the task waits: paste the prompt in Claude Code or Codex yourself. *Kopieer opdracht* on other screens makes no task: it only copies a prompt for you to finish or paste (decision 0080).
 2. **Bezig**: the AI tool calls `rigora_task` with `start` and its steps. Each finished step moves the progress bar.
 3. **Rigora controleert**: Claude is done and its pull request is a draft. Rigora runs the project's own checks on the branch (below). A tool you started yourself skips this step.
 4. **Klaar voor review**: the checks passed and Rigora marked the PR ready. The PR button opens it. Without a PR the task is *Klaar*.

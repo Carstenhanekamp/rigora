@@ -1,6 +1,7 @@
 import type { ComponentInfo, DomainCheck, FindIssue, GitOverview, Issue, Finding, MemoryItem } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { findabilityKey } from "./issueKeys.ts";
 import { UNFILLED } from "./memory.ts";
 import { writeJson } from "./write.ts";
 
@@ -72,7 +73,7 @@ type FindReport = { issues: FindIssue[]; site: string; checkedAt: number; named?
 // and an issue ignored on the first site stays ignored when a second is added.
 export const findabilityIssues = (r: FindReport): Issue[] =>
   r.issues.filter((i) => !i.screenOnly).map((i) => ({
-    key: r.named && !r.primary ? `findability:${new URL(r.site).host}:${i.rule}:${i.severity}` : `findability:${i.rule}:${i.severity}`,
+    key: findabilityKey(r, i),
     source: "findability",
     severity: i.severity,
     title: (r.named ? `${new URL(r.site).host}: ` : "") + (i.paths.length > 1 ? `${i.title} (${i.paths.length} pagina's)` : i.title),

@@ -16,7 +16,7 @@ Where each environment of the project runs (production, staging, previews), whet
 | Health-check-route | `/api/health` (or `healthz`, `status`) exists and answers 2xx on the environment's address |
 | Tunnel naar buiten | homeserver only: the address points to a Cloudflare Tunnel or Tailscale Funnel |
 
-- **Maak taken voor Claude** copies a prompt with what is missing. **Logs** opens the host's log page for the last deploy.
+- **Naar Claude** sends what is missing to Claude as a task and then shows its state (see [Taken bij Claude](../tasks.md)). **Logs** opens the host's log page for the last deploy.
 - **Laatste uitrol**: commit, time, address and the last state changes of the deploy.
 
 ## Staging instellen

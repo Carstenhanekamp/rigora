@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./slug": "./src/slug.ts"
+    "./slug": "./src/slug.ts",
+    "./issue-keys": "./src/issueKeys.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

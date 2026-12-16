@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
 import { readNotices, saveNotices } from "./notifications.ts";
+import { useBusy } from "./running.ts";
 import { call } from "./sidecar.ts";
 import { isOffline, staleText } from "./states.ts";
 
@@ -39,7 +40,10 @@ const regText = (c: DomainCheck) => (c.registration.state === "none" && !c.regis
 // Board Domeinen (4.6): per domain whether DNS, SSL, registration and mail are right. Only checks; never changes DNS.
 export function DomainsPage({ project, onChange }: { project: Project; onChange: () => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [busy, setBusy] = useState<"check" | "add" | "remove">();
+  const [own, setBusy] = useState<"check" | "add" | "remove">();
+  // A check from before the user came to this page: read its result, without starting a new one.
+  const checking = useBusy("domains.check", () => void (own || call<DomainsOverview | null>("domains.get").then((domains) => domains && setLoad({ state: "ready", domains }), () => {})));
+  const busy = own ?? (checking ? "check" : undefined);
   const [failed, setFailed] = useState<string>();
   const [stale, setStale] = useState<string>(); // a check failed; the last results stay (Verouderd)
   const [adding, setAdding] = useState(false);

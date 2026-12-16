@@ -205,6 +205,14 @@ export interface Issue {
   leaks?: Issue[]; // one package with its leaks as one row (plan 0050); key is the row's own
 }
 
+// Plan 0051: something that runs now. id: the RPC method, or "scan:" and the scanner; page: where the user follows it.
+export interface Activity {
+  id: string;
+  label: string;
+  page: string;
+  since: number; // ms
+}
+
 // Plan 0029: a task sent to Claude Code or Codex with "Naar Claude"; the client reports progress through rigora_task.
 // check: Rigora runs the project's checks on the branch; draft: something is open, the user is next (plan 0048).
 export type ClaudeTaskState = "queue" | "run" | "check" | "draft" | "pr" | "done" | "failed" | "stopped";

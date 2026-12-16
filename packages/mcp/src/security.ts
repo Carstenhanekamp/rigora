@@ -42,20 +42,27 @@ function nextRun(previous: SourceRun | undefined, source: SecuritySource, result
   return { source, ranAt, findings: result.findings, resolved: (previous?.findings ?? []).filter((f) => !keys.has(f.key)) };
 }
 
+// Tells the app which scanner starts; the answer is called when it ends. One place, so every way to scan is covered.
+let started: (root: string, scanner: Scanner) => () => void = () => () => {};
+export const onScan = (listener: typeof started) => void (started = listener);
+
 // Runs every installed scanner, side by side.
 export async function scanSecurity(root: string, exec?: Exec, paths: Partial<Record<Scanner, string | undefined>> = {}): Promise<SecurityOverview> {
-  const started = Date.now(); // a lockfile that changes during the scan is newer than the scan
+  const startedAt = Date.now(); // a lockfile that changes during the scan is newer than the scan
   const bins = SCANNERS.map((s) => [s, s in paths ? paths[s] : scannerPath(s)] as const).filter(([, bin]) => bin);
   if (!bins.length) throw new Error("Geen scanner geïnstalleerd. Installeer Semgrep CE, Gitleaks of OSV-Scanner en scan opnieuw.");
   await Promise.all(
     bins.map(async ([s, bin]) => {
-      const result = await runScanner(s, root, exec, bin).then(
-        (findings) => ({ findings }),
-        (e: Error) => ({ error: e.message }),
-      );
+      const end = started(root, s);
+      const result = await runScanner(s, root, exec, bin)
+        .then(
+          (findings) => ({ findings }),
+          (e: Error) => ({ error: e.message }),
+        )
+        .finally(end);
       // Saved per source: two scans can run at once (Semgrep takes minutes, a lockfile rescan seconds), and the one that started last counts.
       const previous = (await readRuns(root)).find((r) => r.source === s);
-      if ((previous?.ranAt ?? 0) <= started) await writeJson(cacheFile(root, s), nextRun(previous, s, result, started));
+      if ((previous?.ranAt ?? 0) <= startedAt) await writeJson(cacheFile(root, s), nextRun(previous, s, result, startedAt));
     }),
   );
   return readSecurity(root);

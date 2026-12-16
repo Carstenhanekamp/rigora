@@ -6,6 +6,7 @@ import { Mark } from "./Domains.tsx";
 import { openFile } from "./editor.ts";
 import { readKey } from "./keys.ts";
 import { ago } from "./Git.tsx";
+import { useBusy } from "./running.ts";
 import { call, on } from "./sidecar.ts";
 import { staleText } from "./states.ts";
 
@@ -791,7 +792,11 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
   useEffect(() => setAiFailed(undefined), [d?.site]); // an error belongs to the site it was tested for
   const r = d?.report && d.report.site === d.site ? d.report : undefined;
   const host = d?.site ? hostOf(d.site) : "";
-  const busy = !!d?.site && crawling.has(d.site);
+  // A crawl or AI test from before the user came to this page: show it, and read the result when it ends.
+  const reread = () => void call<FindabilityOverview | null>("findability.get", custom.current && shown.current ? { site: shown.current } : {}).then((data) => data && data.site === shown.current && setLoad({ state: "ready", data }), () => {});
+  const crawlsNow = useBusy("findability.check", () => running.current.size || reread());
+  const testsNow = useBusy("findability.aitest", () => testing || reread());
+  const busy = !!d?.site && (crawling.has(d.site) || (crawlsNow && !crawling.size));
   const onOpen = (file: string) => void openFile(project.path, file).catch((e) => setProblem(String(e)));
   const prompt = (i: FindIssue) =>
     [
@@ -805,7 +810,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
   // Nu testen: only on this click, since every answer costs the user money. The keys are read from the keychain here and passed along.
   const test = async () => {
     const site = d?.site;
-    if (!site || testing) return;
+    if (!site || testing || testsNow) return;
     setTesting({ site, done: 0, total: 0 });
     setAiFailed(undefined);
     try {
@@ -870,8 +875,8 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
         {r && tab === "ai" && (
           <>
             {!testing && aiBlocked && <span className="hidden max-w-[240px] truncate text-(length:--text-sm) text-fg-2 lg:inline">{aiBlocked}</span>}
-            <Button variant="primary" isDisabled={!!testing || !!aiBlocked} aria-label={aiBlocked ? `Nu testen: ${aiBlocked}` : undefined} onPress={test}>
-              {testing ? (testing.total ? `Testen… ${testing.done}/${testing.total}` : "Testen…") : "Nu testen"}
+            <Button variant="primary" isDisabled={!!testing || testsNow || !!aiBlocked} aria-label={aiBlocked ? `Nu testen: ${aiBlocked}` : undefined} onPress={test}>
+              {testing ? (testing.total ? `Testen… ${testing.done}/${testing.total}` : "Testen…") : testsNow ? "Testen…" : "Nu testen"}
             </Button>
           </>
         )}

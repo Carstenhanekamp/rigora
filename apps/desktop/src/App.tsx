@@ -12,9 +12,10 @@ import { applyAppearance, loadSettings, saveSettings } from "./appSettings.ts";
 import { openFile, openUrl } from "./editor.ts";
 import { parseMenu } from "./menu.ts";
 import { isMac, matchShortcut, shortcutLabel, type ShortcutId } from "./shortcuts.ts";
+import { runningText, useRunning } from "./running.ts";
 import { call, on } from "./sidecar.ts";
 import { keysOf } from "@rigora/mcp/task-prompt";
-import { tellRunOptions } from "./Tasks.tsx";
+import { progress, tellRunOptions, useTasks } from "./Tasks.tsx";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { BlogPage } from "./Blog.tsx";
 import { ContentPage } from "./Content.tsx";
@@ -352,6 +353,8 @@ export function App() {
   }, [index]);
 
   const project = state.status === "ready" ? state.project : undefined;
+  const activity = useRunning(project?.path);
+  const tasks = useTasks(project, false);
   useEffect(() => {
     const back = () => project && fetchGit();
     window.addEventListener("focus", back);
@@ -376,6 +379,16 @@ export function App() {
   const nav = groupNav(navItems.map((item) => ({ ...item, ...counts[item.id] })));
   const navigate = (id: string) => (setFocus(undefined), setMemoryFocus(undefined), setPending(undefined), setSettingsAt((s) => ({ n: s.n })), setPage(id));
   const projects = [...(project ? [{ path: project.path, name: project.name, current: true }] : []), ...recent.filter((r) => r.path !== project?.path)];
+
+  // Bezig (plan 0051): what the sidecar runs, and the task at Claude.
+  const running = !project
+    ? []
+    : [
+        ...activity.map((a) => ({ ...a, detail: runningText(a.since, now) })),
+        ...(tasks.load.state === "ready" ? tasks.load.tasks : [])
+          .filter((t) => t.state === "run" || t.state === "check")
+          .map((t) => ({ id: t.id, label: t.title, detail: t.state === "check" ? "Rigora controleert" : `Claude bezig · ${progress(t)}`, page: "issues" })),
+      ];
 
   // Shortcuts work everywhere in the window; Naar Claude presses the current screen's own top-bar button.
   const runShortcut = (id: ShortcutId) => {
@@ -468,6 +481,7 @@ export function App() {
         onNavigate={navigate}
         user={user}
         onSettings={() => navigate("settings")}
+        running={running.map((r) => ({ ...r, onPress: () => navigate(r.page) }))}
         status={project ? indexLine(index, now, refreshIndex) : undefined}
         search={{ onPress: () => (setQuery(""), setPalette("all")), shortcut: shortcutLabel("search") }}
       />

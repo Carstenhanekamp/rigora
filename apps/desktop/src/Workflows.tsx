@@ -3,6 +3,7 @@ import { Badge, Button, Dialog, ErrorLine, Panel, PanelSkeleton, PanelState, Top
 import { slugOf } from "@rigora/core/slug";
 import { useEffect, useState } from "react";
 import { NewDialog } from "./Memory.tsx";
+import { useBusy } from "./running.ts";
 import { call } from "./sidecar.ts";
 
 type Load = { state: "loading" } | { state: "ready"; data: WorkflowOverview } | { state: "error"; message: string };
@@ -37,7 +38,7 @@ const promptFor = (project: string, f: Feature) =>
 export function WorkflowsPage({ project, onEdit, onChange, requested }: { project: Project; onEdit: () => void; onChange: () => void; requested?: () => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [selected, setSelected] = useState<string>();
-  const [busy, setBusy] = useState<"run" | "sync">();
+  const [own, setBusy] = useState<"run" | "sync">();
   const [runningPlan, setRunningPlan] = useState<string>();
   const [failed, setFailed] = useState<string>();
   const [copied, setCopied] = useState(false);
@@ -52,6 +53,8 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
       (e) => setLoad({ state: "error", message: (e as Error).message }),
     );
   useEffect(() => void fetch(), []);
+  const checking = useBusy("workflow.run", () => void (own || fetch())); // checks from before the user came to this page
+  const busy = own ?? (checking ? "run" : undefined);
   const act = async (kind: "run" | "sync", method: string, params?: { plan: string }) => {
     setBusy(kind);
     setRunningPlan(params?.plan);

@@ -8,9 +8,10 @@ import { readBing, readFindability, readFindabilityReports, refreshFindability, 
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { addTask, checkTask, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, setRunOptions, startTask, syncPulls, taskFolder, stopTask } from "@rigora/mcp";
-import { claudeState, connectClient, isStale, leaksOutdated, loginClaude, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, writeCi, runChecksOnce, saveSteps, scanAgain, scanLeaks, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
+import { claudeState, connectClient, isStale, leaksOutdated, loginClaude, onScan, sourceName, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, writeCi, runChecksOnce, saveSteps, scanAgain, scanLeaks, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
+import { activityOf, begin, LONG, once, onActivity } from "./activity.ts";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
 import { securityNotices, taskNotice, watchNotices } from "./notices.ts";
 import { join } from "node:path";
@@ -165,6 +166,8 @@ const methods: Record<string, Handler> = {
       clearPreviews();
       startIndex(project.path, notify);
       onTaskEnd((_root, task) => (notify("notice", taskNotice(task)), notify("task.ended", { id: task.id }))); // Git shows the new branch and PR
+      onActivity((dir) => dir === root && notify("activity.changed", activityOf(dir)));
+      onScan((dir, s) => begin(dir, { id: `scan:${s}`, label: `${sourceName[s]}-scan`, page: "security" }));
       restartNotices(notify);
       void pickUpTasks(project.path).catch(() => {}); // tasks sent before the app was closed (plan 0033)
     } // else a newer open won the race
@@ -173,6 +176,7 @@ const methods: Record<string, Handler> = {
   // Onboarding (plan 0039): clone into parent/<repo name> with the user's own git access; the app then opens it.
   "project.clone": async (params) => cloneRepo(String(params?.url ?? ""), String(params?.parent ?? "")),
   "index.status": async () => status,
+  "activity.get": async () => activityOf(root), // Bezig (plan 0051)
   // Opnieuw indexeren: a new index and new file watchers, and nothing else of the open project starts over.
   "index.refresh": async (_params, notify) => (startIndex(projectRoot(), notify), true),
   "structure.get": async () => index?.structure() ?? null,
@@ -221,9 +225,9 @@ const methods: Record<string, Handler> = {
     return groupPackages(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(root)), await readIgnored(root)));
   },
   // Taken bij Claude (plan 0029, 0033): the app adds, starts Claude Code and stops; Claude reports through rigora_task.
-  "tasks.get": async (_params, notify) => {
+  "tasks.get": async (params, notify) => {
     if (!root) return [];
-    void checkPulls(root, notify).catch(() => {});
+    if (params?.pulls !== false) void checkPulls(root, notify).catch(() => {});
     return readTasks(root);
   },
   "tasks.add": async (params) => {
@@ -440,10 +444,8 @@ const methods: Record<string, Handler> = {
   },
   "security.scan": async (_params, notify) => {
     const dir = projectRoot();
-    const before = await readSecurity(dir);
-    const after = { ...(await scanSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
-    securityNotices(before, after, after.ignored).forEach((n) => notify("notice", n));
-    return after;
+    await scanned(dir, notify, scanSecurity);
+    return { ...(await readSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
   },
   "notices.set": async (params, notify) => {
     const next = { build: params?.build === true, domain: params?.domain === true };
@@ -565,7 +567,8 @@ export async function handleLine(line: string, notify: Notify = () => {}): Promi
     id = msg.id ?? null;
     const method = methods[msg.method];
     if (!method) return reply(id, { error: { code: -32601, message: `Unknown method: ${msg.method}` } });
-    const result = await method(msg.params, notify);
+    const run = () => method(msg.params, notify);
+    const result = await (root && msg.method in LONG ? once(root, msg.method, msg.params, run) : run());
     return msg.id === undefined ? undefined : reply(id, { result });
   } catch (error) {
     const parseError = error instanceof SyntaxError;

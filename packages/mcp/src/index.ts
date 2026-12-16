@@ -737,7 +737,7 @@ function recordCall(client: string, tool: string) {
 }
 
 export { claudeState, connectClient, loginClaude, mcpTools, readMcpOverview, readMcpTools } from "./clients.ts";
-export { AUDITS, formatSecurity, leaksOutdated, placeOf, readSecurity, reportFindings, scanAgain, scanLeaks, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
+export { AUDITS, formatSecurity, leaksOutdated, onScan, placeOf, readSecurity, reportFindings, scanAgain, scanLeaks, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { contentTargets, readContent, readRecord, readRecords, readSample, saveRecord } from "./content.ts";
 export { createDraft, formatBlog, formatPost, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "./blog.ts";

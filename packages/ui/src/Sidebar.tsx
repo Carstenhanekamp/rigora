@@ -26,6 +26,7 @@ export interface SidebarProps {
   user?: string;
   onSettings?: () => void; // the gear on the account card (board Instellingen)
   search?: { onPress: () => void; shortcut: string }; // the Zoeken field, opens the search palette
+  running?: { id: string; label: string; detail: string; onPress: () => void }[]; // what runs now, above the status card
   status?: { tone: "busy" | "ok" | "error"; text: string; detail?: string; title?: string; onPress?: () => void; action?: string }; // action: what a press does
 }
 
@@ -145,6 +146,20 @@ export function Sidebar(props: SidebarProps) {
           </NavGroup>
         ))}
       </nav>
+
+      {!!props.running?.length && (
+        <section aria-label="Bezig" className="flex max-h-40 shrink-0 flex-col overflow-y-auto rounded-(--radius-md) bg-inner p-1">
+          {props.running.map((r) => (
+            <button key={r.id} type="button" title={r.label} onClick={r.onPress} className="flex items-center gap-2.5 rounded-(--radius-sm) px-2 py-1.5 text-left outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4">
+              <span aria-hidden="true" className="orbit-dot size-2 shrink-0 rounded-full bg-tile" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-(length:--text-ui) font-medium">{r.label}</span>
+                <span className="block truncate text-(length:--text-sm) text-fg-2">{r.detail}</span>
+              </span>
+            </button>
+          ))}
+        </section>
+      )}
 
       {props.status && (
         <div role="status" title={props.status.title} className="group relative flex items-center gap-2.5 rounded-(--radius-md) bg-inner px-3 py-2.5">

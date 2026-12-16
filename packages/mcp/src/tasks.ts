@@ -28,6 +28,15 @@ export async function readTasks(root: string): Promise<ClaudeTask[]> {
   return all.filter((t) => OPEN.has(t.state) || t.state === "draft" || Date.now() - t.updated < WEEK); // finished tasks fade out after a week
 }
 
+// What the user still has to see. Gone by itself: a merge that is in the folder with nothing left for the deploy, and a failed
+// task whose issues all went along in a pull request that was merged after it failed.
+export const shownTasks = (tasks: ClaudeTask[]): ClaudeTask[] =>
+  tasks.filter((t) => {
+    if (t.state === "stopped") return false;
+    if (t.state === "failed") return !t.issues.length || !tasks.some((m) => m.merged && m.updated > t.updated && t.issues.every((i) => m.issues.includes(i)));
+    return !t.merged || !!t.behind || !!t.deploy?.length;
+  });
+
 const save = (root: string, tasks: ClaudeTask[]) => writeJson(tasksFile(root), tasks);
 // A lock older than 10 s was left by a process that died while writing.
 async function locked<T>(root: string, work: () => Promise<T>): Promise<T> {
@@ -79,8 +88,8 @@ async function stopOne(root: string, id: string): Promise<void> {
   const tasks = await readTasks(root);
   const task = tasks.find((t) => t.id === id);
   if (!task) throw new Error(`Geen taak ${id}`);
-  // Weghalen: also a failed task, a draft, a PR Rigora cannot follow, or a merge that never reaches the folder, so its issues can go to Claude again.
-  if (OPEN.has(task.state) || ["failed", "draft", "pr"].includes(task.state) || task.behind) Object.assign(task, { state: "stopped", updated: Date.now() });
+  // Weghalen: any other task, so the issues of one that did not get merged can go to Claude again.
+  if (task.state !== "stopped") Object.assign(task, { state: "stopped", updated: Date.now() });
   await save(root, tasks);
 }
 

@@ -750,7 +750,7 @@ export { connectVisitors, disconnectVisitors, formatVisitors, providerLabel, rea
 export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "./domains.ts";
 export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability, isFindStale, MAX_QUESTIONS, MAX_SITES, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sitesOf, sourcesOf, testAi } from "./findability.ts";
 export { addRecipe, formatPackages, installRecipe, projectRecipes, readPackages, RECIPES, retryExec } from "./packages.ts";
-export { addTask, formatTasks, readTasks, reportTask, retryTask, stopTask, taskPrompt } from "./tasks.ts";
+export { addTask, formatTasks, readTasks, reportTask, retryTask, shownTasks, stopTask, taskPrompt } from "./tasks.ts";
 export { syncPulls } from "./mergedTasks.ts";
 export { checkTask, killAllTasks, killTask, onTaskEnd, pickUpTasks, readTaskLog, setRunOptions, startTask, taskFolder } from "./runTask.ts";
 export { readMcpConfig, setDefaultProfile, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

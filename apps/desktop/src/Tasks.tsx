@@ -30,7 +30,7 @@ export function useTasks(project?: Project, pulls = true) {
     () =>
       call<ClaudeTask[]>("tasks.get", { pulls }).then(
         (tasks) => {
-          const next = tasks.filter((t) => t.state !== "stopped").sort((a, b) => orderOf(a) - orderOf(b) || b.updated - a.updated);
+          const next = [...tasks].sort((a, b) => orderOf(a) - orderOf(b) || b.updated - a.updated);
           // Same tasks: keep the old object, so the 3 s poll does not re-render the screen.
           setLoad((prev) => (prev.state === "ready" && JSON.stringify(prev.tasks) === JSON.stringify(next) ? prev : { state: "ready", tasks: next }));
         },
@@ -224,7 +224,7 @@ export function TasksSection({ load, onStop, onRetry, onCheck }: { load: TasksLo
               <span className="text-(length:--text-sm) whitespace-nowrap text-fg-2">{labelOf(t)}</span>
               <LogButton task={t} open={log === t.id} onToggle={() => setLog(log === t.id ? undefined : t.id)} />
               {(t.state === "run" || t.state === "queue" || t.state === "check") && act(t, "Stoppen", onStop)}
-              {(t.state === "failed" || t.state === "draft" || t.state === "pr" || t.behind) && act(t, "Weghalen", onStop)}
+              {["failed", "draft", "pr", "done"].includes(t.state) && act(t, "Weghalen", onStop)}
               {t.state === "failed" && act(t, "Opnieuw", onRetry)}
               {(t.state === "draft" || (t.state === "pr" && isOurs(t))) && act(t, "Opnieuw controleren", onCheck)}
               {t.pr && <PrButton pr={t.pr} />}

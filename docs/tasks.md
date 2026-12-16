@@ -9,7 +9,7 @@
 3. **Rigora controleert**: Claude is done and its pull request is a draft. Rigora runs the project's own checks on the branch (below). A tool you started yourself skips this step.
 4. **Klaar voor review**: the checks passed and Rigora marked the PR ready. The PR button opens it. Without a PR the task is *Klaar*.
 5. **Jij bent aan zet**: something is open, named on the task. The PR stays a draft. *Opnieuw controleren* runs the checks again after you worked on it; *Weghalen* clears the task and leaves the branch and the PR.
-6. **Gemerged**: on a screen that shows tasks (such as Overzicht and Issues), Rigora asks GitHub once a minute about their open pull requests. After a merge it runs `git fetch`, so the next task starts from the new main; your own folder does not change. Issues come from your folder, so until you pull the merge in, the task says *nog niet in je map* and its issues show *Gemerged*. After that Rigora runs the security scanners again, and what is left shows as open; Vindbaarheid and Domeinen follow at their own next check. A pull request you close without merging clears the task. *Weghalen* clears a task Rigora cannot follow, for example without `gh`.
+6. **Gemerged**: on a screen that shows tasks (such as Overzicht and Issues), Rigora asks GitHub once a minute about their open pull requests. After a merge it runs `git fetch`, so the next task starts from the new main; your own folder does not change. Issues come from your folder, so until you pull the merge in, the task says *nog niet in je map* and its issues show *Gemerged*. After that Rigora runs the security scanners again, and what is left shows as open; Vindbaarheid and Domeinen follow at their own next check. A pull request you close without merging clears the task. Then the task leaves the list by itself, unless it has points under *Voor de deploy*: it stays with those until *Weghalen*. *Weghalen* also clears a task Rigora cannot follow, for example without `gh`.
 7. **Mislukt**: the tool calls `rigora_task` with `failed` and the reason.
 
 ## What Rigora checks
@@ -58,7 +58,7 @@ An issue with a task shows *In wachtrij*, *Claude bezig*, *Rigora controleert*, 
 
 *Stoppen* marks a waiting or running task as stopped and ends the Claude Code that Rigora started. A tool you started yourself learns it at its next `rigora_task` call and stops. A task stays *In wachtrij* until the tool reports, so a tool without Rigora's MCP server never moves it: stop it yourself.
 
-Finished tasks disappear after a week, with their folder when nothing in it is uncommitted; files Git ignores, such as a `.env` you put there, go with it. *Jij bent aan zet* stays until you clear it. Tasks are kept on this computer only, in the cache folder, not in your repo.
+A failed task leaves the list when all its issues went along in a pull request that was merged later. Finished tasks disappear after a week, with their folder when nothing in it is uncommitted; files Git ignores, such as a `.env` you put there, go with it. *Jij bent aan zet* stays until you clear it. Tasks are kept on this computer only, in the cache folder, not in your repo.
 
 ## For AI tools
 

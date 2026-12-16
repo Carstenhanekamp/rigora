@@ -66,7 +66,7 @@ export function ComponentsPage({
             variant="primary"
             onPress={() => navigator.clipboard.writeText(promptFor(project.name, current, all)).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), console.error)}
           >
-            {copied ? "Gekopieerd" : "Naar Claude"}
+            {copied ? "Gekopieerd" : "Kopieer opdracht"}
           </Button>
         )}
       </TopBar>

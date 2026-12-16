@@ -101,7 +101,7 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
         )}
         {selected && (
           <Button variant="primary" onPress={() => ask("top")}>
-            {copied === "top" ? "Gekopieerd" : "Naar Claude"}
+            {copied === "top" ? "Gekopieerd" : "Kopieer opdracht"}
           </Button>
         )}
       </TopBar>
@@ -416,7 +416,7 @@ function Details({ structure, route, selected, projectPath, copied, onAsk }: { s
       <div className="mt-auto flex flex-wrap gap-2">
         {file && <Button onPress={() => openFile(projectPath, file).catch(console.error)}>Open in editor</Button>}
         <Button variant="primary" onPress={onAsk}>
-          {copied ? "Gekopieerd" : "Naar Claude"}
+          {copied ? "Gekopieerd" : "Kopieer opdracht"}
         </Button>
       </div>
     </aside>

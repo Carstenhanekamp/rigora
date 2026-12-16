@@ -1,10 +1,10 @@
 import type { CiLog, Issue, IssueArea, Project } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
 import { call } from "./sidecar.ts";
-import { packageTaskOf, TaskChip, TasksSection, taskOf, useTasks, whyNot } from "./Tasks.tsx";
+import { packageTaskOf, SendButton, TaskChip, TasksSection, taskOf, useTasks, whyNot } from "./Tasks.tsx";
 import { isPackageIssue, keysOf, promptData } from "@rigora/mcp/task-prompt";
 
 const BATCH = 20;
@@ -57,13 +57,17 @@ export function SeverityIcon({ severity }: { severity: Issue["severity"] }) {
   );
 }
 
-// A button that is off says why: on hover, and as text for a screen reader. The button itself gets no hover while it is off.
-function WithWhy({ why, children }: { why?: string; children: ReactNode }) {
+// All packages with known leaks in one task, also those of a failed one. Also on Beveiliging.
+export function PackagesButton({ project, issues, tasks, onFail }: { project: string; issues: Issue[]; tasks: ReturnType<typeof useTasks>; onFail: (message?: string) => void }) {
+  const leaky = issues.filter((i) => !i.ignored && isPackageIssue(i.key));
+  if (!leaky.length || tasks.load.state !== "ready") return null;
+  const packages = batchOf(leaky.filter((i) => (taskOf(tasks.load, keysOf(i))?.state ?? "failed") === "failed"));
+  const running = packageTaskOf(tasks.load);
+  const why = running ? (running.pr ? "De pull request voor de pakketten staat nog open." : "Claude is al met de pakketten bezig.") : !packages.length ? whyNot(tasks.load, leaky.flatMap(keysOf)) : undefined;
   return (
-    <span title={why} className={why ? "[&_button]:pointer-events-none" : undefined}>
-      {children}
-      {why && <span className="sr-only">{why}</span>}
-    </span>
+    <SendButton tasks={tasks} title="Pakketten bijwerken" prompt={() => issuesPrompt(project, packages)} issues={packages.flatMap(keysOf)} why={why} onFail={onFail}>
+      Pakketten bijwerken
+    </SendButton>
   );
 }
 
@@ -84,7 +88,6 @@ export function IssuesPage({
   const [tab, setTab] = useState<"open" | "ignored">("open");
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [failed, setFailed] = useState<{ key: string; message: string }>();
-  const [copied, setCopied] = useState(false);
   const [sendFailed, setSendFailed] = useState<string>();
   const [log, setLog] = useState<LogLoad>();
   const [leaks, setLeaks] = useState<string>();
@@ -98,19 +101,7 @@ export function IssuesPage({
   const codeErrors = code.filter((i) => i.severity === "error");
   const toClaude = batchOf(free(codeErrors.length ? codeErrors : code));
   const codeWhy = !toClaude.length ? whyNot(tasks.load, (codeErrors.length ? codeErrors : code).map((i) => i.key)) : undefined;
-  // All packages in one task, also those of a failed one.
-  const leaky = open.filter((i) => isPackageIssue(i.key));
-  const packages = batchOf(leaky.filter((i) => (taskOf(tasks.load, keysOf(i))?.state ?? "failed") === "failed"));
-  const packageTask = packageTaskOf(tasks.load);
-  const packagesWhy = packageTask ? (packageTask.pr ? "De pull request voor de pakketten staat nog open." : "Claude is al met de pakketten bezig.") : !packages.length ? whyNot(tasks.load, leaky.flatMap(keysOf)) : undefined;
   const groups = tab === "open" ? ([["Fouten", errors], ["Waarschuwingen", open.filter((i) => i.severity === "warning")]] as const) : ([["Genegeerd", ignored]] as const);
-
-  // Naar Claude: a task in the queue, and its prompt on the clipboard.
-  const send = (title: string, list: Issue[]) =>
-    tasks.send(title, issuesPrompt(project.name, list), list.flatMap(keysOf)).then(
-      () => (setSendFailed(undefined), setCopied(true), setTimeout(() => setCopied(false), 1500)),
-      (error: Error) => setSendFailed(error.message),
-    );
 
   // Bouwlog: one open at a time, read on the click (plan 0030).
   const showLog = (i: Issue) => {
@@ -145,23 +136,19 @@ export function IssuesPage({
             ]}
           />
         )}
-        {!!leaky.length && tasks.load.state === "ready" && (
-          <WithWhy why={packagesWhy}>
-            <Button isDisabled={!!packagesWhy || tasks.sending} onPress={() => send(sendTitle(packages, "", ""), packages)}>
-              Pakketten bijwerken
-            </Button>
-          </WithWhy>
-        )}
+        <PackagesButton project={project.name} issues={open} tasks={tasks} onFail={setSendFailed} />
         {load.state === "ready" && (
-          <WithWhy why={codeWhy}>
-            <Button
-              variant="primary"
-              isDisabled={!toClaude.length || tasks.sending}
-              onPress={() => send(sendTitle(toClaude, codeErrors.length ? "Fout" : "Issue", codeErrors.length ? "fouten" : "issues"), toClaude)}
-            >
-              {copied ? "Gekopieerd" : "Fouten naar Claude"}
-            </Button>
-          </WithWhy>
+          <SendButton
+            variant="primary"
+            tasks={tasks}
+            title={sendTitle(toClaude, codeErrors.length ? "Fout" : "Issue", codeErrors.length ? "fouten" : "issues")}
+            prompt={() => issuesPrompt(project.name, toClaude)}
+            issues={toClaude.flatMap(keysOf)}
+            why={codeWhy}
+            onFail={setSendFailed}
+          >
+            Fouten naar Claude
+          </SendButton>
         )}
       </TopBar>
       {load.state === "loading" ? (
@@ -245,9 +232,7 @@ export function IssuesPage({
                         (task ? (
                           <TaskChip task={task} onRetry={i.leaks ? undefined : tasks.retry} />
                         ) : i.leaks ? null : (
-                          <Button variant="primary" className="min-w-26" aria-label={`Naar Claude: ${i.title}`} isDisabled={tasks.sending} onPress={() => send(i.title, [i])}>
-                            Naar Claude
-                          </Button>
+                          <SendButton variant="primary" className="min-w-26" aria-label={`Naar Claude: ${i.title}`} tasks={tasks} title={i.title} prompt={() => issuesPrompt(project.name, [i])} issues={keysOf(i)} onFail={setSendFailed} />
                         ))}
                       <Button variant="ghost" aria-label={`${i.ignored ? "Terugzetten" : "Negeren"}: ${i.title}`} isDisabled={busy.has(i.key)} onPress={() => toggle(i)}>
                         {i.ignored ? "Terugzetten" : "Negeren"}

@@ -401,11 +401,11 @@ export function App() {
           .map((t) => ({ id: t.id, label: t.title, detail: t.state === "check" ? "controle" : progress(t), page: "issues" })),
       ];
 
-  // Shortcuts work everywhere in the window; Naar Claude presses the current screen's own top-bar button.
+  // Shortcuts work everywhere in the window; Naar Claude presses the current screen's own top-bar button, also one that only copies.
   const runShortcut = (id: ShortcutId) => {
     if (id === "search" || id === "project") (setQuery(""), setPalette(id === "search" ? "all" : "projects"));
     else if (id === "settings") navigate("settings");
-    else if (!document.querySelector('[role="dialog"]')) [...document.querySelectorAll<HTMLButtonElement>("main header button")].find((b) => !b.disabled && /naar claude$/i.test(b.textContent?.trim() ?? ""))?.click();
+    else if (!document.querySelector('[role="dialog"]')) [...document.querySelectorAll<HTMLButtonElement>("main header button")].find((b) => !b.disabled && /(naar claude|kopieer opdracht)$/i.test(b.textContent?.trim() ?? ""))?.click();
   };
   // The macOS menu bar (plan 0040): each item runs the same code as its shortcut or button.
   const runMenu = (id: string) => {
@@ -581,7 +581,7 @@ export function App() {
             onDone={() => setPage("workflows")}
           />
         ) : project && page === "security" ? (
-          <SecurityPage key={project.path} project={project} onChange={fetchIssues} requested={pending === "scan" ? () => setPending(undefined) : undefined} />
+          <SecurityPage key={project.path} project={project} issues={issues.state === "ready" ? issues.issues : []} onChange={fetchIssues} requested={pending === "scan" ? () => setPending(undefined) : undefined} />
         ) : project && page === "hosting" ? (
           <HostingPage key={project.path} project={project} requested={pending === "deploy" ? () => setPending(undefined) : undefined} />
         ) : project && page === "domains" ? (

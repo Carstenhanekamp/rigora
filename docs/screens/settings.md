@@ -20,7 +20,7 @@ Algemeen, Weergave and AI-tools are stored per computer in the app's own storage
 |---|---|
 | ⌘K | Search: screens, recent projects, and the open project's routes, components and open issues. Also the *Zoeken* field in the sidebar. |
 | ⌘P | Project wisselen: the same search over recent projects, plus *Project openen…* |
-| ⌘⇧C | Naar Claude: presses the *Naar Claude* button in the current screen's top bar, if it has one |
+| ⌘⇧C | Naar Claude: presses the *Naar Claude* button in the current screen's top bar, or *Kopieer opdracht* on Componenten and Structuur |
 | ⌘, | Instellingen |
 
 On macOS these keys belong to the menu bar, which has a few more (⌘N, ⌘O, ⌘E, ⌘1 to ⌘4, ⌘⇧I, ⌘/): see [the menu bar](../menu.md).

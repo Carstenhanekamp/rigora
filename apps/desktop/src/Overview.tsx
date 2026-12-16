@@ -8,7 +8,7 @@ import { targetLabel } from "./Hosting.tsx";
 import { batchOf, issuesPrompt, sendTitle, placeOf, SeverityIcon, type IssuesLoad } from "./Issues.tsx";
 import { profileLabel } from "./Mcp.tsx";
 import { call } from "./sidecar.ts";
-import { packageTaskOf, TaskChip, TasksCard, taskOf, useTasks } from "./Tasks.tsx";
+import { packageTaskOf, SendButton, TaskChip, TasksCard, taskOf, useTasks, whyNot } from "./Tasks.tsx";
 import { keysOf } from "@rigora/mcp/task-prompt";
 
 const DAYS = 14;
@@ -36,7 +36,6 @@ export function OverviewPage({
   const summary = index?.state === "ready" ? index.summary : undefined;
   const overview = git.state === "ready" ? git.git : undefined;
   const open = issues.state === "ready" ? issues.issues.filter((i) => !i.ignored) : [];
-  const [copied, setCopied] = useState(false);
   const tasks = useTasks(project);
   const [sendFailed, setSendFailed] = useState<string>();
   // Light calls: the tools and hosts from the project's settings; Claude Code's CLI is asked at most once a minute.
@@ -72,20 +71,15 @@ export function OverviewPage({
       <TopBar crumbs={[project.name, "Overzicht"]} detail={detail || undefined}>
         {claude && <Badge tone="live">Claude Code verbonden</Badge>}
         <Button onPress={() => (setOpenFailed(undefined), openFile(project.path, "").catch((e) => setOpenFailed(String(e))))}>Open in editor</Button>
-        <Button
+        <SendButton
           variant="primary"
-          isDisabled={!toClaude.length || tasks.sending}
-          onPress={() =>
-            tasks
-              .send(sendTitle(toClaude, "Issue", "issues"), issuesPrompt(project.name, toClaude), toClaude.flatMap(keysOf))
-              .then(
-                () => (setSendFailed(undefined), setCopied(true), setTimeout(() => setCopied(false), 1500)),
-                (error: Error) => setSendFailed(error.message),
-              )
-          }
-        >
-          {copied ? "Gekopieerd" : "Naar Claude"}
-        </Button>
+          tasks={tasks}
+          title={sendTitle(toClaude, "Issue", "issues")}
+          prompt={() => issuesPrompt(project.name, toClaude)}
+          issues={toClaude.flatMap(keysOf)}
+          why={toClaude.length ? undefined : whyNot(tasks.load, open.flatMap(keysOf))}
+          onFail={setSendFailed}
+        />
       </TopBar>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
         {openFailed && (

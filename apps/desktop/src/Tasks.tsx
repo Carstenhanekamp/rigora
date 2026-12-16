@@ -1,6 +1,6 @@
 import type { ClaudeTask, Project, TaskCheck } from "@rigora/protocol";
 import { Button, PanelSkeleton } from "@rigora/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { claudeLink, continuePrompt, isOurs, isPackageIssue, isPackageTask, newTaskId, taskPrompt } from "@rigora/mcp/task-prompt";
 import { loadSettings } from "./appSettings.ts";
 import { openClaude, openUrl } from "./editor.ts";
@@ -43,15 +43,14 @@ export function useTasks(project?: Project, pulls = true) {
     const timer = setInterval(refresh, POLL);
     return () => clearInterval(timer);
   }, [project?.path, refresh]);
-  // Copies the prompt first, still inside the click (WebKit only allows that), then adds the task.
+  // Copies the prompt too, still inside the click (WebKit only allows that): without Claude Code the user pastes it.
+  // A copy that fails does not hold the task back.
   const [sending, setSending] = useState(false);
   const send = async (title: string, prompt: string, issues: string[] = []) => {
     const id = newTaskId();
     setSending(true);
     try {
-      await navigator.clipboard.writeText(taskPrompt({ id, prompt })).catch(() => {
-        throw new Error("Kopiëren lukte niet. Probeer het opnieuw.");
-      });
+      await navigator.clipboard.writeText(taskPrompt({ id, prompt })).catch(() => {});
       await call<ClaudeTask>("tasks.add", { id, title, prompt, issues });
       await refresh();
     } finally {
@@ -98,6 +97,53 @@ export function TaskChip({ task, onRetry }: { task: ClaudeTask; onRetry?: (id: s
       <TaskDot state={task.state} />
       {chipLabel[task.state]}
     </span>
+  );
+}
+
+// A button that is off says why: on hover, and as text for a screen reader. The button itself gets no hover while it is off.
+function WithWhy({ why, children }: { why?: string; children: ReactNode }) {
+  return (
+    <span title={why} className={why ? "[&_button]:pointer-events-none" : undefined}>
+      {children}
+      {why && <span className="sr-only">{why}</span>}
+    </span>
+  );
+}
+
+// Naar Claude: always a task that Rigora starts, and Verstuurd when it is in the queue. A button that only copies says Kopieer opdracht (decision 0080).
+export function SendButton({
+  tasks,
+  title,
+  prompt,
+  issues,
+  why,
+  onFail,
+  children = "Naar Claude",
+  ...button
+}: {
+  tasks: Pick<ReturnType<typeof useTasks>, "load" | "send" | "sending">; // still loading: off, or what Claude already has is sent twice
+  title: string;
+  prompt: () => string;
+  issues: string[];
+  why?: string;
+  onFail: (message?: string) => void;
+  children?: string;
+  variant?: "primary" | "secondary";
+  className?: string;
+  "aria-label"?: string;
+}) {
+  const [sent, setSent] = useState(false);
+  const send = () =>
+    tasks.send(title, prompt(), issues).then(
+      () => (onFail(), setSent(true), setTimeout(() => setSent(false), 1500)),
+      (error: Error) => onFail(error.message),
+    );
+  return (
+    <WithWhy why={why}>
+      <Button {...button} isDisabled={!!why || tasks.sending || tasks.load.state === "loading"} onPress={send}>
+        {sent ? "Verstuurd" : children}
+      </Button>
+    </WithWhy>
   );
 }
 

@@ -12,6 +12,14 @@ export interface Project {
   fileCount: number;
 }
 
+// A Next.js app in a subfolder of the folder that was opened (plan 0054). folder: relative to that folder.
+export interface AppFolder {
+  path: string;
+  folder: string;
+  name: string;
+  payload: boolean;
+}
+
 // Project index (plan 0002). Paths are relative to the project and use `/`.
 export interface Component {
   name: string;
@@ -380,7 +388,7 @@ export interface WorkflowOverview {
   features: Feature[];
   skills: { name: string; path: string; description: string; off?: true }[];
   agents: "synced" | "outdated" | "missing"; // the workflow block in AGENTS.md
-  ci: { state: "synced" | "differs" | "missing" | "foreign"; yaml?: string }; // .github/workflows/rigora.yml; foreign: not made by Rigora; no yaml without check scripts
+  ci: { state: "synced" | "differs" | "missing" | "foreign"; path: string; yaml?: string }; // path: in the repository; foreign: not made by Rigora; no yaml without check scripts
 }
 
 // Werkwijze bewerken (4.3): one step is one skill folder, parsed into fields.

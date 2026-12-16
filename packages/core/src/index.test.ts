@@ -1,8 +1,8 @@
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { readProject } from "./index.ts";
+import { findApps, readProject } from "./index.ts";
 
 const fixture = join(import.meta.dirname, "..", "..", "..", "fixtures", "example-shop");
 
@@ -52,5 +52,47 @@ describe("readProject", () => {
 
   it("fails on a path that is not a folder", async () => {
     await expect(readProject(join(fixture, "package.json"))).rejects.toThrow("Not a folder");
+  });
+});
+
+describe("findApps", () => {
+  let tmp: string;
+  afterEach(() => rm(tmp, { recursive: true, force: true }));
+  const make = async (files: Record<string, unknown>) => {
+    tmp = await mkdtemp(join(tmpdir(), "rigora-apps-"));
+    for (const [file, body] of Object.entries(files)) {
+      await mkdir(dirname(join(tmp, file)), { recursive: true });
+      await writeFile(join(tmp, file), typeof body === "string" ? body : JSON.stringify(body));
+    }
+    return tmp;
+  };
+  const next = { dependencies: { next: "16" } };
+
+  it("finds the website in a subfolder", async () => {
+    const root = await make({ "HANDOFF.md": "", "site/package.json": { name: "shop", dependencies: { next: "16", payload: "3" } }, "site/demo/package.json": next });
+    expect(await findApps(root)).toEqual([{ path: join(root, "site"), folder: "site", name: "shop", payload: true }]);
+  });
+
+  it("finds several, two folders deep, and skips what is no app", async () => {
+    const root = await make({
+      "package.json": { scripts: { dev: "concurrently" } },
+      "web/package.json": next,
+      "apps/admin/package.json": next,
+      "a/b/c/package.json": next,
+      "api/package.json": { dependencies: { express: "5" } },
+      "broken/package.json": "{",
+      "node_modules/x/package.json": next,
+      ".claude/x/package.json": next,
+    });
+    expect((await findApps(root)).map((a) => [a.folder, a.name])).toEqual([[join("apps", "admin"), "admin"], ["web", "web"]]);
+  });
+
+  it.each([
+    ["a Next.js app", { "package.json": next }],
+    ["an app with another framework", { "package.json": { devDependencies: { vite: "8" } } }],
+    ["an npm monorepo", { "package.json": { workspaces: ["apps/*"] } }],
+    ["a pnpm monorepo", { "package.json": {}, "pnpm-workspace.yaml": "packages: [apps/*]" }],
+  ])("leaves %s as it is", async (_name, files) => {
+    expect(await findApps(await make({ ...files, "apps/web/package.json": next }))).toEqual([]);
   });
 });

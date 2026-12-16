@@ -119,7 +119,10 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
         )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5">
-        <span className="whitespace-nowrap">CI-bestand</span>
+        <span>
+          CI-bestand
+          {!d.ci.yaml && <span className="block text-(length:--text-sm) text-fg-2">{d.skills.length ? "Checken en Testen hebben geen script uit package.json" : "Sla eerst de stappen op"}</span>}
+        </span>
         <span className="flex items-center gap-2">
           <Badge tone={d.ci.state === "synced" ? "live" : d.ci.state === "foreign" ? "neutral" : "warning"}>{ciLabel[d.ci.state]}</Badge>
           {d.ci.yaml && d.ci.state !== "synced" && (
@@ -174,7 +177,7 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
       )}
       {d?.ci.yaml && (
         <Dialog title={d.ci.state === "missing" ? "CI-bestand maken" : d.ci.state === "differs" ? "CI-bestand bijwerken" : "CI-bestand"} isOpen={ciOpen} isBusy={ciBusy} onClose={() => setCiOpen(false)}>
-          <p className={`mt-2 mb-0 text-(length:--text-sm) text-fg-2 ${mono}`}>.github/workflows/rigora.yml</p>
+          <p className={`mt-2 mb-0 text-(length:--text-sm) text-fg-2 ${mono}`}>{d.ci.path}</p>
           <pre className={`m-0 mt-2 max-h-[50vh] overflow-auto rounded-(--radius-sm) bg-surface p-2 text-(length:--text-xs) ${mono}`}>{d.ci.yaml}</pre>
           {d.ci.state === "foreign" && <p className="mt-2 mb-0 text-fg-2">Dit bestand is niet door Rigora gemaakt. Rigora overschrijft het niet.</p>}
           {ciError && <ErrorLine className="mt-2">{ciError}</ErrorLine>}

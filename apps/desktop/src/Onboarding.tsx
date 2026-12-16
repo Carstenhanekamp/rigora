@@ -22,7 +22,8 @@ const check = (
 
 export function Onboarding({ start, state, index, onOpen, onDone }: { start: Step; state: State; index?: IndexStatus; onOpen: (path: string) => Promise<void>; onDone: () => void }) {
   const [step, setStep] = useState<Step>(start);
-  const [picked, setPicked] = useState(false); // a project opened in this flow, not one that was already open
+  const [before] = useState(state);
+  const picked = state !== before; // a project opened in this flow, not one that was already open
   const project = state.status === "ready" ? state.project : undefined;
   // Back from the step the onboarding was opened at (Project toevoegen… in the switcher) closes it.
   const back = () => (step === start ? onDone() : setStep((step - 1) as Step));
@@ -46,7 +47,7 @@ export function Onboarding({ start, state, index, onOpen, onDone }: { start: Ste
           {step === 1 ? (
             <StartStep />
           ) : step === 2 ? (
-            <ProjectStep state={state} picked={picked} onOpen={(path) => (setPicked(true), onOpen(path))} />
+            <ProjectStep state={state} picked={picked} onOpen={onOpen} />
           ) : step === 3 && project ? (
             <ToolsStep key={project.path} />
           ) : (

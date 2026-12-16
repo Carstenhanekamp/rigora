@@ -26,6 +26,8 @@ No profile turns on more than 15 tools (decision 0068). `rigora_blog_draft` writ
 
 The profile and the switches are stored in `.rigora/config.json` under `mcp`, so the whole team shares them through Git. An AI tool picks up a change the next time it starts the MCP server. `RIGORA_PROFILE=ship rigora mcp` overrides the profile for one client.
 
+Started in a folder that is no app itself, with one Next.js app in a subfolder, the server uses that subfolder, the same as the app does (decision 0078).
+
 ## Connecting
 
 Rigora uses each tool's own CLI (decision 0012):

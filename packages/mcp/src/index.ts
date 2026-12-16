@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
 import { API_KEYS, keyName, liveWeb, readCiLog, readGitOverview, readKeychain } from "@rigora/adapters";
-import { buildIssues, groupPackages, logDecision, readIgnored, readMemory, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
+import { buildIssues, findApps, groupPackages, logDecision, readIgnored, readMemory, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -721,7 +721,10 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
 export async function startMcpServer(folder = process.argv[3]): Promise<void> {
   // A folder that is not there (or Cursor's ${workspaceFolder} left as is) must not quietly become another project.
   if (folder && !existsSync(folder)) throw new Error(`rigora mcp: folder not found: ${folder}`);
-  const cwd = folder ?? process.env.INIT_CWD ?? process.cwd();
+  const started = folder ?? process.env.INIT_CWD ?? process.cwd();
+  // The same folder as the app opens (decision 0078), so tasks, memory and settings match. Several apps: the tools take a path.
+  const apps = await findApps(started).catch(() => []);
+  const cwd = apps.length === 1 ? apps[0].path : started;
   const active = activeTools(await readMcpConfig(cwd));
   await createMcpServer(cwd, readGitOverview, active, await memoryInstructions(cwd)).connect(new StdioServerTransport());
 }

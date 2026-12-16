@@ -1,35 +1,29 @@
 import { blogChecks, blogScore } from "@rigora/mcp/blog-checks";
-import { payloadKeyName } from "@rigora/mcp/blog-key";
 import { needsTitle } from "@rigora/mcp/blog-templates";
-import type { Blog, BlogCheck, BlogChoice, BlogExtra, BlogExtraValue, BlogFields, BlogMedia, BlogPost, BlogPostDetail, BlogRef, BlogTemplate, IndexStatus, Project, Structure, StructureRoute } from "@rigora/protocol";
-import { Badge, Button, Dialog, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import type { Blog, BlogCheck, BlogChoice, BlogExtra, BlogExtraValue, BlogFields, BlogMedia, BlogPost, BlogPostDetail, BlogRef, BlogTemplate, Collection, ContentTarget, IndexStatus, Project, Structure, StructureRoute } from "@rigora/protocol";
+import { Badge, Button, Dialog, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openUrl } from "./editor.ts";
+import { keyName, placeOf, remember, storedLogin, type Target, targetLabel, trusted } from "./payloadPlace.ts";
+import { PlaceSwitch, TrustPlace } from "./PlaceSwitch.tsx";
 import { call } from "./sidecar.ts";
 import { StartDevServer } from "./StartDevServer.tsx";
-import { TaskChip, taskOf, useTasks } from "./Tasks.tsx";
+import { SendButton, TaskChip, taskOf, useTasks } from "./Tasks.tsx";
 import { promptData } from "@rigora/mcp/task-prompt";
 
 export type Secret = { email: string; password: string } | { apiKey: string };
 type Load = { state: "loading" } | { state: "ready"; blog: Blog } | { state: "error"; message: string };
+type Access = { target: ContentTarget; url: string; secret: Secret }; // sent with every call: the place, and the login given for it
 type Draft = { fields: BlogFields; base: string }; // an edit and the post's updatedAt it started from
 
-// Unsaved edits per project and post survive a page switch (not a restart).
+// Unsaved edits per project, place and post survive a page switch (not a restart).
 const drafts = new Map<string, Draft>();
 
 const card = "rounded-(--radius-md) border border-line bg-bg";
 const mono = "font-(family-name:--font-mono)";
 const input = "h-(--size-input) w-full rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4";
 const label = "mb-1 block text-(length:--text-sm) font-medium text-fg-2";
-const readSecret = async (project: Project): Promise<Secret | undefined> => {
-  const stored = await invoke<string | null>("secret_get", { name: await payloadKeyName(project.path) });
-  try {
-    return stored ? (JSON.parse(stored) as Secret) : undefined;
-  } catch {
-    return undefined; // not ours: sign in again
-  }
-};
 const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short" }) : "");
 const time = (iso: string) => new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
 const words = (s: string) => (s.replace(/<!--.*?-->/g, "").match(/\S+/g) ?? []).length;
@@ -68,10 +62,23 @@ export const draftPrompt = (project: string, collection: string, posts: BlogPost
     "Publiceer niets: publiceren is een klik in Rigora.",
   ].join("\n");
 
-// Board Blog (5.4): the posts of the project's own Payload, edited through its running dev server.
-export function BlogPage({ project, index }: { project: Project; index?: IndexStatus }) {
+// Blog laten maken door Claude: the posts collection the Blog screen looks for, and its pages, as a pull request.
+export const setupPrompt = (project: string, collections: string[]) =>
+  [
+    `Maak een blog voor ${data(project, 80)} in de bestaande Payload. Collecties nu: ${collections.map((c) => data(c, 64)).join(", ")}.`,
+    "- Collectie `posts`, met drafts aan: title (text), slug (text, uniek), excerpt (textarea), content (richText), publishedAt (date), een group meta met description (textarea) en een upload heroImage naar de bestaande media-collectie, als die er is. Volg de opbouw, labels en toegangsregels van de bestaande collecties; bezoekers lezen alleen gepubliceerde posts.",
+    "- Neem de collectie op in de Payload-config, werk de gegenereerde types bij en maak een migratie als het project met migraties werkt.",
+    "- Pagina's `/blog` (nieuwste eerst, met een nette lege staat) en `/blog/[slug]`, in de stijl en met de componenten van de site, met titel, meta-description en Article-schema per post. Alleen posts met `_status` gelijk aan `published` zijn zichtbaar.",
+    "- Zet de blog in de navigatie en, als die er is, in de sitemap.",
+    "Maak geen voorbeeldposts in een database en publiceer of deploy niets: de gebruiker bekijkt je pull request.",
+  ].join("\n");
+
+// Board Blog (5.4): the posts of the project's own Payload, on its dev server, production or staging (decision 0081).
+export function BlogPage({ project, index, onContent }: { project: Project; index?: IndexStatus; onContent: () => void }) {
+  const [targets, setTargets] = useState<Target[]>();
+  const [target, setTarget] = useState<ContentTarget>(placeOf(project));
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [secret, setSecret] = useState<Secret>();
+  const [access, setAccess] = useState<Access>();
   const [selected, setSelected] = useState<string>();
   const [posts, setPosts] = useState<Record<string, BlogPostDetail>>({});
   const [failed, setFailed] = useState<string>();
@@ -80,31 +87,63 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
   const [creating, setCreating] = useState(false);
   const [keychain, setKeychain] = useState<string>(); // a keychain error: the sign-in form shows it
   const [routes, setRoutes] = useState<StructureRoute[]>([]);
+  const [collections, setCollections] = useState<Collection[]>([]);
   const [choices, setChoices] = useState<Record<string, BlogChoice[]>>();
   const [choicesFailed, setChoicesFailed] = useState<string>();
   const tasks = useTasks(project);
   const ticket = useRef(0);
+  const answered = useRef(false); // the place switch waits for the first answer: without a blog there is nothing to switch
+  answered.current ||= load.state !== "loading";
   const ready = index?.state === "ready";
 
-  const fetchBlog = async () => {
+  const here = targets?.find((t) => t.id === target);
+
+  const fetchBlog = async (t: Target) => {
     const mine = ++ticket.current;
     setLoad({ state: "loading" });
+    // Read again: post 12 of one place is not post 12 of another.
+    setAccess(undefined);
+    setPosts({});
+    setChoices(undefined);
+    setChoicesFailed(undefined);
     try {
-      const s = await readSecret(project).then(
-        (v) => (setKeychain(undefined), v),
-        (e) => (setKeychain(`Sleutelhanger niet bereikbaar: ${String(e)}`), undefined),
-      );
-      const blog = await call<Blog | null>("blog.get", { secret: s });
+      const { secret, keychain } = await storedLogin(project, t);
+      const blog = await call<Blog | null>("blog.get", { target: t.id, url: t.url, secret });
       if (mine !== ticket.current || !blog) return; // null: the index is not ready yet; it is asked again then
-      setSecret(s);
+      setKeychain(keychain);
+      setAccess(secret && { target: t.id, url: t.url, secret });
       setLoad({ state: "ready", blog });
     } catch (error) {
       if (mine === ticket.current) setLoad({ state: "error", message: (error as Error).message });
     }
   };
+  const start = () => (
+    setLoad({ state: "loading" }),
+    call<Target[]>("content.targets").then(
+      (list) => {
+        setTargets(list);
+        const t = list.find((x) => x.id === target) ?? list[0];
+        setTarget(remember(project, t.id));
+        fetchBlog(t);
+      },
+      (e) => setLoad({ state: "error", message: (e as Error).message }),
+    )
+  );
+  const choose = (t: Target) => {
+    setTarget(remember(project, t.id));
+    setSelected(undefined);
+    setCreating(false);
+    fetchBlog(t);
+  };
+  // The address changed under an open screen (a pull, a branch switch): start over, so the login is asked for the new one.
+  const fail = (error: unknown) => {
+    const { message } = error as Error;
+    if (/adres van Payload is gewijzigd/.test(message)) setLoad({ state: "error", message });
+    else setFailed(message);
+  };
   useEffect(() => {
-    if (ready) call<Structure | null>("structure.get").then((s) => setRoutes(s?.routes ?? []), () => setRoutes([]));
-    if (ready) fetchBlog();
+    if (ready) call<Structure | null>("structure.get").then((s) => (setRoutes(s?.routes ?? []), setCollections(s?.collections.filter((c) => !c.global) ?? [])), () => setRoutes([]));
+    if (ready) start();
     else if (index?.state === "error") setLoad({ state: "error", message: index.message });
   }, [ready, index?.state]);
 
@@ -112,26 +151,34 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
   const extras = blog?.state === "ready" ? (blog.mapping.extras ?? []) : [];
   const signedIn = blog?.state === "ready" && blog.signedIn;
   useEffect(() => {
-    if (!signedIn || !secret || !extras.some((e) => e.type === "relationship" || e.type === "select")) return;
+    if (!signedIn || !access || !extras.some((e) => e.type === "relationship" || e.type === "select")) return;
+    let live = true;
     setChoicesFailed(undefined);
-    call<Record<string, BlogChoice[]>>("blog.choices", { secret }).then(setChoices, (e) => setChoicesFailed((e as Error).message));
-  }, [signedIn, secret]);
+    call<Record<string, BlogChoice[]>>("blog.choices", access).then(
+      (c) => live && setChoices(c),
+      (e) => live && setChoicesFailed((e as Error).message),
+    );
+    return () => void (live = false); // a late answer of the previous place is dropped
+  }, [signedIn, access]);
   const list = blog?.state === "ready" && blog.signedIn ? blog.posts : [];
   const current = list.find((p) => p.id === selected) ?? list[0];
   const detail = current && posts[current.id];
-  const key = current ? `${project.path}\0${current.id}` : "";
+  const draftKey = (id: string) => [project.path, target, id].join("\0");
+  const key = current ? draftKey(current.id) : "";
   const draft = drafts.get(key);
   const fields = draft?.fields ?? detail?.fields;
   const dirty = !!draft && !!detail && !same(draft.fields, detail.fields);
 
   useEffect(() => setFailed(undefined), [current?.id]);
   useEffect(() => {
-    if (!current || posts[current.id] || !secret) return;
-    call<BlogPostDetail>("blog.post", { id: current.id, secret }).then(
-      (p) => setPosts((all) => ({ ...all, [p.id]: p })),
-      (e) => setFailed((e as Error).message),
+    if (!current || posts[current.id] || !access) return;
+    let live = true;
+    call<BlogPostDetail>("blog.post", { ...access, id: current.id }).then(
+      (p) => live && setPosts((all) => ({ ...all, [p.id]: p })),
+      (e) => live && fail(e),
     );
-  }, [current?.id, posts, secret]);
+    return () => void (live = false); // post 12 of the dev server never shows as post 12 of production
+  }, [current?.id, posts, access]);
 
   const edit = (change: Partial<BlogFields>) => {
     if (!detail || !fields) return;
@@ -141,20 +188,23 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
     rerender((n) => n + 1);
   };
 
-  // publish: false saves a draft version; true publishes. Both only on a click, and only on the local Payload.
+  // publish: false saves a draft version; true publishes. Both only on a click, on the place the button names.
   const save = async (publish: boolean) => {
     if (!current || !detail || !fields || busy) return;
+    const mine = ticket.current;
     setBusy(true);
     setFailed(undefined);
     try {
-      const saved = await call<BlogPostDetail>("blog.save", { id: current.id, fields, base: draft?.base ?? detail.updatedAt, publish, secret });
+      const saved = await call<BlogPostDetail>("blog.save", { ...access, id: current.id, fields, base: draft?.base ?? detail.updatedAt, publish });
       const now = drafts.get(key);
       if (now?.fields === fields) drafts.delete(key);
       else if (now) drafts.set(key, { fields: now.fields, base: saved.updatedAt }); // typing during the save stays a draft
+      if (mine !== ticket.current) return; // saved, but another place is on screen now
       setPosts((all) => ({ ...all, [saved.id]: saved }));
       setLoad((l) => (l.state === "ready" && l.blog.state === "ready" ? { state: "ready", blog: { ...l.blog, posts: l.blog.posts.map((p) => (p.id === saved.id ? { ...p, ...strip(saved) } : p)) } } : l));
     } catch (error) {
-      setFailed((error as Error).message);
+      if (mine !== ticket.current) return;
+      fail(error);
       if (/intussen gewijzigd/.test((error as Error).message)) drop(current.id); // read again; Herstellen then starts from it
     } finally {
       setBusy(false);
@@ -162,9 +212,9 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
   };
   const drop = (id: string) => setPosts(({ [id]: _, ...rest }) => rest);
   const signOut = async () => {
-    await invoke("secret_delete", { name: await payloadKeyName(project.path) }).catch((e) => setKeychain(String(e)));
-    setPosts({});
-    fetchBlog();
+    if (!here) return;
+    await invoke("secret_delete", { name: await keyName(project, here) }).catch((e) => setKeychain(String(e)));
+    fetchBlog(here);
   };
 
   const withDrafts = blog?.state === "ready" && blog.drafts;
@@ -172,6 +222,8 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
   const page = blog?.state === "ready" ? postPath(routes, blog.collection, current?.slug) : undefined;
   const editExtra = (name: string, value: BlogExtraValue) => edit({ extra: { ...fields?.extra, [name]: value } });
   const image = extras.find((e) => e.role === "image");
+  const local = target === "local"; // Claude reads and writes through MCP, which stays on the dev server (decision 0081)
+  const on = local ? "" : ` op ${targetLabel[target].toLowerCase()}`;
   const draftTask = taskOf(tasks.load, "blog:new");
   const claudeTask = current ? taskOf(tasks.load, `blog:${current.id}`) : undefined;
   const sendToClaude = (title: string, prompt: string, keys: string[]) => tasks.send(title, prompt, keys).then(() => setFailed(undefined), (e: Error) => setFailed(e.message));
@@ -180,6 +232,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
   return (
     <>
       <TopBar crumbs={[project.name, "Blog"]} detail={detail ? (dirty ? "Niet opgeslagen" : `Opgeslagen ${time(detail.updatedAt)}`) : undefined}>
+        {answered.current && blog?.state !== "none" && <PlaceSwitch targets={targets} value={target} onChoose={choose} onTargets={setTargets} />}
         {blog?.state === "ready" && blog.signedIn && (
           <>
             <Button variant="ghost" onPress={signOut}>
@@ -191,6 +244,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
               </Button>
             )}
             {withDrafts &&
+              local &&
               (draftTask ? (
                 <TaskChip task={draftTask} />
               ) : (
@@ -206,24 +260,25 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
                   Opslaan als concept
                 </Button>
                 <Button variant="primary" isDisabled={busy || (!dirty && current?.status === "published")} onPress={() => save(true)}>
-                  Publiceren
+                  Publiceren{on}
                 </Button>
               </>
             ) : (
               detail && (
                 <Button variant="primary" isDisabled={!dirty || busy} onPress={() => save(true)}>
-                  Opslaan
+                  Opslaan{on}
                 </Button>
               )
             )}
           </>
         )}
       </TopBar>
-      {creating && secret && (
+      {creating && access && (
         <NewPost
+          on={on}
           onClose={() => setCreating(false)}
           onCreate={async (template, title) => {
-            const made = await call<BlogPostDetail>("blog.create", { template, title, secret });
+            const made = await call<BlogPostDetail>("blog.create", { ...access, template, title });
             setPosts((all) => ({ ...all, [made.id]: made }));
             setLoad((l) => (l.state === "ready" && l.blog.state === "ready" ? { state: "ready", blog: { ...l.blog, posts: [strip(made), ...l.blog.posts] } } : l));
             setSelected(made.id);
@@ -239,18 +294,22 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
       ) : load.state === "error" ? (
         <Panel title="Blog">
           <PanelState error title="De blog kon niet worden gelezen" text={load.message}>
-            <Button onPress={fetchBlog}>Opnieuw</Button>
+            <Button onPress={start}>Opnieuw</Button>
           </PanelState>
         </Panel>
       ) : blog!.state === "none" ? (
         <Panel title="Blog">
-          <PanelState title="Geen blog gevonden" text="Rigora zoekt een Payload-collectie met rich text en een naam als posts, blog of articles." />
+          <NoBlog project={project} collections={collections} tasks={tasks} onContent={onContent} />
         </Panel>
       ) : blog!.state === "offline" ? (
         <Panel title="Blog">
-          <PanelState title="De dev-server draait niet" text={`Rigora leest de posts uit ${blog!.collection} via ${blog!.url}.`}>
-            <StartDevServer expected={blog!.url} onReady={fetchBlog} />
+          <PanelState title={local ? "De dev-server draait niet" : `${targetLabel[target]} antwoordt niet`} text={local ? `Rigora leest de posts uit ${blog!.collection} via ${blog!.url}.` : `Rigora bereikt ${blog!.url} niet.`}>
+            {local ? <StartDevServer expected={blog!.url} onReady={() => fetchBlog(here!)} /> : <Button onPress={() => fetchBlog(here!)}>Opnieuw</Button>}
           </PanelState>
+        </Panel>
+      ) : !local && !trusted(blog!.url) ? (
+        <Panel title="Blog">
+          <TrustPlace target={target} url={blog!.url} onTrust={() => rerender((n) => n + 1)} />
         </Panel>
       ) : blog!.state === "login" || !blog!.signedIn ? (
         <Panel title="Blog">
@@ -258,14 +317,19 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
             url={blog!.url}
             message={keychain ?? (blog!.state === "login" ? blog!.message : undefined)}
             onLogin={async (s) => {
-              const answer = await call<Blog | null>("blog.get", { secret: s });
-              if (answer?.state !== "ready") return answer?.state === "login" ? (answer.message ?? "Payload vraagt nog steeds om in te loggen") : "De dev-server antwoordt niet meer";
+              // The login belongs to this place and address; a switch or reload during the sign-in drops it.
+              const mine = ticket.current;
+              const t = here!;
+              const answer = await call<Blog | null>("blog.get", { target: t.id, url: t.url, secret: s });
+              if (mine !== ticket.current) return;
+              if (answer?.state !== "ready") return answer?.state === "login" ? (answer.message ?? "Payload vraagt nog steeds om in te loggen") : "Payload antwoordt niet meer";
               // Signed in either way; a keychain that refuses only means signing in again next time.
-              await invoke("secret_set", { name: await payloadKeyName(project.path), value: JSON.stringify(s) }).then(
+              await invoke("secret_set", { name: await keyName(project, t), value: JSON.stringify(s) }).then(
                 () => setKeychain(undefined),
                 (e) => setKeychain(`Niet bewaard in de sleutelhanger: ${String(e)}`),
               );
-              setSecret(s);
+              if (mine !== ticket.current) return;
+              setAccess({ target: t.id, url: t.url, secret: s });
               setLoad({ state: "ready", blog: answer });
             }}
           />
@@ -283,7 +347,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
               <div key={title}>
                 <div className={`px-2.5 pb-1 text-(length:--text-sm) font-medium text-fg-2 ${g ? "pt-3.5" : "pt-1"}`}>{title}</div>
                 {group.map((p) => (
-                  <PostButton key={p.id} post={p} unsaved={drafts.has(`${project.path}\0${p.id}`)} selected={p.id === current?.id} onSelect={() => setSelected(p.id)} />
+                  <PostButton key={p.id} post={p} unsaved={drafts.has(draftKey(p.id))} selected={p.id === current?.id} onSelect={() => setSelected(p.id)} />
                 ))}
                 {group.length === 0 && <div className="px-2.5 pb-2 text-(length:--text-sm) text-fg-3">Geen</div>}
               </div>
@@ -293,7 +357,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
           <section aria-label="Post" className={`${card} flex min-w-0 flex-1 flex-col overflow-hidden`}>
             {!current ? (
               <PanelState title="Nog geen posts" text={withDrafts ? "Begin een concept vanuit een sjabloon." : `Maak de eerste post in Payload (${blog!.url}/admin); hij verschijnt dan hier.`}>
-                {withDrafts ? <Button variant="primary" onPress={() => setCreating(true)}>Nieuwe post</Button> : <Button onPress={fetchBlog}>Opnieuw</Button>}
+                {withDrafts ? <Button variant="primary" onPress={() => setCreating(true)}>Nieuwe post</Button> : <Button onPress={() => fetchBlog(here!)}>Opnieuw</Button>}
               </PanelState>
             ) : !fields && failed ? (
               <PanelState error title="Deze post kon niet worden gelezen" text={failed} />
@@ -324,7 +388,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
                     <textarea
                       value={fields.body}
                       onChange={(e) => edit({ body: e.target.value })}
-                      onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "s" && (e.preventDefault(), dirty && save(!withDrafts))}
+                      onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "s" && (e.preventDefault(), dirty && (withDrafts || local) && save(!withDrafts))}
                       className="block w-full flex-1 resize-none border-0 bg-transparent p-0 text-(length:--text-md) leading-relaxed outline-none"
                     />
                   </label>
@@ -363,7 +427,7 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
                     {choicesFailed}
                   </div>
                 )}
-                {image && secret && <FeaturedImage key={current.id} id={refOrNull(fields.extra?.[image.name])} secret={secret} onChange={(v) => editExtra(image.name, v)} />}
+                {image && access && <FeaturedImage key={current.id} id={refOrNull(fields.extra?.[image.name])} access={access} on={on} onChange={(v) => editExtra(image.name, v)} />}
               </Section>
               <Section title="Zoekmachines en AI">
                 <div className="flex gap-5">
@@ -397,25 +461,48 @@ export function BlogPage({ project, index }: { project: Project; index?: IndexSt
                     </ul>
                   </div>
                 ))}
-                <div className="mt-3">
-                  {claudeTask ? (
-                    <TaskChip task={claudeTask} />
-                  ) : (
-                    <Button
-                      className="w-full justify-center"
-                      isDisabled={tasks.sending}
-                      onPress={() => sendToClaude("Blogpost aanvullen", fillPrompt(project.name, blog!.state === "ready" ? blog!.collection : "", current, page, image && fields.extra?.[image.name] != null ? String(fields.extra[image.name]) : undefined), [`blog:${current.id}`])}
-                    >
-                      Laat Claude aanvullen
-                    </Button>
-                  )}
-                </div>
+                {local && (
+                  <div className="mt-3">
+                    {claudeTask ? (
+                      <TaskChip task={claudeTask} />
+                    ) : (
+                      <Button
+                        className="w-full justify-center"
+                        isDisabled={tasks.sending}
+                        onPress={() => sendToClaude("Blogpost aanvullen", fillPrompt(project.name, blog!.state === "ready" ? blog!.collection : "", current, page, image && fields.extra?.[image.name] != null ? String(fields.extra[image.name]) : undefined), [`blog:${current.id}`])}
+                      >
+                        Laat Claude aanvullen
+                      </Button>
+                    )}
+                  </div>
+                )}
               </Section>
             </aside>
           )}
         </div>
       )}
     </>
+  );
+}
+
+// No posts collection: what Rigora did find in Payload, and the two ways on.
+function NoBlog({ project, collections, tasks, onContent }: { project: Project; collections: Collection[]; tasks: ReturnType<typeof useTasks>; onContent: () => void }) {
+  const [problem, setProblem] = useState<string>();
+  if (!collections.length) return <PanelState title="Geen blog gevonden" text="Rigora leest de blog uit Payload, en vond in dit project geen Payload-collecties." />;
+  const names = collections.map((c) => c.slug);
+  const task = taskOf(tasks.load, "blog:setup");
+  return (
+    <PanelState title="Nog geen blog in Payload" text={`Gevonden: ${new Intl.ListFormat("nl").format(names)}. Een blog is een collectie met rich text en een naam als posts, blog of articles.`}>
+      {task ? (
+        <TaskChip task={task} onRetry={tasks.retry} />
+      ) : (
+        <SendButton variant="primary" tasks={tasks} title="Blog maken" prompt={() => setupPrompt(project.name, names)} issues={["blog:setup"]} onFail={setProblem}>
+          Blog laten maken door Claude
+        </SendButton>
+      )}
+      <Button onPress={onContent}>Naar Content</Button>
+      {problem && <ErrorLine className="w-full justify-center">{problem}</ErrorLine>}
+    </PanelState>
   );
 }
 
@@ -489,7 +576,7 @@ function ExtraField({ extra: e, value, choices, onChange }: { extra: BlogExtra; 
 
 // Uitgelichte foto: the media doc of the post's upload field, through the same login; its alt text is saved on the
 // media doc on a click, with that doc's own updatedAt. Vervangen picks another existing media doc (no uploads here).
-function FeaturedImage({ id, secret, onChange }: { id: BlogRef | null; secret: Secret; onChange: (v: BlogRef | null) => void }) {
+function FeaturedImage({ id, access, on, onChange }: { id: BlogRef | null; access: Access; on: string; onChange: (v: BlogRef | null) => void }) {
   const [media, setMedia] = useState<{ id: BlogRef; doc?: BlogMedia; error?: string }>();
   const [alt, setAlt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -500,7 +587,7 @@ function FeaturedImage({ id, secret, onChange }: { id: BlogRef | null; secret: S
     setAlt(""); // never the old image's alt text on the new one
     if (id === null) return setMedia(undefined);
     setMedia({ id });
-    call<BlogMedia>("blog.media", { id: String(id), secret }).then(
+    call<BlogMedia>("blog.media", { ...access, id: String(id) }).then(
       (doc) => (setMedia((m) => (m?.id === id ? { id, doc } : m)), setAlt(doc.alt ?? "")),
       (e) => setMedia((m) => (m?.id === id ? { id, error: (e as Error).message } : m)),
     );
@@ -511,7 +598,7 @@ function FeaturedImage({ id, secret, onChange }: { id: BlogRef | null; secret: S
     setBusy(true);
     setProblem(undefined);
     try {
-      const saved = await call<BlogMedia>("blog.alt", { id: String(doc.id), alt, base: doc.updatedAt, secret });
+      const saved = await call<BlogMedia>("blog.alt", { ...access, id: String(doc.id), alt, base: doc.updatedAt });
       setMedia({ id: doc.id, doc: saved });
     } catch (e) {
       setProblem((e as Error).message);
@@ -551,7 +638,7 @@ function FeaturedImage({ id, secret, onChange }: { id: BlogRef | null; secret: S
           </Button>
         )}
       </div>
-      {picking && <MediaPicker secret={secret} onPick={(v) => (setPicking(false), onChange(v))} />}
+      {picking && <MediaPicker access={access} onPick={(v) => (setPicking(false), onChange(v))} />}
       {doc?.alt !== undefined && (
         <label className="mt-2.5 block">
           <span className={label}>Alt-tekst</span>
@@ -560,7 +647,7 @@ function FeaturedImage({ id, secret, onChange }: { id: BlogRef | null; secret: S
       )}
       {doc?.alt !== undefined && alt !== doc.alt && (
         <Button className="mt-1.5" isDisabled={busy} onPress={saveAlt}>
-          Alt-tekst opslaan
+          Alt-tekst opslaan{on}
         </Button>
       )}
       {problem && (
@@ -573,14 +660,14 @@ function FeaturedImage({ id, secret, onChange }: { id: BlogRef | null; secret: S
 }
 
 // Vervangen: 20 media docs, newest first, or those whose file name contains the words.
-function MediaPicker({ secret, onPick }: { secret: Secret; onPick: (v: BlogRef) => void }) {
+function MediaPicker({ access, onPick }: { access: Access; onPick: (v: BlogRef) => void }) {
   const [search, setSearch] = useState("");
   const [list, setList] = useState<{ search: string; items?: BlogChoice[]; error?: string }>();
   useEffect(() => {
     let live = true; // a late answer for older words is dropped
     const timer = setTimeout(
       () =>
-        call<BlogChoice[]>("blog.mediaList", { search, secret }).then(
+        call<BlogChoice[]>("blog.mediaList", { ...access, search }).then(
           (items) => live && setList({ search, items }),
           (e) => live && setList({ search, error: (e as Error).message }),
         ),
@@ -730,7 +817,7 @@ function FocusKeyword({ path }: { path: string }) {
 }
 
 // Nieuwe post: a template and a title; Rigora makes a draft, never a published post.
-function NewPost({ onClose, onCreate }: { onClose: () => void; onCreate: (template: string, title: string) => Promise<void> }) {
+function NewPost({ on, onClose, onCreate }: { on: string; onClose: () => void; onCreate: (template: string, title: string) => Promise<void> }) {
   const [templates, setTemplates] = useState<BlogTemplate[]>();
   const [chosen, setChosen] = useState<string>();
   const [title, setTitle] = useState<string>();
@@ -786,7 +873,7 @@ function NewPost({ onClose, onCreate }: { onClose: () => void; onCreate: (templa
             Annuleren
           </Button>
           <Button type="submit" variant="primary" isDisabled={busy || !template || !shown.trim()}>
-            Concept maken
+            Concept maken{on}
           </Button>
         </div>
       </form>

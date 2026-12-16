@@ -3,7 +3,7 @@
 Date: 2026-12-15
 
 ## Choice
-The Content screen (plan 0034) reads and saves records on the dev server, as Blog does, and also on production and staging: the environments in Hosting with an `https://` address, whose origin runs Payload. The board asks for this switch. Blog and all MCP tools stay on localhost (decision 0024).
+The Content screen (plan 0034) reads and saves records on the dev server, as Blog does, and also on production and staging: the environments in Hosting with an `https://` address, whose origin runs Payload. The board asks for this switch. Blog and all MCP tools stay on localhost (decision 0024). Since decision 0081 Blog has the switch too.
 
 ## Guard rails
 - Only https, only addresses the user put in Hosting (`.rigora/config.json`), only Payload's REST API, so its own access rules, hooks and validation apply.

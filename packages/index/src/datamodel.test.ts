@@ -78,6 +78,24 @@ export const Invoices: CollectionConfig = {
     ]);
   });
 
+  it("reads options from a constant in the same file, all or nothing", () => {
+    const field = (options: string) => `{ name: "f${options.length}", type: "select", options: ${options} }`;
+    const [projects] = payloadTablesOf([
+      {
+        path: "collections/Projects.ts",
+        text: `import type { CollectionConfig } from "payload";
+import { OTHER } from "./other";
+export const CATEGORIES = [{ label: "Website", value: "website" }, { label: "Webshop", value: "webshop" }] as const;
+const FITS = ["cover", "contain"];
+export const Projects: CollectionConfig = {
+  slug: "projects",
+  fields: [${["[...CATEGORIES]", "FITS", '["x", ...FITS]', '["x", ...OTHER]', "OTHER.map((o) => o.value)"].map(field).join(", ")}],
+};`,
+      },
+    ]);
+    expect(projects.fields.map((f) => f.options)).toEqual([["website", "webshop"], ["cover", "contain"], ["x", "cover", "contain"], undefined, undefined]);
+  });
+
   it("names what differs from another branch", () => {
     const here = parsePrisma([{ path: "prisma/schema.prisma", text: prisma }]);
     const there = parsePrisma([{ path: "prisma/schema.prisma", text: prisma.replace("bio     String?", "vat     Decimal").replace("title    String", "title    Int").replace("enum Role", "model Tag {\n id Int @id\n}\nenum Role") }]);

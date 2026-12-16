@@ -587,7 +587,7 @@ export function App() {
         ) : project && page === "domains" ? (
           <DomainsPage key={project.path} project={project} onChange={fetchIssues} />
         ) : project && page === "blog" ? (
-          <BlogPage key={project.path} project={project} index={index} />
+          <BlogPage key={project.path} project={project} index={index} onContent={() => navigate("content")} />
         ) : project && page === "content" ? (
           <ContentPage key={project.path} project={project} index={index} />
         ) : project && page === "findability" ? (

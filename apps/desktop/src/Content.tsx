@@ -1,10 +1,11 @@
 import { cellText, dateInput, editable, fromDateInput, humanize } from "@rigora/mcp/content-fields";
 import type { Content, ContentCollection, ContentDoc, ContentPage, ContentTarget, Field, IndexStatus, Project } from "@rigora/protocol";
-import { Button, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, Switch, TopBar } from "@rigora/ui";
+import { Button, ErrorLine, Panel, PanelSkeleton, PanelState, Switch, TopBar } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { Login, type Secret } from "./Blog.tsx";
-import { keyName, placeOf, remember, storedLogin, type Target, targetLabel, trust, trusted } from "./payloadPlace.ts";
+import { keyName, placeOf, remember, storedLogin, type Target, targetLabel, trusted } from "./payloadPlace.ts";
+import { PlaceSwitch, TrustPlace } from "./PlaceSwitch.tsx";
 import { call } from "./sidecar.ts";
 import { StartDevServer } from "./StartDevServer.tsx";
 
@@ -34,6 +35,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   const [search, setSearch] = useState("");
   const [list, setList] = useState<Load<ContentPage>>({ state: "loading" });
   const [selected, setSelected] = useState<string>(); // a record id, or "new"
+  const [large, setLarge] = useState(false); // the form takes the table's place
   const [record, setRecord] = useState<Load<ContentDoc>>({ state: "loading" });
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
@@ -132,10 +134,16 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
     if (!col || !doc || busy || !dirty) return;
     setBusy(true);
     setFailed(undefined);
+    const mine = tickets.current.record; // another record or place on screen when the answer comes: only the stored edit changes
     try {
       const isNew = shown === "new";
       const saved = await call<ContentDoc>("content.save", { ...where(), collection: col.slug, ...(isNew ? {} : { id: shown, base: draft?.base }), values: changes });
+      // What was typed during the save stays, from the saved version on.
+      const now = edits.get(key)?.values ?? {};
+      const typed = Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(changes[k])));
       edits.delete(key);
+      if (Object.keys(typed).length) edits.set(isNew ? [project.path, target, col.slug, String(saved.id)].join("\0") : key, { values: typed, base: saved.updatedAt });
+      if (mine !== tickets.current.record) return;
       setRecord({ state: "ready", value: saved });
       if (isNew) {
         setLoad((l) => (l.state === "ready" && l.value.state === "ready" ? { state: "ready", value: { ...l.value, collections: l.value.collections.map((c) => (c.slug === col.slug && c.count !== undefined ? { ...c, count: c.count + 1 } : c)) } } : l));
@@ -144,19 +152,18 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
         else (setPage(1), setQuery(""));
       } else setList((l) => (l.state === "ready" ? { state: "ready", value: { ...l.value, docs: l.value.docs.map((d) => (String(d.id) === shown ? { ...d, ...saved } : d)) } } : l));
     } catch (error) {
-      if (!moved((error as Error).message)) setFailed((error as Error).message);
+      if (mine === tickets.current.record && !moved((error as Error).message)) setFailed((error as Error).message);
     } finally {
       setBusy(false);
     }
   };
   const restore = () => (edits.delete(key), fetchRecord());
 
-  const choose = (t: ContentTarget) => {
-    const next = targets?.find((x) => x.id === t);
-    if (!next) return;
-    setTarget(remember(project, t));
+  const choose = (next: Target) => {
+    setTarget(remember(project, next.id));
     setSlug(undefined);
     setSelected(undefined);
+    setLarge(false);
     setPage(1);
     setQuery("");
     setSearch("");
@@ -168,21 +175,33 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   };
   const open = (id?: string) => current && col && invoke("open_url", { url: `${current.url}/admin/collections/${encodeURIComponent(col.slug)}/${id ? encodeURIComponent(id) : "create"}` }).catch((e) => setFailed(String(e)));
 
+  const openLarge = (id: string) => (setSelected(id), setLarge(true));
+
   const signedIn = content?.state === "ready" && content.signedIn;
   const on = target === "local" ? "" : ` op ${targetLabel[target].toLowerCase()}`; // a save on a hosted Payload says where
+  const name = !col || !shown ? "" : shown === "new" ? `${col.singular} toevoegen` : (col.title === "id" ? shown : cellText(undefined, value({ name: col.title, type: "text" }))) || "Zonder naam";
+  const problem = failed ?? keychain;
+  const actions = (
+    <>
+      <Button variant="primary" isDisabled={!dirty || busy} onPress={save}>
+        Opslaan{on}
+      </Button>
+      {dirty && shown !== "new" && <Button onPress={restore}>Herstellen</Button>}
+      <Button onPress={() => open(shown === "new" ? undefined : shown)}>Open in Payload</Button>
+    </>
+  );
   return (
     <>
       <TopBar crumbs={[project.name, "Content"]} detail={`Payload · ${targetLabel[target].toLowerCase()}`}>
-        {targets && targets.length > 1 && <Segmented label="Omgeving" value={target} onChange={choose} options={targets.map((t) => ({ id: t.id, label: targetLabel[t.id] }))} />}
+        {content?.state !== "none" && <PlaceSwitch targets={targets} value={target} onChoose={choose} onTargets={setTargets} />}
         {signedIn && (
           <Button variant="ghost" onPress={signOut}>
             Afmelden
           </Button>
         )}
         {signedIn && col && (
-          <Button variant="primary" onPress={() => setSelected("new")}>
-            Nieuwe {lower(col.singular)}
-            {on}
+          <Button variant="primary" onPress={() => openLarge("new")}>
+            {col.singular} toevoegen{on}
           </Button>
         )}
       </TopBar>
@@ -211,11 +230,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
         </Panel>
       ) : target !== "local" && !trusted(content!.url) ? (
         <Panel title="Content">
-          <PanelState title={`${targetLabel[target]} op ${content!.url}`} text="Dit adres komt uit de Hosting-instellingen van het project. Vertrouw je het, dan vraagt Rigora je Payload-login voor dit adres.">
-            <Button variant="primary" onPress={() => (trust(content!.url), rerender((n) => n + 1))}>
-              Adres vertrouwen
-            </Button>
-          </PanelState>
+          <TrustPlace target={target} url={content!.url} onTrust={() => rerender((n) => n + 1)} />
         </Panel>
       ) : content!.state === "login" || !signedIn ? (
         <Panel title="Content">
@@ -249,7 +264,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                 key={c.slug}
                 type="button"
                 aria-current={c.slug === col?.slug ? "true" : undefined}
-                onClick={() => (setSlug(c.slug), setSelected(undefined), setPage(1), setQuery(""), setSearch(""))}
+                onClick={() => (setSlug(c.slug), setSelected(undefined), setLarge(false), setPage(1), setQuery(""), setSearch(""))}
                 className={`flex items-center justify-between rounded-(--radius-sm) px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${c.slug === col?.slug ? "bg-surface-hover font-medium" : "hover:bg-surface"}`}
               >
                 <span className="min-w-0 truncate">{c.label}</span>
@@ -258,7 +273,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
             ))}
           </nav>
 
-          {col && (
+          {col && !(large && shown) && (
             <section aria-label={col.label} className={`${card} flex min-w-0 flex-1 flex-col overflow-hidden`}>
               <div className="flex items-center justify-between gap-2 px-3.5 pt-3 pb-1.5">
                 <h2 className="m-0 text-(length:--text-ui) font-semibold">{col.label}</h2>
@@ -286,9 +301,8 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                   </PanelState>
                 ) : (
                   <PanelState title={`Nog geen ${lower(col.label)}`} text="Een nieuw record verschijnt hier na Opslaan.">
-                    <Button variant="primary" onPress={() => setSelected("new")}>
-                      Nieuwe {lower(col.singular)}
-                      {on}
+                    <Button variant="primary" onPress={() => openLarge("new")}>
+                      {col.singular} toevoegen{on}
                     </Button>
                   </PanelState>
                 )
@@ -316,7 +330,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                           const id = String(d.id);
                           const on = id === shown;
                           return (
-                            <tr key={id} onClick={() => setSelected(id)} className={`cursor-default border-t border-line ${on ? "bg-surface-hover" : "hover:bg-surface"}`}>
+                            <tr key={id} onClick={() => setSelected(id)} onDoubleClick={() => openLarge(id)} className={`cursor-default border-t border-line ${on ? "bg-surface-hover" : "hover:bg-surface"}`}>
                               <th scope="row" className="max-w-0 px-3.5 py-2 text-left">
                                 <button type="button" aria-current={on ? "true" : undefined} onClick={() => setSelected(id)} className={`block w-full truncate text-left outline-none focus-visible:underline ${on ? "font-semibold" : "font-medium"}`}>
                                   {(col.title === "id" ? id : cellText(undefined, d[col.title])) || "Zonder naam"}
@@ -353,8 +367,28 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
             </section>
           )}
 
-          {col && shown && (shown === "new" || rows.length > 0) && (
-            <aside aria-label={`${col.singular} bewerken`} className={`${card} flex w-[300px] shrink-0 flex-col gap-3 p-4`}>
+          {col && shown && (large || shown === "new" || rows.length > 0) && (
+            <section aria-label={`${col.singular} bewerken`} className={`${card} flex flex-col ${large ? "min-w-0 flex-1" : "w-[300px] shrink-0 gap-3 p-4"}`}>
+              {large ? (
+                <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-t-(--radius-md) border-b border-line bg-bg px-3.5 py-2.5">
+                  <Button autoFocus variant="ghost" onPress={() => (setLarge(false), shown === "new" && !dirty && setSelected(undefined))}>
+                    ‹ {col.label}
+                  </Button>
+                  <h2 className="m-0 min-w-40 flex-1 truncate text-(length:--text-md) font-semibold tracking-tight">{name}</h2>
+                  {doc && actions}
+                  {doc && problem && <ErrorLine className="w-full">{problem}</ErrorLine>}
+                </div>
+              ) : (
+                <div>
+                  <div className="flex items-center justify-between gap-2 text-(length:--text-sm) font-medium text-fg-2">
+                    {col.singular}
+                    <Button variant="ghost" className="-my-1 -mr-2" onPress={() => openLarge(shown)}>
+                      Groot openen
+                    </Button>
+                  </div>
+                  <h2 className="m-0 mt-0.5 truncate text-(length:--text-md) font-semibold tracking-tight">{name}</h2>
+                </div>
+              )}
               {record.state === "loading" ? (
                 <PanelSkeleton rows={4} />
               ) : record.state === "error" ? (
@@ -363,24 +397,20 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                 </PanelState>
               ) : (
                 <>
-                  <div>
-                    <div className="text-(length:--text-sm) font-medium text-fg-2">{col.singular}</div>
-                    <h2 className="m-0 mt-0.5 truncate text-(length:--text-md) font-semibold tracking-tight">{shown === "new" ? `Nieuwe ${lower(col.singular)}` : (col.title === "id" ? shown : cellText(undefined, value({ name: col.title, type: "text" }))) || "Zonder naam"}</h2>
+                  <div className={large ? "@container p-5" : undefined}>
+                    <div className={large ? "mx-auto grid max-w-[960px] gap-x-5 gap-y-4 @2xl:grid-cols-2" : "flex flex-col gap-3"}>
+                      {col.fields.map((f) => (
+                        <div key={f.name} className={large && (f.type === "textarea" || f.name === col.title) ? "@2xl:col-span-2" : undefined}>
+                          <FieldInput field={f} value={value(f)} old={doc?.[f.name]} rows={large ? 6 : 3} onChange={(v) => edit(f.name, v)} />
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  {col.fields.map((f) => (
-                    <FieldInput key={f.name} field={f} value={value(f)} old={doc?.[f.name]} onChange={(v) => edit(f.name, v)} />
-                  ))}
-                  {(failed ?? keychain) && <ErrorLine>{failed ?? keychain}</ErrorLine>}
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="primary" isDisabled={!dirty || busy} onPress={save}>
-                      Opslaan{on}
-                    </Button>
-                    {dirty && shown !== "new" && <Button onPress={restore}>Herstellen</Button>}
-                    <Button onPress={() => open(shown === "new" ? undefined : shown)}>Open in Payload</Button>
-                  </div>
+                  {!large && problem && <ErrorLine>{problem}</ErrorLine>}
+                  {!large && <div className="flex flex-wrap gap-2">{actions}</div>}
                 </>
               )}
-            </aside>
+            </section>
           )}
         </div>
       )}
@@ -391,7 +421,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
 // One field of the form: the simple types are edited here; rich text, relationships, uploads, arrays, blocks and
 // groups are shown read only and edited in Payload's admin.
 // shortcut: no localized values, conditions or field validation here; Payload's own validation answers on Opslaan.
-function FieldInput({ field: f, value, old, onChange }: { field: Field; value: unknown; old: unknown; onChange: (v: unknown) => void }) {
+function FieldInput({ field: f, value, old, rows, onChange }: { field: Field; value: unknown; old: unknown; rows: number; onChange: (v: unknown) => void }) {
   const name = humanize(f.name);
   const text = typeof value === "string" || typeof value === "number" ? String(value) : "";
   if (!editable(f))
@@ -418,11 +448,12 @@ function FieldInput({ field: f, value, old, onChange }: { field: Field; value: u
         {f.required && <span className="sr-only"> (verplicht)</span>}
       </span>
       {f.type === "textarea" ? (
-        <textarea value={text} rows={3} onChange={(e) => onChange(e.target.value)} className="block w-full resize-y rounded-(--radius-sm) border border-line bg-bg px-2.5 py-1.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4" />
+        <textarea value={text} rows={rows} onChange={(e) => onChange(e.target.value)} className="block w-full resize-y rounded-(--radius-sm) border border-line bg-bg px-2.5 py-1.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4" />
       ) : f.type === "select" ? (
         <select value={text} onChange={(e) => onChange(e.target.value || null)} className={input}>
           <option value="">–</option>
-          {(f.options ?? (text ? [text] : [])).map((o) => (
+          {/* the record's own value is always there, also when the index does not know it as an option */}
+          {[...new Set([...(f.options ?? []), ...[old, text].filter((v): v is string => typeof v === "string" && v !== "")])].map((o) => (
             <option key={o} value={o}>
               {o}
             </option>

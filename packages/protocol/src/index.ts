@@ -591,7 +591,6 @@ export interface ContentCollection {
   columns: Field[]; // up to three more simple fields for the table
   fields: Field[]; // every field from the index
   count?: number; // undefined: Payload did not answer (no read access)
-  drafts: boolean;
 }
 
 export type Content =

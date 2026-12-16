@@ -1,11 +1,12 @@
 import { payloadApi, publicHost, type Http } from "@rigora/adapters";
 import type { Collection } from "@rigora/protocol";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { cleanValue, contentTargets, formatContent, formatRecords, readContent, readRecord, readRecords, readSample, saveRecord } from "./content.ts";
+import { cleanValue, formatContent, formatRecords, readContent, readRecord, readRecords, readSample, saveRecord } from "./content.ts";
 import { cellText, columnsOf, dateInput, editable, fromDateInput, humanize, titleField } from "./contentFields.ts";
+import { contentTargets, findLive, linkLive } from "./payloadPlaces.ts";
 
 const collections: Collection[] = [
   {
@@ -247,4 +248,33 @@ it("refuses to save a record without updatedAt, and never edits read-only or hid
   const content = await readContent(root, locked, "local", secret, http);
   if (content.state !== "ready") throw new Error(content.state);
   expect(content.collections[0].fields.map((f) => f.name)).toEqual(["code", "name"]); // hidden fields are not shown at all
+});
+
+it("finds the live Payload on the project's domains without a login, and connects it on a click", async () => {
+  const root = project();
+  const config = (value: unknown) => writeFileSync(join(root, ".rigora", "config.json"), JSON.stringify(value));
+  config({ domains: ["other.example", "example.com", "intern.local"], environments: [{ kind: "production", target: "vps", branch: "live" }] });
+  const asked: string[] = [];
+  const web = (access: Record<string, unknown>, to = "https://www.example.com/api/access"): Http => async (url, init) => {
+    asked.push(`${url} ${JSON.stringify(init?.headers)}`);
+    if (url === "https://example.com/api/access") return new Response(null, { status: 308, headers: { location: to } });
+    if (url === "https://www.example.com/api/access") return new Response(JSON.stringify({ collections: access }), { status: 200 });
+    return new Response("<html>", { status: 200 }); // a site without Payload
+  };
+  const both = { customers: {}, pages: {}, users: {} };
+  expect(await findLive(root, collections, web(both))).toBe("https://www.example.com");
+  expect(asked.some((c) => /Authorization|intern\.local/.test(c))).toBe(false); // no login, no local-network name
+  expect(await findLive(root, collections, web({ customers: {} }))).toBeUndefined(); // another Payload
+  expect(await findLive(root, collections, web(both, "https://evil.example/api/access"))).toBeUndefined(); // a redirect to another domain
+  expect(await findLive(root, [collections[2]], web(both))).toBeUndefined(); // only globals
+
+  await expect(linkLive(root, collections, "https://evil.example", web(both))).rejects.toThrow("niet meer gevonden");
+  expect(await linkLive(root, collections, "https://www.example.com", web(both))).toEqual([
+    { id: "local", url: "http://localhost:3005" },
+    { id: "production", url: "https://www.example.com" },
+  ]);
+  expect(JSON.parse(readFileSync(join(root, ".rigora", "config.json"), "utf8")).environments).toEqual([{ kind: "production", target: "vps", branch: "live", url: "https://www.example.com" }]);
+  asked.length = 0;
+  expect(await findLive(root, collections, web(both))).toBeUndefined(); // connected: nothing is asked any more
+  expect(asked).toEqual([]);
 });

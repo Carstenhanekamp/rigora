@@ -1,41 +1,23 @@
-import { devUrl, payloadApi, PayloadError, publicHost, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
-import type { Collection, Content, ContentCollection, ContentDoc, ContentPage, ContentTarget, Field } from "@rigora/protocol";
+import { payloadApi, PayloadError, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
+import type { Collection, Content, ContentCollection, ContentDoc, ContentPage, Field } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { line } from "./blog.ts";
 import { columnsOf, editable, humanize, titleField } from "./contentFields.ts";
-import { readEnvironments } from "./hosting.ts";
+import { payloadCollections, placeOf, type ContentWhere } from "./payloadPlaces.ts";
 
 // Content (plan 0034): the records of every Payload collection in the index, read and saved through Payload's REST
 // API on the dev server, or on production and staging at their address from Hosting (decision 0036).
 
 export const PAGE_SIZE = 50;
 
-// The dev server first, then production and staging when Hosting has an https address with a public name for them.
-export async function contentTargets(root: string): Promise<{ id: ContentTarget; url: string }[]> {
-  const local = devUrl(await readFile(join(root, "package.json"), "utf8").catch(() => "{}"));
-  const out: { id: ContentTarget; url: string }[] = [{ id: "local", url: local }];
-  for (const kind of ["production", "staging"] as const) {
-    const e = (await readEnvironments(root).catch(() => [])).find((x) => x.kind === kind && x.url && /^https:\/\//.test(x.url) && URL.canParse(x.url) && publicHost(new URL(x.url).hostname));
-    if (e) out.push({ id: kind, url: new URL(e.url!).origin });
-  }
-  return out;
-}
-
-// Where a call goes: a target, and from the screen also the address its login belongs to. When the address in
-// package.json or Hosting changed since, the login is not sent (it was given for the old address).
-export type ContentWhere = ContentTarget | { id: ContentTarget; url: string };
-
 async function connect(root: string, collections: Collection[], where: ContentWhere, secret?: PayloadSecret, http?: Http) {
-  const list = collections.filter((c) => !c.global);
+  const list = payloadCollections(collections);
   if (!list.length) return undefined;
-  const target = typeof where === "string" ? where : where.id;
-  const t = (await contentTargets(root)).find((x) => x.id === target);
-  if (!t) throw new Error(`Geen ${target === "production" ? "productie" : "staging"}-adres met https in Hosting`);
-  if (typeof where === "object" && where.url !== t.url) throw new Error("Het adres van Payload is gewijzigd; log opnieuw in");
+  const { url, hosted } = await placeOf(root, where);
   // Before a login is sent, the server must list every collection of this project.
-  const api = payloadApi(t.url, list[0].slug, secret, http, [], { collections: list.map((c) => c.slug), hosted: target !== "local" });
-  return { url: t.url, list, api };
+  const api = payloadApi(url, list[0].slug, secret, http, [], { collections: list.map((c) => c.slug), hosted });
+  return { url, list, api };
 }
 
 // shortcut: admin.useAsTitle and labels as string literals before `fields:` in the collection file; a label per

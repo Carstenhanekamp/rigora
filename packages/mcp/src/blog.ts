@@ -1,6 +1,7 @@
-import { devUrl, fromMarkdown, payloadApi, PayloadError, readKeychain, secretOf, toMarkdown, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
+import { fromMarkdown, payloadApi, PayloadError, readKeychain, secretOf, toMarkdown, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
 import type { Blog, BlogChoice, BlogExtra, BlogExtraValue, BlogFields, BlogMapping, BlogMedia, BlogPost, BlogPostDetail, BlogRef, BlogTemplate, Collection, Field } from "@rigora/protocol";
 import { readdir, readFile } from "node:fs/promises";
+import { payloadCollections, placeOf, type ContentWhere } from "./payloadPlaces.ts";
 import { join } from "node:path";
 import { blogChecks, blogScore } from "./blogChecks.ts";
 import { payloadKeyName } from "./blogKey.ts";
@@ -110,13 +111,15 @@ function detailOf(m: BlogMapping, d: PayloadDoc): BlogPostDetail {
   return { ...postOf(m, d), fields, checks: blogChecks(fields) };
 }
 
-async function connect(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http) {
+// where: the dev server, or from the screen also production and staging (decision 0081); MCP never passes it.
+async function connect(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http, where: ContentWhere = "local") {
   const c = postsCollection(collections);
   if (!c) return undefined;
-  const url = devUrl(await readFile(join(root, "package.json"), "utf8").catch(() => "{}"));
+  const { url, hosted } = await placeOf(root, where);
   const mapping = mappingOf(c);
   const expected = [mapping.title, mapping.body].filter((name) => c.fields.some((f) => f.name === name));
-  return { c, url, mapping, api: payloadApi(url, c.slug, secret, http, expected) };
+  // A hosted Payload shows a visitor no fields of a closed collection, so there every collection must be listed instead, as on Content.
+  return { c, url, mapping, api: hosted ? payloadApi(url, c.slug, secret, http, [], { collections: payloadCollections(collections).map((x) => x.slug), hosted }) : payloadApi(url, c.slug, secret, http, expected) };
 }
 
 // The heading levels the collection's Lexical editor allows (HeadingFeature's enabledHeadingSizes), when the file says.
@@ -135,8 +138,8 @@ const hasDrafts = async (payload: { fields: () => Promise<string[]> }) => (await
 const schedules = async (root: string, c: Collection) => /schedulePublish\s*:\s*(true|\{)/.test(await readFile(join(root, ...c.file.split("/")), "utf8").catch(() => ""));
 
 // Without a secret the list is what Payload shows anyone; the screen asks for a login then, MCP shows it as is.
-export async function readBlog(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http): Promise<Blog> {
-  const p = await connect(root, collections, secret, http);
+export async function readBlog(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http, where: ContentWhere = "local"): Promise<Blog> {
+  const p = await connect(root, collections, secret, http, where);
   if (!p) return { state: "none" };
   try {
     const docs = await p.api.list();
@@ -148,22 +151,22 @@ export async function readBlog(root: string, collections: Collection[], secret?:
   }
 }
 
-async function api(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http) {
-  const p = await connect(root, collections, secret, http);
+async function api(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http, where?: ContentWhere) {
+  const p = await connect(root, collections, secret, http, where);
   if (!p) throw new Error("Geen blog-collectie gevonden");
   return p;
 }
 
-export async function readPost(root: string, collections: Collection[], id: string, secret?: PayloadSecret, http?: Http): Promise<BlogPostDetail> {
-  const p = await api(root, collections, secret, http);
+export async function readPost(root: string, collections: Collection[], id: string, secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<BlogPostDetail> {
+  const p = await api(root, collections, secret, http, where);
   return detailOf(p.mapping, await p.api.get(id));
 }
 
 // base: the post's updatedAt when the edit started; when it changed since (someone saved in Payload's admin), nothing is written.
 // publish: false saves a draft version; true makes it the published version. Without drafts every save is live,
 // so only publish: true (a click on Opslaan) may write there.
-export async function savePost(root: string, collections: Collection[], id: string, change: { fields: BlogFields; base: string; publish: boolean }, secret?: PayloadSecret, http?: Http): Promise<BlogPostDetail> {
-  const { c, mapping: m, api: payload } = await api(root, collections, secret, http);
+export async function savePost(root: string, collections: Collection[], id: string, change: { fields: BlogFields; base: string; publish: boolean }, secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<BlogPostDetail> {
+  const { c, mapping: m, api: payload } = await api(root, collections, secret, http, where);
   const f = change.fields;
   if (typeof f?.title !== "string" || typeof f.body !== "string") throw new Error("Geen post om op te slaan");
   const doc = await payload.get(id);
@@ -195,8 +198,8 @@ export async function savePost(root: string, collections: Collection[], id: stri
 // The choices of the relationship and select extras: the first 50 records of each related collection, by their
 // title field (as the Content screen picks it). A collection the login cannot read gives no choices.
 const CHOICES = 50;
-export async function readChoices(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http): Promise<Record<string, BlogChoice[]>> {
-  const p = await api(root, collections, secret, http);
+export async function readChoices(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<Record<string, BlogChoice[]>> {
+  const p = await api(root, collections, secret, http, where);
   const out: Record<string, BlogChoice[]> = {};
   for (const e of p.mapping.extras ?? []) {
     if (e.type === "select") out[e.name] = (e.options ?? []).map((o) => ({ value: o, label: o }));
@@ -213,8 +216,8 @@ export async function readChoices(root: string, collections: Collection[], secre
 }
 
 // The featured image's media collection, and whether its alt text may be edited here.
-async function media(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http) {
-  const p = await api(root, collections, secret, http);
+async function media(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http, where?: ContentWhere) {
+  const p = await api(root, collections, secret, http, where);
   const e = p.mapping.extras?.find((x) => x.role === "image");
   if (!e?.relationTo) throw new Error(`${p.c.slug} heeft geen uitgelichte foto`);
   const alt = collections.find((c) => c.slug === e.relationTo)?.fields.some((f) => f.name === "alt" && (f.type === "text" || f.type === "textarea") && !f.readOnly && !f.hidden);
@@ -222,8 +225,8 @@ async function media(root: string, collections: Collection[], secret?: PayloadSe
 }
 const num = (v: unknown) => (typeof v === "number" ? v : undefined);
 
-export async function readMedia(root: string, collections: Collection[], id: string, secret?: PayloadSecret, http?: Http): Promise<BlogMedia> {
-  const m = await media(root, collections, secret, http);
+export async function readMedia(root: string, collections: Collection[], id: string, secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<BlogMedia> {
+  const m = await media(root, collections, secret, http, where);
   const d = await m.docs.get(id);
   const sizes = d.sizes as Record<string, { url?: unknown } | undefined> | undefined;
   const src = [sizes?.thumbnail?.url, d.thumbnailURL, d.url].find((u): u is string => typeof u === "string" && u !== "");
@@ -231,23 +234,23 @@ export async function readMedia(root: string, collections: Collection[], id: str
 }
 
 // Vervangen: 20 media docs, newest first, or those whose file name contains the words. No uploads (plan 0042).
-export async function listMedia(root: string, collections: Collection[], search: string | undefined, secret?: PayloadSecret, http?: Http): Promise<BlogChoice[]> {
-  const m = await media(root, collections, secret, http);
+export async function listMedia(root: string, collections: Collection[], search: string | undefined, secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<BlogChoice[]> {
+  const m = await media(root, collections, secret, http, where);
   const text = search?.trim().slice(0, 100);
   const r = await m.docs.page({ page: 1, limit: 20, select: ["filename"], search: text ? { field: "filename", text } : undefined });
   return (r.docs ?? []).map((d) => ({ value: d.id, label: line(str(d.filename) ?? `#${d.id}`, 80) }));
 }
 
 // The alt text, saved on the media doc on a click, with that doc's own updatedAt check (as the post's).
-export async function saveAlt(root: string, collections: Collection[], id: string, change: { alt: unknown; base: unknown }, secret?: PayloadSecret, http?: Http): Promise<BlogMedia> {
-  const m = await media(root, collections, secret, http);
+export async function saveAlt(root: string, collections: Collection[], id: string, change: { alt: unknown; base: unknown }, secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<BlogMedia> {
+  const m = await media(root, collections, secret, http, where);
   if (!m.alt) throw new Error("De media-collectie heeft geen bewerkbaar alt-veld; bewerk het in Payload");
   if (typeof change.alt !== "string" || change.alt.length > 1000) throw new Error("Alt-tekst: geen geldige waarde");
   const d = await m.docs.get(id);
   if (!d.updatedAt) throw new Error("Deze foto heeft geen wijzigingstijd, dus Rigora kan niet zien of iemand anders hem wijzigde. Bewerk hem in Payload.");
   if (d.updatedAt !== change.base) throw new Error("Deze foto is intussen gewijzigd. Kopieer je alt-tekst en open de post opnieuw.");
   if (d.alt !== change.alt) await m.docs.update(id, { alt: change.alt }, false);
-  return readMedia(root, collections, id, secret, http);
+  return readMedia(root, collections, id, secret, http, where);
 }
 
 // For `rigora mcp`: the login the Blog screen put in the OS keychain (decision 0025). None on Windows (no reader).
@@ -279,8 +282,9 @@ export async function createDraft(
   secret?: PayloadSecret,
   http?: Http,
   today = new Date(),
+  where?: ContentWhere,
 ): Promise<BlogPostDetail> {
-  const { c, mapping: m, api: payload } = await api(root, collections, secret, http);
+  const { c, mapping: m, api: payload } = await api(root, collections, secret, http, where);
   const t = (await readTemplates(root)).find((x) => x.name === input.template);
   if (!t) throw new Error(`Geen sjabloon ${input.template}`);
   if (!(await hasDrafts(payload))) throw new Error(`${c.slug} heeft geen concepten: een nieuwe post zou meteen live staan. Maak hem in Payload.`);

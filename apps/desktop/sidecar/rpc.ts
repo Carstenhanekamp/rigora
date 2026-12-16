@@ -3,7 +3,7 @@ import { addNote, buildIssues, fileOf, findApps, groupPackages, inboxKey, newMem
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, finishMove, markMoveStep, moveDns, planStaging, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove } from "@rigora/mcp";
 import { createDraft, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "@rigora/mcp";
-import { contentTargets, readContent, readRecord, readRecords, readSample, saveRecord } from "@rigora/mcp";
+import { contentTargets, findLive, linkLive, readContent, readRecord, readRecords, readSample, saveRecord } from "@rigora/mcp";
 import { aiUsed, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
@@ -324,20 +324,23 @@ const methods: Record<string, Handler> = {
     return readDataModel(dir, index.structure().collections, typeof params?.compare === "string" && params.compare ? params.compare : undefined);
   },
   // Blog (plan 0023): the UI reads the login from the OS keychain and sends it with every call; only the JWT stays in memory.
-  "blog.get": async (params) => (root && index ? readBlog(root, index.structure().collections, secretOf(params?.secret)) : null),
-  "blog.post": async (params) => readPost(projectRoot(), blogCollections(), String(params?.id ?? ""), secretOf(params?.secret)),
+  "blog.get": async (params) => (root && index ? readBlog(root, index.structure().collections, secretOf(params?.secret), undefined, targetOf(params)) : null),
+  "blog.post": async (params) => readPost(projectRoot(), blogCollections(), String(params?.id ?? ""), secretOf(params?.secret), undefined, targetOf(params)),
   "blog.templates": async () => readTemplates(projectRoot()),
   // Nieuwe post: always a draft (plan 0024).
-  "blog.create": async (params) => createDraft(projectRoot(), blogCollections(), { template: String(params?.template ?? ""), title: String(params?.title ?? "") }, secretOf(params?.secret)),
-  "blog.save": async (params) => savePost(projectRoot(), blogCollections(), String(params?.id ?? ""), { fields: params?.fields, base: String(params?.base ?? ""), publish: params?.publish === true }, secretOf(params?.secret)),
+  "blog.create": async (params) => createDraft(projectRoot(), blogCollections(), { template: String(params?.template ?? ""), title: String(params?.title ?? "") }, secretOf(params?.secret), undefined, undefined, targetOf(params)),
+  "blog.save": async (params) => savePost(projectRoot(), blogCollections(), String(params?.id ?? ""), { fields: params?.fields, base: String(params?.base ?? ""), publish: params?.publish === true }, secretOf(params?.secret), undefined, targetOf(params)),
   // Category, tags, author and featured image (plan 0042), with the same login; the alt text only on a click.
-  "blog.choices": async (params) => readChoices(projectRoot(), blogCollections(), secretOf(params?.secret)),
-  "blog.media": async (params) => readMedia(projectRoot(), blogCollections(), String(params?.id ?? ""), secretOf(params?.secret)),
-  "blog.mediaList": async (params) => listMedia(projectRoot(), blogCollections(), typeof params?.search === "string" ? params.search : undefined, secretOf(params?.secret)),
-  "blog.alt": async (params) => saveAlt(projectRoot(), blogCollections(), String(params?.id ?? ""), { alt: params?.alt, base: params?.base }, secretOf(params?.secret)),
+  "blog.choices": async (params) => readChoices(projectRoot(), blogCollections(), secretOf(params?.secret), undefined, targetOf(params)),
+  "blog.media": async (params) => readMedia(projectRoot(), blogCollections(), String(params?.id ?? ""), secretOf(params?.secret), undefined, targetOf(params)),
+  "blog.mediaList": async (params) => listMedia(projectRoot(), blogCollections(), typeof params?.search === "string" ? params.search : undefined, secretOf(params?.secret), undefined, targetOf(params)),
+  "blog.alt": async (params) => saveAlt(projectRoot(), blogCollections(), String(params?.id ?? ""), { alt: params?.alt, base: params?.base }, secretOf(params?.secret), undefined, targetOf(params)),
   // Content (plan 0034, decision 0036): like Blog, the UI sends the login from the keychain with every call.
   // target: the dev server, or production or staging at their https address from Hosting.
   "content.targets": async () => contentTargets(projectRoot()),
+  // The live Payload on one of the project's domains, and the click that makes it production in Hosting (decision 0081).
+  "content.live": async () => (root && index ? ((await findLive(root, index.structure().collections)) ?? null) : null),
+  "content.link": async (params) => linkLive(projectRoot(), blogCollections(), String(params?.url ?? "")),
   "content.get": async (params) => (root && index ? readContent(root, index.structure().collections, targetOf(params), secretOf(params?.secret)) : null),
   "content.list": async (params) =>
     readRecords(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), page: Number(params?.page) || 1, search: typeof params?.search === "string" ? params.search : undefined }, secretOf(params?.secret)),

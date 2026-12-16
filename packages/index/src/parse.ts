@@ -216,7 +216,7 @@ function fieldsOf(items: Node[]): Field[] {
       name,
       type,
       relationTo: strings("relationTo"),
-      options: strings("options"),
+      options: optionsOf(f.getProperty("options")),
       required: flag("required"),
       unique: flag("unique"),
       list: flag("hasMany"),
@@ -225,6 +225,28 @@ function fieldsOf(items: Node[]): Field[] {
     };
     return [Object.fromEntries(Object.entries(field).filter(([, v]) => v !== undefined)) as Field];
   });
+}
+
+// A select's values: strings or { value }, also from a constant in the same file (`[...CATEGORIES]`, `as const`).
+// All or nothing: a value that cannot be read makes the list unknown, so a valid choice is never refused.
+// shortcut: a constant imported from another file is not followed; the select then knows only the record's own value.
+function optionsOf(prop: Node | undefined): string[] | undefined {
+  const read = (node: Node | undefined, depth: number): string[] | undefined => {
+    if (depth > 5) return undefined;
+    if (Node.isAsExpression(node) || Node.isSatisfiesExpression(node) || Node.isParenthesizedExpression(node)) return read(node.getExpression(), depth + 1);
+    if (Node.isIdentifier(node)) return read(node.getSourceFile().getVariableDeclaration(node.getText())?.getInitializer(), depth + 1);
+    if (!Node.isArrayLiteralExpression(node)) return undefined;
+    const out: string[] = [];
+    for (const e of node.getElements()) {
+      const one = literal(e) ?? (Node.isObjectLiteralExpression(e) ? stringProp(e, "value") : undefined);
+      const more = one !== undefined ? [one] : Node.isSpreadElement(e) ? read(e.getExpression(), depth + 1) : undefined;
+      if (!more) return undefined;
+      out.push(...more);
+    }
+    return out;
+  };
+  const list = read(Node.isPropertyAssignment(prop) ? prop.getInitializer() : undefined, 0);
+  return list?.length ? list : undefined;
 }
 
 function arrayProp(obj: ObjectLiteralExpression, key: string): Node[] {

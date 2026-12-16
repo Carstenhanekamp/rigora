@@ -8,9 +8,13 @@ Every screen and card shows one of these states (board Toestanden). The shared p
 | Leeg | One sentence and one action. The only place for explanation. | `PanelState` |
 | Fout | What went wrong and what you can do. Colour only on the icon; the text stays neutral. Data that was there stays. | `PanelState error`, `ErrorLine` |
 | Niet verbonden | What the connection gives, and connecting in one step. | `PanelState` with the action |
-| Bezig | Progress in the top bar (*Controleren…*, *Crawlen…*, *Ophalen…*); the old data stays until the new data is in. | the button's label |
+| Bezig | Progress in the top bar (*Controleren…*, *Crawlen…*, *Ophalen…*); the old data stays until the new data is in. It is still there after a visit to another page. | the button's label, `useBusy` |
 | Geen selectie | The detail panel stays and says *Kies … in de lijst*. No arrows, no illustration. | a card with one line |
 | Verouderd | A refresh failed: the last data stays, the top bar says *Offline · stand van 14:05* (network) or *Niet bijgewerkt · stand van 14:05* (any other error, with the error as an `ErrorLine`), and the button becomes *Opnieuw*. | `staleText`, `isOffline` |
+
+## What runs now
+
+While something runs, the sidebar shows a card above *Index actueel* with one row per action and how long it runs: every scanner (also a scan Rigora started by itself), a crawl, an AI test, a domain check, checks, an install, *Ophalen*, staging, the sign-in of Claude Code, and the task at Claude. A click opens its page. Actions shorter than half a second do not show. A long action that already runs is not started a second time (decision 0076).
 
 ## Verouderd per screen
 

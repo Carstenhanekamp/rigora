@@ -3,6 +3,7 @@ import { Badge, Button, Dialog, ErrorLine, Panel, PanelSkeleton, PanelState, Seg
 import { useEffect, useRef, useState } from "react";
 import { openUrl } from "./editor.ts";
 import { CiLogView, issuesPrompt, type LogLoad } from "./Issues.tsx";
+import { useBusy } from "./running.ts";
 import { call } from "./sidecar.ts";
 import { isOffline, staleText } from "./states.ts";
 import { TaskChip, taskOf, useTasks } from "./Tasks.tsx";
@@ -63,7 +64,8 @@ const merged = (b: GitBranch, git: GitOverview) => (b.name === git.defaultBranch
 
 // Git board: environments, the branch graph per day, the selected commit and the branches table.
 export function GitPage({ project, load, onRetry, onFetch }: { project: Project; load: GitLoad; onRetry: () => void; onFetch: () => Promise<void> }) {
-  const [fetching, setFetching] = useState(false);
+  const [own, setFetching] = useState(false);
+  const fetching = useBusy("git.fetch", (error) => !own && setStale(error ? { error } : undefined)) || own; // also from before the user came to this page; App reads the result
   const [stale, setStale] = useState<{ error: string; at?: number }>(); // Ophalen failed; the local state stays, with the last fetch's time
   const [creating, setCreating] = useState(false);
   const tasks = useTasks(project);

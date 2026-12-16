@@ -23,11 +23,12 @@ export const tellRunOptions = () => {
   return call("tasks.options", { model, effort, review });
 };
 
-export function useTasks(project: Project) {
+// pulls: also ask GitHub about open pull requests (at most once a minute); the sidebar only reads what is known.
+export function useTasks(project?: Project, pulls = true) {
   const [load, setLoad] = useState<TasksLoad>({ state: "loading" });
   const refresh = useCallback(
     () =>
-      call<ClaudeTask[]>("tasks.get").then(
+      call<ClaudeTask[]>("tasks.get", { pulls }).then(
         (tasks) => {
           const next = tasks.filter((t) => t.state !== "stopped").sort((a, b) => orderOf(a) - orderOf(b) || b.updated - a.updated);
           // Same tasks: keep the old object, so the 3 s poll does not re-render the screen.
@@ -35,13 +36,13 @@ export function useTasks(project: Project) {
         },
         (error: Error) => setLoad({ state: "error", message: error.message }),
       ),
-    [],
+    [pulls],
   );
   useEffect(() => {
     refresh();
     const timer = setInterval(refresh, POLL);
     return () => clearInterval(timer);
-  }, [project.path, refresh]);
+  }, [project?.path, refresh]);
   // Copies the prompt first, still inside the click (WebKit only allows that), then adds the task.
   const [sending, setSending] = useState(false);
   const send = async (title: string, prompt: string, issues: string[] = []) => {
@@ -117,7 +118,7 @@ export function TaskDot({ state }: { state: ClaudeTask["state"] }) {
 // The MCP client names itself ("claude-code", "codex-mcp-client"); show the product name.
 export const clientLabel = (client?: string) => (!client ? "Claude" : /claude/i.test(client) ? "Claude Code" : /codex/i.test(client) ? "Codex" : /cursor/i.test(client) ? "Cursor" : client);
 const prLabel = (pr: string) => `PR #${pr.match(/(\d+)\/?$/)?.[1] ?? pr.replace(/^#/, "")}`;
-const progress = (t: ClaudeTask) => (t.steps?.length ? `stap ${Math.min((t.done ?? 0) + 1, t.steps.length)} van ${t.steps.length}` : "gestart");
+export const progress = (t: ClaudeTask) => (t.steps?.length ? `stap ${Math.min((t.done ?? 0) + 1, t.steps.length)} van ${t.steps.length}` : "gestart");
 // "lint, test en build groen"; a check that was red before the task is named, so green never hides it.
 const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} en ${names.at(-1)}` : names[0]);
 export const checksOf = (t: ClaudeTask) => {

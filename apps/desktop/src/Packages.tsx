@@ -330,7 +330,7 @@ export function PackagesPage({ project }: { project: Project }) {
                 <div
                   key={r.id}
                   onClick={() => select(r.id)}
-                  className={`flex cursor-pointer flex-col gap-2 rounded-(--radius-md) bg-bg p-3.5 ${on ? "shadow-[0_0_0_1.5px_var(--color-fg)]" : "border border-line"}`}
+                  className={`flex cursor-pointer flex-col gap-2 rounded-(--radius-md) border bg-bg p-3.5 ${on ? "border-fg shadow-[inset_0_0_0_0.5px_var(--color-fg)]" : "border-line"}`}
                 >
                   <span className="flex items-center gap-1.5 text-(length:--text-sm) font-medium text-fg-2">
                     {r.category}

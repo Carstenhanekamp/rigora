@@ -2,6 +2,7 @@ import type { Finding, Project, SecurityOverview, SecuritySource, Severity } fro
 import { Badge, Button, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useState } from "react";
 import { ago } from "./Git.tsx";
+import { useBusy, useRunning } from "./running.ts";
 import { call, on } from "./sidecar.ts";
 
 type Load = { state: "loading" } | { state: "ready"; data: SecurityOverview } | { state: "error"; message: string };
@@ -31,8 +32,13 @@ export function SecurityPage({ project, onChange, requested }: { project: Projec
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [filter, setFilter] = useState<"open" | "all">("open");
   const [selected, setSelected] = useState<string>();
-  const [scanning, setScanning] = useState(false);
-  const [installing, setInstalling] = useState<SecuritySource>();
+  const [clicked, setScanning] = useState(false);
+  const active = useRunning();
+  const scansNow = (s: SecuritySource) => active.some((a) => a.id === `scan:${s}`);
+  // Also a scan from before the user came to this page (plan 0051). OSV-Scanner alone may be the automatic one, which must not block a full scan.
+  const scanning = clicked || SOURCES.some((s) => s !== "osv" && scansNow(s));
+  const [own, setInstalling] = useState<SecuritySource>();
+  const installing = useBusy("security.install", (error) => void (own || (setFailed(error), fetch()))) || !!own;
   const [failed, setFailed] = useState<string>();
   const [copied, setCopied] = useState<string>();
 
@@ -122,9 +128,11 @@ export function SecurityPage({ project, onChange, requested }: { project: Projec
               {run?.error && <div className="text-(length:--text-sm) text-fg-2">{run.error}</div>}
             </div>
             {scanner === false ? (
-              <Button isDisabled={!!installing} onPress={() => install(s)}>
-                {installing === s ? "Installeren…" : "Installeren"}
+              <Button isDisabled={installing} onPress={() => install(s)}>
+                {own === s ? "Installeren…" : "Installeren"}
               </Button>
+            ) : scansNow(s) ? (
+              <Badge tone="neutral">Bezig</Badge>
             ) : run?.error ? (
               <Badge tone="error">Mislukt</Badge>
             ) : scanner || run ? (
@@ -141,7 +149,7 @@ export function SecurityPage({ project, onChange, requested }: { project: Projec
       <TopBar crumbs={[project.name, "Beveiliging"]} detail={detail}>
         {d && (
           <>
-            <Button isDisabled={scanning || !!installing || !anyInstalled} onPress={scan}>
+            <Button isDisabled={scanning || installing || !anyInstalled} onPress={scan}>
               {scanning ? "Scannen…" : "Scan nu"}
             </Button>
             {open.length > 0 && (

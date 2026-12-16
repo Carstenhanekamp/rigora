@@ -7,7 +7,7 @@ import { contentTargets, readContent, readRecord, readRecords, readSample, saveR
 import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { addTask, checkTask, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, setRunOptions, startTask, syncPulls, taskFolder, stopTask } from "@rigora/mcp";
+import { addTask, checkTask, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, setRunOptions, shownTasks, startTask, syncPulls, taskFolder, stopTask } from "@rigora/mcp";
 import { claudeState, connectClient, isStale, leaksOutdated, loginClaude, onScan, sourceName, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, writeCi, runChecksOnce, saveSteps, scanAgain, scanLeaks, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
@@ -232,7 +232,7 @@ const methods: Record<string, Handler> = {
   "tasks.get": async (params, notify) => {
     if (!root) return [];
     if (params?.pulls !== false) void checkPulls(root, notify).catch(() => {});
-    return readTasks(root);
+    return shownTasks(await readTasks(root));
   },
   "tasks.add": async (params) => {
     const dir = projectRoot();

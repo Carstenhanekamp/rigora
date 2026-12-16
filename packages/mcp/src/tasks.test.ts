@@ -1,12 +1,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { readProject } from "@rigora/core";
+import type { ClaudeTask } from "@rigora/protocol";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createMcpServer } from "./index.ts";
-import { addTask, formatTasks, readTasks, reportTask, stopTask, taskPrompt } from "./tasks.ts";
+import { addTask, formatTasks, readTasks, reportTask, shownTasks, stopTask, taskPrompt } from "./tasks.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-tasks-"));
 const fixtures = join(import.meta.dirname, "..", "..", "..", "fixtures");
@@ -85,4 +86,15 @@ it("keeps outside text in a prompt on one quoted line, and task titles on one li
   expect(promptData("x".repeat(500), 10)).toBe('"xxxxxxxxxx"');
   const root = mkdtempSync(join(tmpdir(), "rigora-title-"));
   expect((await addTask(root, "a\nb\u0007c", "Doe X.")).title).toBe("a b c");
+});
+
+it("shows only tasks the user still has something to do with", () => {
+  const task = (id: string, change: Partial<ClaudeTask>): ClaudeTask => ({ id, title: id, prompt: "x", issues: ["a"], state: "done", created: 1, updated: 5, ...change });
+  const merged = task("merged", { merged: "c", issues: ["a", "b"] });
+  const ids = (...tasks: ClaudeTask[]) => shownTasks(tasks).map((t) => t.id);
+  expect(ids(merged, task("stopped", { state: "stopped" }))).toEqual([]);
+  expect(ids(task("behind", { merged: "c", behind: "main" }), task("deploy", { merged: "c", deploy: ["key"] }), task("noPr", {}))).toEqual(["behind", "deploy", "noPr"]);
+  const failed = (id: string, change: Partial<ClaudeTask> = {}) => task(id, { state: "failed", updated: 2, ...change });
+  expect(ids(merged, failed("solved"), failed("later", { updated: 9 }), failed("more", { issues: ["a", "z"] }), failed("none", { issues: [] }))).toEqual(["later", "more", "none"]);
+  expect(ids(task("review", { state: "pr", pr: "#1" }), failed("open"))).toEqual(["review", "open"]);
 });

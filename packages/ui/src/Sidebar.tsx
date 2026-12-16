@@ -26,7 +26,7 @@ export interface SidebarProps {
   user?: string;
   onSettings?: () => void; // the gear on the account card (board Instellingen)
   search?: { onPress: () => void; shortcut: string }; // the Zoeken field, opens the search palette
-  running?: { id: string; label: string; detail: string; onPress: () => void }[]; // what runs now, above the status card
+  running?: { id: string; label: string; detail: string; onPress: () => void }[]; // what runs now, one line each above the status
   status?: { tone: "busy" | "ok" | "error"; text: string; detail?: string; title?: string; onPress?: () => void; action?: string }; // action: what a press does
 }
 
@@ -147,34 +147,36 @@ export function Sidebar(props: SidebarProps) {
         ))}
       </nav>
 
-      {!!props.running?.length && (
-        <section aria-label="Bezig" className="flex max-h-40 shrink-0 flex-col overflow-y-auto rounded-(--radius-md) bg-inner p-1">
-          {props.running.map((r) => (
-            <button key={r.id} type="button" title={r.label} onClick={r.onPress} className="flex items-center gap-2.5 rounded-(--radius-sm) px-2 py-1.5 text-left outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4">
-              <span aria-hidden="true" className="orbit-dot size-2 shrink-0 rounded-full bg-tile" />
+      {/* One card: a line per action that runs, then the index. */}
+      {(props.status || !!props.running?.length) && (
+        <div className="flex shrink-0 flex-col rounded-(--radius-md) bg-inner">
+          {!!props.running?.length && (
+            <section aria-label="Bezig" className="flex max-h-32 flex-col overflow-y-auto p-1 pb-0">
+              {props.running.map((r) => (
+                <button key={r.id} type="button" title={`${r.label}: ${r.detail}`} onClick={r.onPress} className="flex shrink-0 items-center gap-2.5 rounded-(--radius-sm) px-2 py-1 text-left outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4">
+                  <span aria-hidden="true" className="orbit-dot size-2 shrink-0 rounded-full bg-tile" />
+                  <span className="min-w-0 flex-1 truncate text-(length:--text-ui) font-medium">{r.label}</span>
+                  <span className="shrink-0 text-(length:--text-sm) text-fg-2 tabular-nums">{r.detail}</span>
+                </button>
+              ))}
+            </section>
+          )}
+          {props.status && (
+            <div role="status" title={props.status.title} className="group relative flex items-center gap-2.5 px-3 py-2">
+              <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dots[props.status.tone]}`} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-(length:--text-ui) font-medium">{r.label}</span>
-                <span className="block truncate text-(length:--text-sm) text-fg-2">{r.detail}</span>
+                <span className="block truncate text-(length:--text-ui) font-medium">{props.status.text}</span>
+                {props.status.detail && <span className="block truncate text-(length:--text-sm) text-fg-2">{props.status.detail}</span>}
               </span>
-            </button>
-          ))}
-        </section>
-      )}
-
-      {props.status && (
-        <div role="status" title={props.status.title} className="group relative flex items-center gap-2.5 rounded-(--radius-md) bg-inner px-3 py-2.5">
-          <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dots[props.status.tone]}`} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-(length:--text-ui) font-medium">{props.status.text}</span>
-            {props.status.detail && <span className="block truncate text-(length:--text-sm) text-fg-2">{props.status.detail}</span>}
-          </span>
-          {props.status.onPress && (
-            <>
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-fg-3 group-hover:text-fg">
-                <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9L13.5 5.7M13.5 2.5v3.2h-3.2" />
-              </svg>
-              <button type="button" aria-label={props.status.action} title={props.status.title} onClick={props.status.onPress} className="absolute inset-0 cursor-pointer rounded-(--radius-md) outline-none focus-visible:ring-2 focus-visible:ring-accent-4" />
-            </>
+              {props.status.onPress && (
+                <>
+                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-fg-3 group-hover:text-fg">
+                    <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9L13.5 5.7M13.5 2.5v3.2h-3.2" />
+                  </svg>
+                  <button type="button" aria-label={props.status.action} title={props.status.title} onClick={props.status.onPress} className="absolute inset-0 cursor-pointer rounded-(--radius-md) outline-none focus-visible:ring-2 focus-visible:ring-accent-4" />
+                </>
+              )}
+            </div>
           )}
         </div>
       )}

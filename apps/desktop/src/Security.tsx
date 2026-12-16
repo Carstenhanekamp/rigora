@@ -222,7 +222,7 @@ export function SecurityPage({ project, onChange, requested }: { project: Projec
                   {!rows.length ? (
                     <PanelState title="Niets open" text="De laatste scan vond geen problemen, of je hebt ze als vals positief gemarkeerd." />
                   ) : (
-                    <table className="w-full min-w-[720px] border-collapse text-left">
+                    <table className="w-full min-w-[640px] border-collapse text-left">
                       <thead>
                         <tr className="text-(length:--text-sm) text-fg-2">
                           <th scope="col" className="w-[40%] px-4 py-2 font-medium">Issue</th>

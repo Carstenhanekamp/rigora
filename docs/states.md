@@ -14,7 +14,7 @@ Every screen and card shows one of these states (board Toestanden). The shared p
 
 ## What runs now
 
-While something runs, the sidebar shows a card above *Index actueel* with one row per action and how long it runs: every scanner (also a scan Rigora started by itself), a crawl, an AI test, a domain check, checks, an install, *Ophalen*, staging, the sign-in of Claude Code, and the task at Claude. A click opens its page. Actions shorter than half a second do not show. A long action that already runs is not started a second time (decision 0076).
+While something runs, the card with *Index actueel* in the sidebar has one line per action above it, with how long it runs: every scanner (also a scan Rigora started by itself), a crawl, an AI test, a domain check, checks, an install, *Ophalen*, staging, the sign-in of Claude Code, and the task at Claude. A click opens its page. Actions shorter than half a second do not show. A long action that already runs is not started a second time (decision 0076).
 
 ## Verouderd per screen
 

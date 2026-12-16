@@ -4,7 +4,7 @@ import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, finishMove, markMoveStep, moveDns, planStaging, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove } from "@rigora/mcp";
 import { createDraft, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "@rigora/mcp";
 import { contentTargets, readContent, readRecord, readRecords, readSample, saveRecord } from "@rigora/mcp";
-import { readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
+import { aiUsed, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
 import { addTask, checkTask, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, setRunOptions, shownTasks, startTask, syncPulls, taskFolder, stopTask } from "@rigora/mcp";
@@ -385,7 +385,8 @@ const methods: Record<string, Handler> = {
   // Test questions of one site (decision 0031): the whole list, at most 10 of at most 200 characters.
   "findability.questions": async (params) => setQuestions(projectRoot(), params?.site, params?.questions),
   // Only from the click on Nu testen: the questions go to each provider whose key the app passes (from the keychain); keys are never kept or logged.
-  "findability.aitest": async (params, notify) => testAi(projectRoot(), params?.site, params?.keys, (p) => notify("findability.aitest.progress", p)),
+  "findability.aitest": async (params, notify) => testAi(projectRoot(), params?.site, params?.keys, params?.limit, (p) => notify("findability.aitest.progress", p)),
+  "findability.aiused": () => aiUsed(), // requests this month, for the limit in Instellingen (decision 0077)
   // { speed: true } only from a click: then the home page's address also goes to PageSpeed Insights,
   // with { key } from the keychain when the user set one in Instellingen (plan 0027).
   "findability.check": async (params) => {

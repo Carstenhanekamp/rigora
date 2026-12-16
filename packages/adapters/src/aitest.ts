@@ -30,7 +30,7 @@ const REQUESTS: Record<AiProvider, (key: string, question: string) => Request> =
   gemini: (key, question) => ({
     url: `https://generativelanguage.googleapis.com/v1beta/models/${AI_MODELS.gemini}:generateContent`,
     headers: { "x-goog-api-key": key },
-    body: { contents: [{ parts: [{ text: question }] }], tools: [{ google_search: {} }] },
+    body: { contents: [{ parts: [{ text: question }] }], tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: 8000 } },
   }),
   // Agent API: Sonar Chat Completions ended on 2026-09-27; Sonar stays available as perplexity/sonar with web_search.
   perplexity: (key, question) => ({

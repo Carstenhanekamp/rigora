@@ -6,10 +6,10 @@ describe("parseSettings", () => {
     expect(parseSettings(null)).toEqual(DEFAULTS);
     expect(parseSettings("{nope")).toEqual(DEFAULTS);
     expect(parseSettings('"text"')).toEqual(DEFAULTS);
-    expect(parseSettings('{"theme":"blue","profile":"x","openLast":"yes","projectsDir":"","reduceMotion":1,"model":"opus; rm","effort":9,"review":"no","resume":"mail"}')).toEqual(DEFAULTS);
+    expect(parseSettings('{"theme":"blue","profile":"x","openLast":"yes","projectsDir":"","reduceMotion":1,"model":"opus; rm","effort":9,"review":"no","resume":"mail","aiLimit":-5}')).toEqual(DEFAULTS);
   });
   it("keeps valid values", () => {
-    const s = { theme: "system", reduceMotion: false, projectsDir: "/Users/me/Sites", openLast: false, profile: "ship", model: "sonnet", effort: "max", review: false, resume: "cli" };
+    const s = { theme: "system", reduceMotion: false, projectsDir: "/Users/me/Sites", openLast: false, profile: "ship", model: "sonnet", effort: "max", review: false, resume: "cli", aiLimit: 0 };
     expect(parseSettings(JSON.stringify(s))).toEqual(s);
   });
 });

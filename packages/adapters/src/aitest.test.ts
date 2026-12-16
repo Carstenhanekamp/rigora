@@ -57,7 +57,7 @@ describe("askAi", () => {
     expect(s.asked[0].url).toBe(`https://generativelanguage.googleapis.com/v1beta/models/${AI_MODELS.gemini}:generateContent`);
     expect(s.asked[0].url).not.toContain(KEY); // the key goes in a header
     expect(s.headers()["x-goog-api-key"]).toBe(KEY);
-    expect(s.body()).toEqual({ contents: [{ parts: [{ text: "Vraag" }] }], tools: [{ google_search: {} }] });
+    expect(s.body()).toEqual({ contents: [{ parts: [{ text: "Vraag" }] }], tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: 8000 } });
     expect(a).toEqual({ text: "Probeer gids.example.", hosts: ["voorbeeld.nl", "gids.example"] });
   });
 

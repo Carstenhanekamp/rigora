@@ -6,6 +6,7 @@ import type { AiAnswer, AiProvider, AiTestRun, BingStats, FindabilityOverview, F
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { takeAiRequests } from "./aiUsage.ts";
 import { isUrl, readEnvironments } from "./hosting.ts";
 
 export const FIND_TTL = 86_400_000; // daily, like Domeinen
@@ -189,7 +190,7 @@ const isKey = (k: unknown): k is string => typeof k === "string" && /^[\x21-\x7e
 
 // Every question to every provider with a key, two requests at a time; a failed cell keeps its error and the rest goes on.
 // Only on the user's click in the app (it costs them money): never automatic, never from MCP. Keys are used here and never kept.
-export async function testAi(root: string, site: unknown, keys: unknown, onProgress?: (p: { site: string; done: number; total: number }) => void, ask: AskAi = askAi): Promise<FindabilityOverview> {
+export async function testAi(root: string, site: unknown, keys: unknown, limit: unknown, onProgress?: (p: { site: string; done: number; total: number }) => void, ask: AskAi = askAi): Promise<FindabilityOverview> {
   const target = await targetOf(root, site);
   const questions = await readQuestions(root, target);
   if (!questions.length) throw new Error("Geen testvragen");
@@ -201,6 +202,7 @@ export async function testAi(root: string, site: unknown, keys: unknown, onProgr
   running.add(lock);
   try {
     const jobs = questions.flatMap((question, qi) => providers.map((provider, pi) => ({ question, qi, provider, pi })));
+    await takeAiRequests(jobs.length, limit);
     const answers: AiAnswer[][] = questions.map(() => []);
     let next = 0;
     let done = 0;

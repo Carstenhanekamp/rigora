@@ -8,7 +8,7 @@ import { openUrl } from "./editor.ts";
 import { KEY_SERVICES, readKey, type KeyId, type KeyService } from "./keys.ts";
 import { NotificationSettings } from "./NotificationSettings.tsx";
 import { profileLabel } from "./Mcp.tsx";
-import { applyAppearance, loadSettings, resolveMotion, saveSettings, type AppSettings, type Theme } from "./appSettings.ts";
+import { applyAppearance, isAiLimit, loadSettings, MAX_AI_LIMIT, resolveMotion, saveSettings, type AppSettings, type Theme } from "./appSettings.ts";
 import { SHORTCUTS, shortcutLabel } from "./shortcuts.ts";
 import { call } from "./sidecar.ts";
 import { tellRunOptions } from "./Tasks.tsx";
@@ -199,7 +199,7 @@ export function SettingsPage({ onOpenMcp, section: start = "keys", version }: { 
           {section === "general" && <General settings={settings} update={update} />}
           {section === "appearance" && <Appearance settings={settings} update={update} />}
           {section === "ai" && <AiTools settings={settings} update={update} onOpenMcp={onOpenMcp} />}
-          {section === "keys" && <Keys />}
+          {section === "keys" && <Keys settings={settings} update={update} />}
           {section === "notifications" && <NotificationSettings />}
           {section === "shortcuts" && <Shortcuts />}
           {section === "about" && <About />}
@@ -399,7 +399,37 @@ function About() {
   );
 }
 
-function Keys() {
+// Maandlimiet (decision 0077): a valid number counts right away; leaving the field puts back the one that counts.
+function AiLimit({ settings, update }: SectionProps) {
+  const [text, setText] = useState(String(settings.aiLimit));
+  const [used, setUsed] = useState<number>();
+  useEffect(() => void call<number>("findability.aiused").then(setUsed, () => {}), []);
+  return (
+    <div className="flex items-center gap-3 border-t border-line px-4 py-2.5">
+      <label htmlFor="ai-limit" className="min-w-0 flex-1">
+        <span className="block font-medium">Maandlimiet</span>
+        <span className="block text-(length:--text-sm) text-fg-2 tabular-nums">{used === undefined ? "Verzoeken per maand op deze computer" : `${used} van ${settings.aiLimit} verzoeken gebruikt deze maand`}</span>
+      </label>
+      <input
+        id="ai-limit"
+        type="number"
+        min={0}
+        max={MAX_AI_LIMIT}
+        step={1}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          const n = e.target.value === "" ? undefined : Number(e.target.value);
+          if (isAiLimit(n)) update({ aiLimit: n });
+        }}
+        onBlur={() => setText(String(settings.aiLimit))}
+        className="h-(--size-button) w-24 rounded-(--radius-sm) border border-line bg-bg px-2.5 text-right text-(length:--text-ui) tabular-nums outline-none focus:ring-2 focus:ring-accent-4"
+      />
+    </div>
+  );
+}
+
+function Keys(props: SectionProps) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [editing, setEditing] = useState<KeyService>();
   const [busy, setBusy] = useState<KeyId>();
@@ -479,6 +509,7 @@ function Keys() {
                   );
                 })}
               </ul>
+              {g.id === "ai" && <AiLimit {...props} />}
             </section>
           ))}
         </div>

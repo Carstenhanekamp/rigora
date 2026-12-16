@@ -99,11 +99,12 @@ body {
   -webkit-mask-composite: xor;
   mask-composite: exclude;
 }
+/* The glow fades out with a mask, inside its own box: WebKit repaints only that box each frame, so a blur left a square. */
 .orbit::after {
-  inset: -8px;
-  border-radius: 18px;
-  background: conic-gradient(from var(--orbit-angle), rgb(51 146 255 / 0.35), rgb(168 85 247 / 0.3), rgb(236 72 153 / 0.25), transparent 60%);
-  filter: blur(10px);
+  inset: -16px;
+  background: conic-gradient(from var(--orbit-angle), rgb(51 146 255 / 0.35), rgb(168 85 247 / 0.3), rgb(236 72 153 / 0.25), transparent 60%, rgb(51 146 255 / 0.35));
+  -webkit-mask: radial-gradient(closest-side, transparent 15%, #000 60%, transparent);
+  mask: radial-gradient(closest-side, transparent 15%, #000 60%, transparent);
   z-index: -1;
 }
 .orbit-dot::before {

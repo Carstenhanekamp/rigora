@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { ciYaml, readCi, writeCi, type CiInput } from "./ci.ts";
 
-const input = (over: Partial<CiInput> = {}): CiInput => ({ pm: "pnpm", files: [], pkg: { scripts: { lint: "eslint", typecheck: "tsc", test: "vitest", build: "next build", "a b": "x", "-x": "x", "x;rm": "x" } }, scripts: ["typecheck", "lint", "test"], branch: "main", ...over });
+const input = (over: Partial<CiInput> = {}): CiInput => ({ pm: "pnpm", files: [], pkg: { scripts: { lint: "eslint", typecheck: "tsc", test: "vitest", build: "next build", "a b": "x", "-x": "x", "x;rm": "x" } }, scripts: ["typecheck", "lint", "test"], branch: "main", folder: "", ...over });
 
 it("writes a workflow for pnpm, npm and yarn with the project's scripts", () => {
   const pnpm = ciYaml(input());
@@ -42,6 +42,16 @@ it("only runs safe scripts that package.json has, build only when selected, and 
   for (const y of [yaml, injected, ciYaml(input({ pm: "bun" }))]) expect(y).not.toMatch(/secrets|env:|deploy|merge|\$\{\{/);
 });
 
+it("runs the commands in the project's folder and gives the actions paths from the top of the repository", () => {
+  const npm = ciYaml(input({ folder: "site", pm: "npm", files: ["package-lock.json", ".nvmrc"] }));
+  expect(npm).toContain('name: "rigora site"\n');
+  expect(npm).toContain('    runs-on: ubuntu-latest\n    defaults:\n      run:\n        working-directory: "site"\n    steps:\n');
+  expect(npm).toContain('node-version-file: "site/.nvmrc"');
+  expect(ciYaml(input({ folder: "site", pkg: { ...input().pkg, packageManager: "pnpm@10.4.0" } }))).toContain('- uses: pnpm/action-setup@v4\n        with:\n          package_json_file: "site/package.json"\n');
+  expect(ciYaml(input({ folder: "site", pm: "bun", pkg: { ...input().pkg, packageManager: "bun@1.3.0" } }))).toContain('bun-version-file: "site/package.json"');
+  expect(ciYaml(input())).not.toContain("working-directory");
+});
+
 it("reads the state from the skills and never overwrites a file Rigora did not make", async () => {
   const root = mkdtempSync(join(tmpdir(), "rigora-ci-"));
   writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { lint: "eslint", test: "vitest", typecheck: "tsc" } }));
@@ -58,12 +68,20 @@ it("reads the state from the skills and never overwrites a file Rigora did not m
   expect(ci.yaml?.match(/run: "pnpm run (\w+)"/g)).toEqual(['run: "pnpm run lint"', 'run: "pnpm run test"']);
 
   await expect(writeCi(root, "main", "other text")).rejects.toThrow("intussen gewijzigd");
-  // A project in a subfolder of its repository: GitHub would never read the file there.
+  // A project in a subfolder of its repository: GitHub only reads the top folder, and a file of the repository itself stays.
   const repo = mkdtempSync(join(tmpdir(), "rigora-ci-repo-"));
   execFileSync("git", ["init", "-q"], { cwd: repo });
-  cpSync(root, join(repo, "site"), { recursive: true });
-  await expect(writeCi(join(repo, "site"), "main", ci.yaml!)).rejects.toThrow("dit project staat in site/");
-  expect(existsSync(join(repo, "site", ".github"))).toBe(false);
+  const sub = join(repo, "apps", "my web");
+  cpSync(root, sub, { recursive: true });
+  mkdirSync(join(repo, ".github", "workflows"), { recursive: true });
+  writeFileSync(join(repo, ".github", "workflows", "rigora.yml"), "name: mine\n");
+  const nested = await readCi(sub);
+  expect(nested).toMatchObject({ state: "missing", path: ".github/workflows/rigora-apps-my-web.yml" });
+  await writeCi(sub, "main", nested.yaml!);
+  expect(readFileSync(join(repo, ".github", "workflows", "rigora-apps-my-web.yml"), "utf8")).toContain('        working-directory: "apps/my web"\n');
+  expect((await readCi(sub)).state).toBe("synced");
+  expect(existsSync(join(sub, ".github"))).toBe(false);
+  expect(readFileSync(join(repo, ".github", "workflows", "rigora.yml"), "utf8")).toBe("name: mine\n");
 
   await writeCi(root, "main", ci.yaml!);
   expect(readFileSync(join(root, ".github", "workflows", "rigora.yml"), "utf8")).toBe(ci.yaml);

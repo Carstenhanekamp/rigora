@@ -421,7 +421,7 @@ const methods: Record<string, Handler> = {
     await syncAgents(dir);
     return readWorkflow(dir, await readGitOverview(dir, gh).catch(() => undefined));
   },
-  // CI-bestand (plan 0047): writes .github/workflows/rigora.yml, only the YAML the dialog showed; no commit.
+  // CI-bestand (plan 0047): writes one file in .github/workflows of the repository, only the YAML the dialog showed; no commit.
   "workflow.saveCi": async (params) => {
     const dir = projectRoot();
     const git = await readGitOverview(dir, gh).catch(() => undefined);

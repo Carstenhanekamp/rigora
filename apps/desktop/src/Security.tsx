@@ -193,7 +193,7 @@ export function SecurityPage({ project, onChange, requested }: { project: Projec
               </Panel>
             ) : (
               <>
-                <div className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-px overflow-hidden rounded-(--radius-md) border border-line bg-line">
+                <div className="flex shrink-0 flex-wrap gap-px overflow-hidden *:min-w-0 *:flex-[1_1_150px] rounded-(--radius-md) border border-line bg-line">
                   {SEVERITIES.map((s) => {
                     const n = open.filter((f) => f.severity === s).length;
                     const done = resolved.filter((f) => f.severity === s).length;

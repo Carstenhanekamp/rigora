@@ -23,7 +23,7 @@ export function Mark({ state, children }: { state: CheckState; children: ReactNo
   const ok = state === "ok";
   return (
     <span className={`inline-flex items-center gap-1 ${ok ? "whitespace-nowrap" : tone[state]}`}>
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" className={ok ? "text-live-fg" : undefined}>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className={ok ? "text-live-fg" : undefined}>
         {ok ? <path d="m3.5 8.5 3 3 6-7" /> : state === "warning" ? <path d="M8 4v5M8 11.5v.1" /> : <path d="m4.5 4.5 7 7M11.5 4.5l-7 7" />}
       </svg>
       <span className="sr-only">{ok ? "in orde:" : state === "warning" ? "let op:" : "fout:"}</span>
@@ -191,7 +191,7 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
             {failed && <ErrorLine>{failed}</ErrorLine>}
             {stale && !isOffline(stale) && <ErrorLine>{stale}</ErrorLine>}
             {adding && addForm}
-            <div className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-px overflow-hidden rounded-(--radius-md) border border-line bg-line">
+            <div className="flex shrink-0 flex-wrap gap-px overflow-hidden *:min-w-0 *:flex-[1_1_170px] rounded-(--radius-md) border border-line bg-line">
               {tiles.map((t) => (
                 <div key={t.label} className="bg-bg px-4 py-3">
                   <div className="text-(length:--text-sm) font-medium text-fg-2">{t.label}</div>

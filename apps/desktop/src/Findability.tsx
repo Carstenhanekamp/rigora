@@ -43,7 +43,7 @@ const stateTone = { ok: "live", noindex: "neutral", redirect: "neutral", error: 
 
 function Tiles({ tiles }: { tiles: { label: string; value: ReactNode; sub: string; tone?: string }[] }) {
   return (
-    <div className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-px overflow-hidden rounded-(--radius-md) border border-line bg-line">
+    <div className="flex shrink-0 flex-wrap gap-px overflow-hidden *:min-w-0 *:flex-[1_1_170px] rounded-(--radius-md) border border-line bg-line">
       {tiles.map((t) => (
         <div key={t.label} className="bg-bg px-4 py-3">
           <div className="text-(length:--text-sm) font-medium text-fg-2">{t.label}</div>
@@ -57,7 +57,7 @@ function Tiles({ tiles }: { tiles: { label: string; value: ReactNode; sub: strin
 
 export function Card({ title, detail, children }: { title: string; detail?: ReactNode; children: ReactNode }) {
   return (
-    <section className={`${card} overflow-hidden`}>
+    <section className={`${card} shrink-0 overflow-hidden`}>
       <div className="flex h-10 items-center gap-2 border-b border-line px-4">
         <h2 className="m-0 text-(length:--text-ui) font-semibold">{title}</h2>
         {detail && <div className="ml-auto text-(length:--text-sm) text-fg-2">{detail}</div>}
@@ -835,7 +835,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
     <>
       <TopBar crumbs={[project.name, "Vindbaarheid"]} detail={r ? `${pagesText(r.pages.length)} · ${failed ? staleText(failed, r.checkedAt) : `gecrawld ${ago(r.checkedAt)}`}` : undefined}>
         {r && (
-          <div className="hidden xl:block">
+          <div className="hidden min-[1400px]:block">
             <Segmented label="Weergave" value={tab} onChange={setTab} options={tabs} />
           </div>
         )}
@@ -874,7 +874,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
         )}
         {r && tab === "ai" && (
           <>
-            {!testing && aiBlocked && <span className="hidden max-w-[240px] truncate text-(length:--text-sm) text-fg-2 lg:inline">{aiBlocked}</span>}
+            {!testing && aiBlocked && <span className="hidden max-w-[240px] truncate text-(length:--text-sm) text-fg-2 2xl:inline">{aiBlocked}</span>}
             <Button variant="primary" isDisabled={!!testing || testsNow || !!aiBlocked} aria-label={aiBlocked ? `Nu testen: ${aiBlocked}` : undefined} onPress={test}>
               {testing ? (testing.total ? `Testen… ${testing.done}/${testing.total}` : "Testen…") : testsNow ? "Testen…" : "Nu testen"}
             </Button>
@@ -930,7 +930,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
           {problem && <ErrorLine>{problem}</ErrorLine>}
           {failed && <ErrorLine>Crawlen mislukt: {failed}</ErrorLine>}
           {/* Narrow windows: the tabs leave the top bar, which has no room for them. */}
-          <div className="shrink-0 xl:hidden">
+          <div className="shrink-0 min-[1400px]:hidden">
             <Segmented label="Weergave" value={tab} onChange={setTab} options={tabs} />
           </div>
           {tab === "overview" ? <Overview r={r} onOpen={onOpen} prompt={prompt} hasKey={hasKey} onNavigate={onNavigate} /> : tab === "pages" ? <Pages key={r.site} r={r} host={host} project={project.name} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} prompt={prompt} hasKey={hasKey} /> : <Ai r={r} d={d} keys={aiKeys} testing={testing} failed={aiFailed} onSaved={(data) => shown.current === data.site && setLoad({ state: "ready", data })} onNavigate={onNavigate} />}

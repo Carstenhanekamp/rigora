@@ -1,0 +1,230 @@
+import { PayloadError, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
+import type { BlogMedia, Collection, Field, MediaFile, MediaPage, MediaUse } from "@rigora/protocol";
+import { createHash } from "node:crypto";
+import { altEditable, line, mediaDoc, mediaFrom, saveAltOn, type MediaApi } from "./blog.ts";
+import { connect, describe, targets } from "./content.ts";
+import { humanize } from "./contentFields.ts";
+import type { ContentWhere } from "./payloadPlaces.ts";
+
+// Media library (plan 0062): the files of the project's upload collections, which record uses each one, their alt
+// text, and deleting a file that nothing uses (decision 0090). Same place and login as the Content screen.
+
+export const MEDIA_PAGE = 24;
+export const SCAN_MAX = 2000; // records and globals read for one usage check
+const SCAN_PAGE = 100;
+export const isLarge = (m: { filesize?: number; width?: number }) => (m.filesize ?? 0) > 1024 * 1024 || (m.width ?? 0) > 3000;
+
+type Payload = NonNullable<Awaited<ReturnType<typeof connect>>>;
+// media id → record (collection and id) → that record
+type Uses = Map<string, Map<string, MediaUse>>;
+export type Scan = { used: Uses; complete: boolean; checked: number };
+
+// The upload collections of the project: those an upload field (of a collection or global) points to.
+async function library(root: string, collections: Collection[], where: ContentWhere, slug: string | undefined, secret?: PayloadSecret, http?: Http) {
+  const p = await connect(root, collections, where, secret, http);
+  if (!p) throw new Error("Geen Payload-collecties in de index");
+  const slugs = [...new Set(collections.flatMap((c) => targets(c.fields)))].filter((s) => p.list.some((c) => c.slug === s));
+  const at = slug || slugs[0];
+  if (at !== undefined && !slugs.includes(at)) throw new Error(`Geen media-collectie ${at}`);
+  const m: MediaApi | undefined = at === undefined ? undefined : { image: p.api.image, docs: p.api.of(at), alt: altEditable(collections, at) };
+  return { p, slugs, slug: at, m };
+}
+async function one(root: string, collections: Collection[], where: ContentWhere, slug: string, secret?: PayloadSecret, http?: Http) {
+  const l = await library(root, collections, where, slug, secret, http);
+  if (!l.m || !l.slug) throw new Error(`Geen media-collectie ${slug}`);
+  return { p: l.p, slug: l.slug, m: l.m };
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const idOf = (v: unknown) => (isObject(v) ? v.id : v); // an id at depth 0, a document when populated
+const SIMPLE = new Set(["text", "textarea", "number", "checkbox", "select", "date", "email", "code", "radio", "point"]);
+// Keys Payload adds itself; their values are never links.
+const SYSTEM = new Set(["id", "createdAt", "updatedAt", "_status", "blockType", "blockName", "globalType", "loginAttempts", "lockUntil", "sessions"]);
+
+// Calls add with every id of `media` a record (at depth 0) refers to. Fields the index knows are read by their type;
+// anything else (blocks, json, fields from a plugin or a helper function the index does not see) counts every id-like
+// value in it, so a photo is rather marked as used once too often than deleted while a page shows it.
+export function refs(fields: Field[] | undefined, doc: unknown, media: string, add: (id: unknown) => void): void {
+  if (!fields || !isObject(doc)) return loose(doc, media, add);
+  const known = new Map(fields.map((f) => [f.name, f]));
+  for (const [k, v] of Object.entries(doc)) {
+    const f = known.get(k);
+    if (SYSTEM.has(k) || v == null || (f && SIMPLE.has(f.type))) continue;
+    if (!f) loose(v, media, add);
+    else if ((f.type === "upload" || f.type === "relationship") && f.relationTo?.length === 1) {
+      if (f.relationTo[0] === media) for (const x of Array.isArray(v) ? v : [v]) add(idOf(x));
+    } else if (f.type === "group" && f.fields) refs(f.fields, v, media, add);
+    else if (f.type === "array" && f.fields && Array.isArray(v)) for (const row of v) refs(f.fields, row, media, add);
+    else loose(v, media, add); // rich text, blocks, json, links to more than one collection
+  }
+}
+function loose(v: unknown, media: string, add: (id: unknown) => void): void {
+  if (Array.isArray(v)) return v.forEach((x) => loose(x, media, add));
+  if (!isObject(v)) return add(v);
+  if (isObject(v.root)) return lexical(v.root, media, add);
+  if (typeof v.relationTo === "string" && "value" in v) return void (v.relationTo === media && add(idOf(v.value))); // { relationTo, value }
+  for (const [k, x] of Object.entries(v)) if (!SYSTEM.has(k)) loose(x, media, add);
+}
+// Lexical: upload nodes ({ type: "upload", relationTo, value }), and the fields of blocks and links in the text.
+function lexical(node: unknown, media: string, add: (id: unknown) => void): void {
+  if (!isObject(node)) return;
+  if ((node.type === "upload" || node.type === "relationship") && typeof node.relationTo === "string") return void (node.relationTo === media && add(idOf(node.value)));
+  if (isObject(node.fields)) loose(node.fields, media, add);
+  if (Array.isArray(node.children)) for (const c of node.children) lexical(c, media, add);
+}
+
+// Reads every record (draft and published version) and global of the project, up to `max`, and notes which use
+// which file of `media`. complete is false when not all could be read: then "not used" is not certain.
+// shortcut: older versions in a record's history are not read; restoring one may bring back a deleted photo's link.
+export async function scanUsage(root: string, p: Payload, collections: Collection[], media: string, max = SCAN_MAX): Promise<Scan> {
+  const used: Uses = new Map();
+  let checked = 0;
+  let complete = true;
+  const unread = (e: unknown) => (e instanceof PayloadError && e.kind !== "offline" ? ((complete = false), undefined) : Promise.reject(e));
+  const uploads = new Set(collections.flatMap((c) => targets(c.fields)));
+  for (const c of collections) {
+    if (uploads.has(c.slug)) continue; // file documents: their numbers are sizes, not links
+    const title = c.global ? "id" : (await describe(root, c)).title;
+    const note = (d: PayloadDoc) =>
+      refs(c.fields, d, media, (v) => {
+        if (!((typeof v === "number" && Number.isSafeInteger(v)) || (typeof v === "string" && /^[\w-]{1,64}$/.test(v)))) return;
+        const uses = used.get(String(v)) ?? new Map<string, MediaUse>();
+        used.set(String(v), uses);
+        uses.set(`${c.slug}\0${String(d.id ?? "")}`, c.global ? { collection: c.slug, title: humanize(c.slug) } : { collection: c.slug, id: d.id, title: line(title !== "id" && d[title] ? d[title] : `#${d.id}`, 80) });
+      });
+    // The draft, and when the record has drafts also the published version: both can show a photo.
+    for (const draft of [true, false]) {
+      let drafts = false;
+      if (c.global) {
+        if (checked >= max) complete = false;
+        const d = checked < max ? await p.api.global(c.slug, draft).catch(unread) : undefined;
+        if (d) (checked++, note(d), (drafts = "_status" in d));
+      } else
+        for (let page = 1; ; page++) {
+          if (checked >= max) {
+            complete = false;
+            break;
+          }
+          const r = await p.api.of(c.slug).page({ page, limit: SCAN_PAGE, select: [], draft }).catch(unread);
+          for (const d of r?.docs ?? []) (note(d), (drafts ||= "_status" in d));
+          checked += r?.docs?.length ?? 0;
+          if (!r?.docs?.length || page >= Number(r.totalPages ?? 1)) break;
+        }
+      if (!drafts) break;
+    }
+  }
+  return { used, complete, checked };
+}
+
+// A usage check per place, login and media collection is kept a minute, so paging and searching do not read every
+// record again. Per http function, so tests never share one. A delete always checks again.
+const caches = new WeakMap<Http, Map<string, { at: number; scan: Promise<Scan> }>>();
+function usage(root: string, p: Payload, collections: Collection[], media: string, fresh: boolean, secret?: PayloadSecret, http: Http = fetch): Promise<Scan> {
+  if (!caches.has(http)) caches.set(http, new Map());
+  const all = caches.get(http)!;
+  const key = createHash("sha256").update(JSON.stringify([p.url, media, secret ?? null])).digest("hex");
+  const hit = all.get(key);
+  if (hit && !fresh && Date.now() - hit.at < 60_000) return hit.scan;
+  const scan = scanUsage(root, p, collections, media).catch((e) => (all.delete(key), Promise.reject(e)));
+  all.set(key, { at: Date.now(), scan });
+  return scan;
+}
+
+const fileOf = (b: BlogMedia, scan: Scan): MediaFile => ({ ...b, large: isLarge(b), uses: [...(scan.used.get(String(b.id))?.values() ?? [])].slice(0, 50) });
+
+// One page of files, newest first, or those whose file name contains the words; each with its thumbnail and uses.
+// fresh: check the usage again instead of the one of the last minute.
+export async function readLibrary(
+  root: string,
+  collections: Collection[],
+  where: ContentWhere,
+  q: { collection?: string; page?: number; search?: string; fresh?: boolean },
+  secret?: PayloadSecret,
+  http?: Http,
+): Promise<MediaPage> {
+  const { p, slugs, slug, m } = await library(root, collections, where, q.collection, secret, http);
+  if (!m || !slug) return { collections: [], collection: "", alt: false, docs: [], total: 0, page: 1, pages: 1, complete: true, checked: 0 };
+  const text = q.search?.trim().slice(0, 100);
+  const [r, scan] = await Promise.all([
+    m.docs.page({ page: Math.max(1, Math.floor(Number(q.page) || 1)), limit: MEDIA_PAGE, select: [], search: text ? { field: "filename", text } : undefined, sort: "-createdAt" }),
+    usage(root, p, collections, slug, !!q.fresh, secret, http),
+  ]);
+  const docs = await Promise.all((r.docs ?? []).map(async (d) => fileOf(await mediaFrom(m, d), scan)));
+  return { collections: slugs, collection: slug, alt: m.alt, docs, total: Number(r.totalDocs ?? 0), page: Number(r.page ?? 1), pages: Number(r.totalPages ?? 1), complete: scan.complete, checked: scan.checked };
+}
+
+// The detail: a larger preview of one file.
+export async function readMediaFile(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; id: string }, secret?: PayloadSecret, http?: Http): Promise<BlogMedia> {
+  return mediaDoc((await one(root, collections, where, q.collection, secret, http)).m, q.id, true);
+}
+
+// Alt-tekst opslaan: on the file itself, with its own updatedAt check (as the Blog's featured image).
+export async function saveMediaAlt(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; id: string; alt: unknown; base: unknown }, secret?: PayloadSecret, http?: Http): Promise<BlogMedia> {
+  return saveAltOn((await one(root, collections, where, q.collection, secret, http)).m, q.id, { alt: q.alt, base: q.base }, true);
+}
+
+// Verwijderen, only after the user confirmed it (decision 0090): the usage is checked again right before, without the
+// cache, and the delete is refused when anything uses the file or when not every record could be read.
+export async function deleteMedia(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; id: string }, secret?: PayloadSecret, http?: Http): Promise<void> {
+  const { p, slug, m } = await one(root, collections, where, q.collection, secret, http);
+  if (!/^[\w-]{1,64}$/.test(q.id)) throw new Error("Geen geldige foto");
+  const scan = await scanUsage(root, p, collections, slug);
+  const uses = [...(scan.used.get(q.id)?.values() ?? [])];
+  if (uses.length) throw new Error(`Deze foto wordt gebruikt in ${uses.slice(0, 3).map((u) => u.title).join(", ")}${uses.length > 3 ? ` en ${uses.length - 3} meer` : ""}; Rigora verwijdert hem niet.`);
+  if (!scan.complete) throw new Error("Rigora kon niet elk record nakijken, dus het is niet zeker dat deze foto nergens gebruikt wordt. Verwijder hem in Payload.");
+  await m.docs.remove(q.id);
+  caches.get(http ?? fetch)?.clear();
+}
+
+// MCP: every file of one upload collection (up to SCAN_MAX), with counts and a page of short lines.
+export interface MediaSummary {
+  collections: string[];
+  collection: string;
+  url: string;
+  files: { id: string | number; filename?: string; width?: number; height?: number; filesize?: number; alt?: string; uses: number; large: boolean }[];
+  total: number;
+  alt: boolean;
+  complete: boolean;
+  checked: number;
+}
+
+export async function readMediaSummary(root: string, collections: Collection[], where: ContentWhere, q: { collection?: string }, secret?: PayloadSecret, http?: Http): Promise<MediaSummary | undefined> {
+  const { p, slugs, slug, m } = await library(root, collections, where, q.collection, secret, http);
+  if (!m || !slug) return undefined;
+  const scan = await usage(root, p, collections, slug, false, secret, http);
+  const files: MediaSummary["files"] = [];
+  let total = 0;
+  for (let page = 1; files.length < SCAN_MAX; page++) {
+    const r = await m.docs.page({ page, limit: SCAN_PAGE, select: ["filename", "width", "height", "filesize", ...(m.alt ? ["alt"] : [])], sort: "-createdAt" });
+    total = Number(r.totalDocs ?? 0);
+    for (const d of r.docs ?? []) {
+      const f = { id: d.id, filename: typeof d.filename === "string" ? d.filename : undefined, width: num(d.width), height: num(d.height), filesize: num(d.filesize) };
+      files.push({ ...f, ...(m.alt ? { alt: typeof d.alt === "string" ? d.alt : "" } : {}), uses: scan.used.get(String(d.id))?.size ?? 0, large: isLarge(f) });
+    }
+    if (!r.docs?.length || page >= Number(r.totalPages ?? 1)) break;
+  }
+  return { collections: slugs, collection: slug, url: p.url, files, total, alt: m.alt, complete: scan.complete, checked: scan.checked };
+}
+const num = (v: unknown) => (typeof v === "number" ? v : undefined);
+
+const sizeText = (bytes?: number) => (bytes === undefined ? "" : bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+const PER_PAGE = 50;
+
+// File names and alt texts are untrusted: every value goes through `line`.
+export function formatMedia(s: MediaSummary | undefined, page = 1, signedIn = true): string {
+  if (!s) return "No upload collections: no upload field in the project points to a Payload collection.";
+  const unused = s.files.filter((f) => !f.uses).length;
+  const from = (Math.max(1, page) - 1) * PER_PAGE;
+  const shown = s.files.slice(from, from + PER_PAGE);
+  return [
+    `${s.collection}: ${s.total} files in Payload on ${s.url}${signedIn ? "" : " (without a login: only what Payload shows anyone)"}${s.files.length < s.total ? `, the newest ${s.files.length} read` : ""}. ` +
+      `${unused} not used${s.complete ? "" : " (not every record was checked, so not certain)"}, ${s.alt ? `${s.files.filter((f) => !f.alt?.trim()).length} without alt text, ` : ""}${s.files.filter((f) => f.large).length} large (over 1 MB or 3000 px wide). Usage from ${s.checked} records and globals.`,
+    ...(s.collections.length > 1 ? [`Other upload collections: ${s.collections.filter((c) => c !== s.collection).join(", ")}.`] : []),
+    ...shown.map((f) =>
+      [String(f.id), line(f.filename ?? "", 80), f.width && f.height ? `${f.width}×${f.height}` : "", sizeText(f.filesize), f.uses ? `used ${f.uses}×` : "not used", ...(s.alt && !f.alt?.trim() ? ["no alt"] : []), ...(f.large ? ["large"] : [])]
+        .filter(Boolean)
+        .join(" · "),
+    ),
+    ...(from + PER_PAGE < s.files.length ? [`Next: page ${page + 1}.`] : []),
+  ].join("\n");
+}

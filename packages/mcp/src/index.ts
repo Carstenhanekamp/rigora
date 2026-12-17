@@ -10,6 +10,7 @@ import { activeTools, readMcpConfig } from "./tools.ts";
 import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
 import { formatContent, formatRecords, readContent, readRecords } from "./content.ts";
+import { formatMedia, readMediaSummary } from "./media.ts";
 import { blogDraftAnswer, blogSecret, line, formatBlog, formatPost, formatTemplates, readBlog, readPost, readTemplates } from "./blog.ts";
 import { formatHosting, readHosting } from "./hosting.ts";
 import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts";
@@ -462,20 +463,23 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_content",
     {
       description:
-        "Records of the project's own Payload CMS, read through its running local dev server. Without collection: one line per collection with its record count. With collection (slug): 50 records per page, newest first, one short line each (id, title and up to three fields). Read only. Uses the login from Rigora's Content or Blog screen when there is one, else shows what Payload shows anyone.",
+        "Records of the project's own Payload CMS, read through its running local dev server. Without collection: one line per collection with its record count. With collection (slug): 50 records per page, newest first, one short line each (id, title and up to three fields). With media: the photos of an upload collection (collection, else the first): counts of unused files, files without alt text and large files, then 50 per page (id, file name, size, how often used). Read only. Uses the login from Rigora's Content or Blog screen when there is one, else shows what Payload shows anyone.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         collection: z.string().optional().describe('Collection slug, for example "customers"'),
         page: z.number().int().min(1).optional().describe("Page of 50, default 1"),
         search: z.string().optional().describe("Words in the record's title field"),
+        media: z.boolean().optional().describe("The media library: files of an upload collection and where they are used"),
       },
     },
-    async ({ path, collection, page, search }) => {
+    async ({ path, collection, page, search, media }) => {
       try {
         const [project, all] = await withIndex(cwd, path, (project, index) => [project, index.structure().collections] as const);
         const collections = all.filter((c) => !c.auth && c.slug !== "users"); // no accounts through MCP
         const secret = await blogSecret(project.path);
         const content = await readContent(project.path, collections, "local", secret, undefined, true);
+        // The usage also reads accounts (an avatar is a use), but answers only counts.
+        if (media && content.state === "ready") return text(formatMedia(await readMediaSummary(project.path, all, "local", { collection }, secret), page, !!secret));
         if (!collection || content.state !== "ready") return text(formatContent(content));
         const c = content.collections.find((x) => x.slug === collection);
         if (!c) return text(`No collection ${collection}. Known: ${content.collections.map((x) => x.slug).join(", ")}.`);
@@ -744,6 +748,7 @@ export { AUDITS, formatSecurity, leaksOutdated, onScan, placeOf, readSecurity, r
 export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { contentTargets, findLive, linkLive } from "./payloadPlaces.ts";
 export { listMediaOf, readChoicesOf, readContent, readMediaOf, readRecord, readRecords, readSample, saveRecord, uploadMedia } from "./content.ts";
+export { deleteMedia, readLibrary, readMediaFile, saveMediaAlt } from "./media.ts";
 export { createDraft, formatBlog, formatPost, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "./blog.ts";
 export { applyStaging, deployToStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";

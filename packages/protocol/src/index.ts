@@ -544,6 +544,7 @@ export interface BlogMedia {
   alt?: string;
   updatedAt?: string;
   thumb?: string; // data: URL, only from the same Payload
+  filesize?: number; // bytes
 }
 
 export interface BlogPost {
@@ -608,6 +609,30 @@ export interface ContentPage {
   total: number;
   page: number;
   pages: number;
+}
+
+// Media library (plan 0062): a record or global that refers to a photo.
+export interface MediaUse {
+  collection: string; // a collection's or global's slug
+  id?: BlogRef; // none for a global
+  title: string;
+}
+export interface MediaFile extends BlogMedia {
+  uses: MediaUse[]; // the first 50
+  large: boolean; // over 1 MB or wider than 3000 px
+}
+// A page of one upload collection, newest first. complete: false when Rigora did not read every record (too many,
+// or one it may not read), so "not used" is not certain.
+export interface MediaPage {
+  collections: string[]; // the upload collections of the project
+  collection: string;
+  alt: boolean; // the collection has an editable alt field
+  docs: MediaFile[];
+  total: number;
+  page: number;
+  pages: number;
+  complete: boolean;
+  checked: number; // records and globals read for the usage
 }
 
 // A template for a new post (plan 0024): built in, or `.rigora/templates/blog/<name>.md` in the project.

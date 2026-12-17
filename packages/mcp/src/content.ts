@@ -11,7 +11,7 @@ import { payloadCollections, placeOf, type ContentWhere } from "./payloadPlaces.
 
 export const PAGE_SIZE = 50;
 
-async function connect(root: string, collections: Collection[], where: ContentWhere, secret?: PayloadSecret, http?: Http) {
+export async function connect(root: string, collections: Collection[], where: ContentWhere, secret?: PayloadSecret, http?: Http) {
   const list = payloadCollections(collections);
   if (!list.length) return undefined;
   const { url, hosted } = await placeOf(root, where);
@@ -22,7 +22,7 @@ async function connect(root: string, collections: Collection[], where: ContentWh
 
 // shortcut: admin.useAsTitle and labels as string literals before `fields:` in the collection file; a label per
 // locale or from a shared constant is not seen (the slug shows then).
-async function describe(root: string, c: Collection): Promise<Omit<ContentCollection, "count">> {
+export async function describe(root: string, c: Collection): Promise<Omit<ContentCollection, "count">> {
   const text = await readFile(join(root, ...c.file.split("/")), "utf8").catch(() => "");
   const slug = c.slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const from = text.slice(Math.max(0, text.search(new RegExp(`slug\\s*:\\s*["'\`]${slug}["'\`]`))));
@@ -202,7 +202,7 @@ export async function saveRecord(
 }
 
 // The collections the project's upload (or relationship) fields point to, also inside groups and rows.
-const targets = (fields: Field[], type = "upload"): string[] => fields.flatMap((f) => (f.type === type && f.relationTo?.length === 1 ? f.relationTo : targets(f.fields ?? [], type)));
+export const targets = (fields: Field[], type = "upload"): string[] => fields.flatMap((f) => (f.type === type && f.relationTo?.length === 1 ? f.relationTo : targets(f.fields ?? [], type)));
 
 // Photos for an upload field (plan 0057): only of a collection an upload field of the project points to, through the
 // same address and login as the records.

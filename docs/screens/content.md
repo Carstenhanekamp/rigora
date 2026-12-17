@@ -27,7 +27,7 @@ Labels come from the collection file: `labels.plural`, `labels.singular` and `ad
 ## Not yet
 
 - Globals, localized fields, selects with `hasMany`, blocks, sorting by column, labels from a function or a constant.
-- Editing the alt text of a photo that is already in Payload (the Blog screen does this for the featured image), and deleting photos.
+- Editing the alt text of a photo that is already in Payload, and deleting photos: on [Media](media.md).
 - A login collection other than `users`.
 - Writing through MCP, and MCP on production or staging.
 

@@ -138,9 +138,9 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     return {
       count: async (): Promise<number> => Number((await request(`/${c}?limit=1&depth=0`)).totalDocs ?? 0),
       // One page, newest first; select (Payload 3) keeps the rows to the shown fields, older versions send whole documents.
-      // ids: only these documents.
-      page: async (q: { page: number; limit: number; select: string[]; search?: { field: string; text: string }; ids?: (string | number)[] }): Promise<{ docs: PayloadDoc[]; totalDocs: number; totalPages: number; page: number }> => {
-        const p = new URLSearchParams({ limit: String(q.limit), page: String(q.page), depth: "0", draft: "true", sort: "-updatedAt" });
+      // ids: only these documents. draft false: the published versions; sort: another order than -updatedAt.
+      page: async (q: { page: number; limit: number; select: string[]; search?: { field: string; text: string }; ids?: (string | number)[]; draft?: boolean; sort?: string }): Promise<{ docs: PayloadDoc[]; totalDocs: number; totalPages: number; page: number }> => {
+        const p = new URLSearchParams({ limit: String(q.limit), page: String(q.page), depth: "0", draft: String(q.draft ?? true), sort: q.sort ?? "-updatedAt" });
         for (const f of q.select) p.set(`select[${f}]`, "true");
         if (q.search?.text) p.set(`where[${q.search.field}][like]`, q.search.text);
         if (q.ids) p.set("where[id][in]", q.ids.join(","));
@@ -170,12 +170,17 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
         form.append("_payload", JSON.stringify(data));
         return (await request(`/${c}?depth=0`, { method: "POST", body: form, signal: AbortSignal.timeout(120_000) })).doc;
       },
+      // Only for an unused media file, on a confirmed click (decision 0090).
+      remove: async (id: string): Promise<void> => void (await request(`/${c}/${encodeURIComponent(id)}?depth=0`, { method: "DELETE" })),
     };
   };
+  // A Payload global at depth 0; draft false: its published version.
+  const global = (slug: string, draft = true): Promise<PayloadDoc> => request(`/globals/${encodeURIComponent(slug)}?depth=0&draft=${draft}`);
   const c = encodeURIComponent(collection);
   const own = of(collection);
   return {
     of,
+    global,
     // Checks the server and, with a login, signs in.
     open: async (): Promise<void> => void (await request("/access")),
     drafts: own.drafts,

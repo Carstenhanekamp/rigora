@@ -147,7 +147,7 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
       // One page, newest first; select (Payload 3) keeps the rows to the shown fields, older versions send whole documents.
       // ids: only these documents. draft false: the published versions; sort: another order than -updatedAt; locale
       // "all": every locale of a localized field (an object per locale); trash: also documents in the trash.
-      page: async (q: { page: number; limit: number; select: string[]; search?: { field: string; text: string }; ids?: (string | number)[]; draft?: boolean; sort?: string; locale?: string; trash?: boolean }): Promise<{ docs: PayloadDoc[]; totalDocs: number; totalPages: number; page: number }> => {
+      page: async (q: { page: number; limit: number; select: string[]; search?: { field: string; text: string }; ids?: (string | number)[]; draft?: boolean; sort?: string; locale?: string; trash?: boolean }): Promise<{ docs: PayloadDoc[]; totalDocs: number; totalPages: number; page: number; hasNextPage?: boolean }> => {
         const p = new URLSearchParams({ limit: String(q.limit), page: String(q.page), depth: "0", draft: String(q.draft ?? true), sort: q.sort ?? "-updatedAt" });
         if (q.locale) p.set("locale", q.locale);
         if (q.trash) p.set("trash", "true");
@@ -202,6 +202,8 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     global,
     // Checks the server and, with a login, signs in.
     open: async (): Promise<void> => void (await request("/access")),
+    // What the login may do per collection and global (Payload's /api/access): also lists those the index does not know.
+    access: (): Promise<{ collections?: Record<string, unknown>; globals?: Record<string, unknown> }> => request("/access"),
     drafts: own.drafts,
     // shortcut: the newest 200 posts, whole documents; page or use `select` (Payload 3) for blogs larger than that.
     list: async (): Promise<PayloadDoc[]> => (await request(`/${c}?limit=200&depth=0&draft=true&sort=-updatedAt`)).docs ?? [],

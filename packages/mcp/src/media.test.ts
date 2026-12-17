@@ -47,7 +47,7 @@ const media = [
   { id: 14, filename: "los.jpg", width: 300, height: 200, filesize: 10_000, alt: "Los", url: "/x", updatedAt: "m14" },
 ];
 
-function setup(opts: { closed?: string; pageSize?: number } = {}) {
+function setup(opts: { closed?: string; pageSize?: number; broken?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), "rigora-media-"));
   writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { dev: "next dev -p 3007" } }));
   const calls: { method: string; url: string; body?: any }[] = [];
@@ -61,17 +61,25 @@ function setup(opts: { closed?: string; pageSize?: number } = {}) {
     const list = (all: unknown[]) => {
       const size = opts.pageSize ?? Number(u.searchParams.get("limit") ?? 10);
       const page = Number(u.searchParams.get("page") ?? 1);
-      return json(200, { docs: all.slice((page - 1) * size, page * size), totalDocs: all.length, totalPages: Math.max(1, Math.ceil(all.length / size)), page });
+      const pages = Math.max(1, Math.ceil(all.length / size));
+      return json(200, { docs: all.slice((page - 1) * size, page * size), totalDocs: all.length, totalPages: pages, page, hasNextPage: page < pages });
     };
-    if (u.pathname === "/api/access") return json(200, { collections: Object.fromEntries(["pages", "posts", "news", "videos", "media"].map((s) => [s, { fields: true }])) });
+    // forms (a plugin's), payload-preferences and the footer global are not in the index
+    const slugs = ["pages", "posts", "news", "videos", "media", "forms", "payload-preferences"];
+    if (u.pathname === "/api/access") return json(200, { collections: Object.fromEntries(slugs.map((s) => [s, { fields: true }])), globals: { settings: {}, footer: {} } });
     if (u.pathname === "/api/users/login") return json(200, { token: "jwt" });
     if (opts.closed && u.pathname === `/api/${opts.closed}`) return json(403, { errors: [{ message: "Forbidden" }] });
+    if (opts.broken && u.pathname === `/api/${opts.broken}`) return json(200, { message: "ok" });
+    if (u.pathname === "/api/forms") return list([{ id: 1, title: "Contact", fields: [{ blockType: "upload", image: 12 }] }]);
+    if (u.pathname === "/api/payload-preferences") return list([{ id: 1, value: { photo: 14 } }]);
+    if (u.pathname === "/api/globals/footer") return json(200, { id: 2, logo: { relationTo: "media", value: 15 } });
     if (u.pathname === "/api/pages") return list(pages);
     // posts have drafts: the draft no longer shows photo 9, the published version still does
     if (u.pathname === "/api/posts") return list([{ id: 7, title: "Nieuws", cover: draft ? null : 9, _status: draft ? "draft" : "published" }]);
     // drafts switched on later: no version rows yet, so the draft read finds nothing
     if (u.pathname === "/api/news") return list(draft ? [] : [{ id: 3, title: "Oud nieuws", cover: 10 }]);
-    if (u.pathname === "/api/videos") return list([{ id: 1, filename: "film.mp4", width: 14, filesize: 14, poster: 13, sizes: { thumbnail: { width: 14 } } }]);
+    // a file document: its sizes are not links, a field from a helper (still) is
+    if (u.pathname === "/api/videos") return list([{ id: 1, filename: "film.mp4", mimeType: "video/mp4", width: 14, filesize: 14, poster: 13, still: { image: 16 }, sizes: { thumbnail: { width: 14 } } }]);
     if (u.pathname === "/api/globals/settings") return json(200, { id: 1, logo: 8, globalType: "settings" });
     if (u.pathname === "/api/media" && method === "GET") {
       const like = u.searchParams.get("where[filename][like]");
@@ -88,9 +96,9 @@ function setup(opts: { closed?: string; pageSize?: number } = {}) {
   return { root, http, calls };
 }
 const secret = { email: "jij@example.com", password: "goed" };
-const found = (fields: Collection["fields"], doc: unknown, strict = false) => {
+const found = (fields: Collection["fields"] | undefined, doc: unknown) => {
   const out: unknown[] = [];
-  refs(fields, doc, "media", (v) => out.push(v), strict);
+  refs(fields, doc, "media", (v) => out.push(v));
   return out;
 };
 
@@ -105,12 +113,14 @@ it("finds photos in known fields, rich text, blocks, locales, links to more coll
   // relationTo: ["pages", Media.slug]: the index only read "pages"
   expect(found([{ name: "owner", type: "relationship", relationTo: ["pages"] }], owner)).toEqual([7]);
   expect(found([{ name: "cover", type: "upload", relationTo: ["media"], list: true }], { cover: { nl: [3], en: [4] } })).toEqual([3, 4]);
-  // an upload node of another collection still has its own fields
-  expect(found([{ name: "body", type: "richText" }], { body: lexical({ type: "upload", relationTo: "files", value: 1, fields: { image: 8 } }) })).toEqual([8]);
+  // an upload node of another collection still has its own fields; a plugin node its objects, not its plain numbers
+  expect(found([{ name: "body", type: "richText" }], { body: lexical({ type: "upload", relationTo: "files", value: 1, version: 3, fields: { image: 8 } }) })).toEqual([8]);
+  expect(found([{ name: "body", type: "richText" }], { body: lexical({ type: "gallery", version: 1, indent: 0, images: [{ relationTo: "media", value: 9 }] }) })).toEqual([9]);
+  expect(found([{ name: "body", type: "richText" }], { body: lexical({ type: "list", start: 1, children: [{ type: "listitem", value: 3, version: 1, children: [] }] }) })).toEqual([]);
+  // an object with root: its other keys too
+  expect(found(undefined, { root: { type: "root", children: [] }, cover: 6 })).toEqual([6]);
   // simple fields the index knows are never links
   expect(found([{ name: "title", type: "text" }, { name: "views", type: "number" }], { id: 3, title: "4", views: 5, createdAt: "x" })).toEqual([]);
-  // an upload collection's own documents: only its link fields, not its sizes
-  expect(found(collections[4].fields, { id: 1, width: 14, filesize: 14, sizes: { thumbnail: { width: 14 } }, poster: 13 }, true)).toEqual([13]);
 });
 
 it("lists the files with thumbnail and size, and where they are used", async () => {
@@ -130,9 +140,9 @@ it("lists the files with thumbnail and size, and where they are used", async () 
   expect(usage.uses["10"]).toEqual([{ collection: "news", id: 3, title: "Oud nieuws" }]); // drafts switched on later
   expect(usage.uses["11"]).toEqual([{ collection: "pages", id: 3, title: "Engels" }]); // one locale
   expect(usage.uses["13"]).toEqual([{ collection: "videos", id: 1, title: "#1" }]); // an upload collection's link
-  expect(usage.uses["14"]).toEqual([]);
-  // records counted once over both versions: pages, posts, news, settings, videos and the photos themselves
-  expect(usage.checked).toBe(3 + 1 + 1 + 1 + 1 + 8);
+  expect(usage.uses["14"]).toEqual([]); // payload-preferences is not read, the video's sizes are not links
+  // records counted once over both versions: pages, posts, news, settings, videos, the photos, forms and footer
+  expect(usage.checked).toBe(3 + 1 + 1 + 1 + 1 + 8 + 1 + 1);
   const scans = calls.filter((c) => /\/api\/(pages|posts|news|videos)\?/.test(c.url)).map((c) => new URL(c.url).searchParams);
   expect(scans.every((q) => q.get("locale") === "all" && q.get("trash") === "true" && q.get("sort") === "id")).toBe(true);
   expect(scans.filter((q) => q.get("draft") === "false").length).toBe(4); // the published version of each
@@ -147,7 +157,13 @@ it("says when it could not check every record: no access, or over the cap", asyn
   const p = (await connect(root, collections, "local", secret, http))!;
   expect((await scanUsage(root, p, collections, "media", 2)).complete).toBe(false);
   const all = await scanUsage(root, p, collections, "media", 100);
-  expect([all.complete, all.checked]).toEqual([true, 15]);
+  expect([all.complete, all.checked]).toEqual([true, 17]);
+  // a helper's field on a file, and collections and globals the index does not know
+  expect([...(all.used.get("16")?.values() ?? [])]).toEqual([{ collection: "videos", id: 1, title: "#1" }]);
+  expect([...(all.used.get("12")?.values() ?? [])]).toEqual([{ collection: "forms", id: 1, title: "Contact" }]);
+  expect([...(all.used.get("15")?.values() ?? [])]).toEqual([{ collection: "footer", title: "Footer" }]);
+  const broken = setup({ broken: "news" });
+  expect((await readUsage(broken.root, collections, "local", { collection: "media", ids: [] }, secret, broken.http)).complete).toBe(false);
 });
 
 it("deletes only a file nothing uses, after checking again", async () => {

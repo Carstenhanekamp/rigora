@@ -44,48 +44,52 @@ const SYSTEM = new Set(["id", "createdAt", "updatedAt", "_status", "blockType", 
 // Calls add with every id of `media` a record (at depth 0, every locale) refers to. Fields the index knows are read by
 // their type; anything else (blocks, json, fields from a plugin or a helper function the index does not see) counts
 // every id-like value in it, so a photo is rather marked as used once too often than deleted while a page shows it.
-// strict (the upload collections' own documents, whose numbers are sizes): only known link and rich text fields.
 // A localized field comes as an object per locale ({ en: 5, nl: 6 }); every locale counts.
-export function refs(fields: Field[] | undefined, doc: unknown, media: string, add: (id: unknown) => void, strict = false): void {
-  if (!fields || !isObject(doc)) return strict ? undefined : loose(doc, media, add);
+export function refs(fields: Field[] | undefined, doc: unknown, media: string, add: (id: unknown) => void): void {
+  if (!fields || !isObject(doc)) return loose(doc, media, add);
   const known = new Map(fields.map((f) => [f.name, f]));
   for (const [k, v] of Object.entries(doc)) {
     const f = known.get(k);
     if (SYSTEM.has(k) || v == null || (f && SIMPLE.has(f.type))) continue;
-    if (!f) {
-      if (!strict) loose(v, media, add);
-      else if (typeof v === "object") refs(fields, v, media, add, strict); // a group per locale, or nested data
-    } else if (f.type === "upload" || f.type === "relationship") {
+    if (!f) loose(v, media, add);
+    else if (f.type === "upload" || f.type === "relationship") {
       // A literal id only for a field that may point here (or whose relationTo the index could not read). An object
       // is { relationTo, value } (relationTo as an array, also of one) or a value per locale.
       const here = !f.relationTo?.length || f.relationTo.includes(media);
       for (const x of Array.isArray(v) ? v : [v]) (typeof x === "object" ? loose(x, media, add) : here && add(x));
-    } else if (f.type === "group" && f.fields) refs(f.fields, v, media, add, strict);
-    else if (f.type === "array" && f.fields) for (const rows of Array.isArray(v) ? [v] : isObject(v) ? Object.values(v) : []) for (const row of Array.isArray(rows) ? rows : []) refs(f.fields, row, media, add, strict);
-    else if (!strict || f.type === "richText") loose(v, media, add); // rich text, blocks, json, links to more than one collection
+    } else if (f.type === "group" && f.fields) refs(f.fields, v, media, add);
+    else if (f.type === "array" && f.fields) for (const rows of Array.isArray(v) ? [v] : isObject(v) ? Object.values(v) : []) for (const row of Array.isArray(rows) ? rows : []) refs(f.fields, row, media, add);
+    else loose(v, media, add); // rich text, blocks, json, links to more than one collection
   }
 }
 function loose(v: unknown, media: string, add: (id: unknown) => void): void {
   if (Array.isArray(v)) return v.forEach((x) => loose(x, media, add));
   if (!isObject(v)) return add(v);
-  if (isObject(v.root)) return lexical(v.root, media, add);
   if (typeof v.relationTo === "string" && "value" in v) return void (v.relationTo === media && (isObject(v.value) ? add(v.value.id) : add(v.value))); // { relationTo, value }
-  for (const [k, x] of Object.entries(v)) if (!SYSTEM.has(k)) loose(x, media, add);
+  if (isObject(v.root)) lexical(v.root, media, add); // rich text; its other keys are read below
+  for (const [k, x] of Object.entries(v)) if (!SYSTEM.has(k) && k !== "root") loose(x, media, add);
 }
-// Lexical: upload nodes ({ type: "upload", relationTo, value }), and the fields of uploads, blocks and links in the text.
+// Lexical: upload nodes ({ type: "upload", relationTo, value }), the fields of uploads, blocks and links, and any other
+// object in a node (a plugin node's images). Not a node's plain numbers: version, indent and a list item's value.
 function lexical(node: unknown, media: string, add: (id: unknown) => void): void {
   if (!isObject(node)) return;
   if ((node.type === "upload" || node.type === "relationship") && node.relationTo === media) add(idOf(node.value));
-  if (isObject(node.fields)) loose(node.fields, media, add);
-  if (Array.isArray(node.children)) for (const c of node.children) lexical(c, media, add);
+  for (const [k, x] of Object.entries(node)) {
+    if (k === "children" && Array.isArray(x)) for (const c of x) lexical(c, media, add);
+    else if (k !== "value" && x && typeof x === "object") loose(x, media, add);
+  }
 }
+// Payload's own keys of a file document: sizes and names, not links. The rest of the document is read as any record.
+const UPLOAD_KEYS = ["filename", "mimeType", "filesize", "width", "height", "focalX", "focalY", "sizes", "url", "thumbnailURL", "prefix", "alt"];
+const withoutFile = (d: PayloadDoc) => Object.fromEntries(Object.entries(d).filter(([k]) => !UPLOAD_KEYS.includes(k)));
 
 // The one place a global is read (Payload's API for globals may change shape).
 const globalDoc = (p: Payload, slug: string, draft: boolean) => p.api.global(slug).get(draft, "all");
 
 // Reads every record and global of the project (published version, then draft; every locale; also in the trash) up
-// to `max` records, and notes which use which file of `media`. complete is false when not all could be read: then
-// "not used" is not certain.
+// to `max` records, and notes which use which file of `media`. Also collections and globals that /api/access lists but
+// the index did not find (a plugin's, or a config the index cannot read): every value in them counts.
+// complete is false when not all could be read: then "not used" is not certain.
 // shortcut: older versions in a record's history, hidden fields and records the login may not read are not seen;
 // restoring an old version may bring back a link to a deleted photo.
 // Not `select`: it would leave out the fields the index does not know, which are read loosely here.
@@ -95,25 +99,25 @@ export async function scanUsage(root: string, p: Payload, collections: Collectio
   let complete = true;
   const unread = (e: unknown) => (e instanceof PayloadError && e.kind !== "offline" ? ((complete = false), undefined) : Promise.reject(e));
   const uploads = new Set(collections.flatMap((c) => targets(c.fields)));
-  for (const c of collections) {
-    const strict = uploads.has(c.slug); // file documents: their numbers are sizes, not links
-    const title = c.global ? "id" : (await describe(root, c)).title;
+  const access = await p.api.access().catch(unread);
+  const extra = (kind: "collections" | "globals"): Collection[] =>
+    Object.keys(isObject(access?.[kind]) ? access[kind] : {})
+      .filter((slug) => !slug.startsWith("payload-") && !collections.some((c) => c.slug === slug))
+      .map((slug) => ({ slug, file: "", fields: [], ...(kind === "globals" ? { global: true } : {}) }));
+  for (const c of [...collections, ...extra("collections"), ...extra("globals")]) {
+    const unknown = !c.file; // not in the index: no fields known
+    const title = c.global ? "id" : unknown ? "title" : (await describe(root, c)).title;
     const note = (d: PayloadDoc) => {
       const key = `${c.slug}\0${String(d.id ?? "")}`;
       seen.add(key);
-      refs(
-        c.fields,
-        d,
-        media,
-        (v) => {
-          if (!((typeof v === "number" && Number.isSafeInteger(v)) || (typeof v === "string" && /^[\w-]{1,64}$/.test(v)))) return;
-          const uses = used.get(String(v)) ?? new Map<string, MediaUse>();
-          used.set(String(v), uses);
-          const t = isObject(d[title]) ? Object.values(d[title] as object)[0] : d[title]; // a localized title: its first locale
-          uses.set(key, c.global ? { collection: c.slug, title: humanize(c.slug) } : { collection: c.slug, id: d.id, title: line(title !== "id" && t && typeof t !== "object" ? t : `#${d.id}`, 80) });
-        },
-        strict,
-      );
+      const file = uploads.has(c.slug) || (unknown && "mimeType" in d); // a file document
+      refs(unknown ? undefined : c.fields, file ? withoutFile(d) : d, media, (v) => {
+        if (!((typeof v === "number" && Number.isSafeInteger(v)) || (typeof v === "string" && /^[\w-]{1,64}$/.test(v)))) return;
+        const uses = used.get(String(v)) ?? new Map<string, MediaUse>();
+        used.set(String(v), uses);
+        const t = isObject(d[title]) ? Object.values(d[title] as object)[0] : d[title]; // a localized title: its first locale
+        uses.set(key, c.global ? { collection: c.slug, title: humanize(c.slug) } : { collection: c.slug, id: d.id, title: line(title !== "id" && t && typeof t !== "object" ? t : `#${d.id}`, 80) });
+      });
     };
     // The published version, then the draft: both can show a photo, also when drafts were switched on later.
     for (const draft of [false, true]) {
@@ -124,8 +128,9 @@ export async function scanUsage(root: string, p: Payload, collections: Collectio
       }
       for (let page = 1; ; page++) {
         const r = await p.api.of(c.slug).page({ page, limit: SCAN_PAGE, select: [], draft, sort: "id", locale: "all", trash: true }).catch(unread);
-        for (const d of r?.docs ?? []) note(d);
-        if (!r?.docs?.length || page >= Number(r.totalPages ?? 1)) break;
+        if (r && !Array.isArray(r.docs)) complete = false; // an answer that is not a list of records
+        for (const d of Array.isArray(r?.docs) ? r.docs : []) note(d);
+        if (!r?.hasNextPage) break;
         if (seen.size >= max) return { used, complete: false, checked: seen.size };
       }
     }

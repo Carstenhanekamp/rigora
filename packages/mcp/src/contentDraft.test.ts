@@ -49,6 +49,8 @@ it("saves an AI's change as a draft version, and refuses what could go live", as
   expect(await contentDraftAnswer(root, collections, { collection: "events", id: "1", base: at, values: { title: "x" } }, secret, http)).toMatch(/scheduled publishing/);
   expect(await contentDraftAnswer(root, collections, { collection: "users", id: "1", base: at, values: { email: "x@y.z" } }, secret, http)).toMatch(/accounts/);
   expect(await contentDraftAnswer(root, collections, { collection: "projects", id: "1", values: { title: "x" } }, secret, http)).toMatch(/base is required/);
+  const withRows: Collection[] = [{ ...collections[0], fields: [...collections[0].fields, { name: "layout", type: "blocks", blocks: [{ slug: "hero" }] }] }, ...collections.slice(1)];
+  expect(await contentDraftAnswer(root, withRows, { collection: "projects", id: "1", base: at, values: { layout: [{ blockType: "hero" }] } }, secret, http)).toMatch(/^layout: only text/);
   expect(await contentDraftAnswer(root, collections, { collection: "projects", id: "1", base: at, values: { title: "x" } }, undefined, http)).toMatch(/No Payload login/);
   await expect(contentDraftAnswer(root, collections, { collection: "projects", id: "1", base: "2026-01-01", values: { title: "x" } }, secret, http)).rejects.toThrow("intussen gewijzigd");
   expect(sent).toHaveLength(1);

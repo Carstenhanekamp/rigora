@@ -228,7 +228,7 @@ export class ProjectIndex {
     for (const f of this.files.values()) for (const [name, b] of Object.entries(f.blockTypes ?? {})) if (!types.has(name)) types.set(name, b);
     return [...this.files.values()]
       .flatMap((f) => f.collections)
-      .map((c) => (types.size ? { ...c, fields: withBlocks(c.fields, types, 0) } : c))
+      .map((c) => ({ ...c, fields: withBlocks(c.fields, types, 0) }))
       .sort((a, b) => a.slug.localeCompare(b.slug));
   }
 

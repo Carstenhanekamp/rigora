@@ -462,7 +462,12 @@ export async function contentDraftAnswer(
   if (!secret) return "No Payload login for MCP: sign in once on Rigora's Content screen (on Windows MCP cannot read the keychain yet).";
   const own = collections.find((c) => c.slug === input.collection);
   if (!own) return `No collection ${line(input.collection, 64)}. Call rigora_content for the list.`;
-  if (own.auth) return `${own.slug} holds accounts; edit them in Payload.`;
+  if (own.auth || own.slug === "users") return `${own.slug} holds accounts; edit them in Payload.`;
+  // Only plain fields and rich text: rows (arrays, blocks, groups) and links are rebuilt from what is sent, and an AI
+  // never sees their ids, so a draft could drop rows that Publiceren then makes live.
+  const plain = ["text", "textarea", "number", "checkbox", "select", "date", "email", "richText"];
+  const rows = Object.keys(input.values ?? {}).filter((k) => !plain.includes(own.fields.find((f) => f.name === k)?.type ?? ""));
+  if (rows.length) return `${rows.join(", ")}: only text, number, select, date and rich text fields can be set here; edit the rest on Rigora's Content screen.`;
   if (!own.global && !input.id) return "id is required: rigora_content_draft edits a stored record; new records need a click on Rigora's Content screen.";
   if (!input.base) return "base is required: pass the record's updatedAt from rigora_content.";
   if (!input.values || !Object.keys(input.values).length) return "values is empty: nothing to save.";

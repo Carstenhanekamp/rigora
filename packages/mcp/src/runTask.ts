@@ -8,6 +8,7 @@ import { appendFile, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { parseAuthStatus, rigoraCommand } from "./clients.ts";
+import type { Profile } from "./tools.ts";
 import { parseReview, reviewArgs, reviewPrompt } from "./reviewTask.ts";
 import { branchOf, isOurs, isPackageTask, RUN_DEFAULTS, runOptionsOf, TASK_ID, taskPrompt, type RunOptions } from "./taskPrompt.ts";
 import { readTasks, recheckTask, reportTask, retryTask, updateCheck, waitNote } from "./tasks.ts";
@@ -98,9 +99,10 @@ export const DENIED = [
 let options: RunOptions = RUN_DEFAULTS;
 export const setRunOptions = (v: Parameters<typeof runOptionsOf>[0]) => void (options = runOptionsOf(v));
 
-export function claudeArgs(root: string, branch: string, packages = false, { model, effort } = options): string[] {
+// profile: the MCP profile for this run, when it is not the project's (a Blog or Content task reads Payload, plan 0061).
+export function claudeArgs(root: string, branch: string, packages = false, { model, effort } = options, profile?: Profile): string[] {
   const [command, ...args] = rigoraCommand();
-  const mcp = JSON.stringify({ mcpServers: { rigora: { command, args: [...args, "mcp", root] } } });
+  const mcp = JSON.stringify({ mcpServers: { rigora: { command, args: [...args, "mcp", root], ...(profile ? { env: { RIGORA_PROFILE: profile } } : {}) } } });
   // Only the project's settings: allow rules in the user's own settings do not reach a run nobody watches.
   return ["-p", "--model", model, "--effort", effort, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--setting-sources", "project", "--strict-mcp-config", "--mcp-config", mcp, "--disallowedTools", ...DENIED, "--allowedTools", ...allowedTools(branch, packages)];
 }
@@ -292,7 +294,7 @@ async function runTaskOnce(root: string, id: string, bin: string, deps: Deps): P
   if ((await reportTask(root, id, { start: true, branch, own: true }, "claude-code")).closed) return;
   const log = logger(root, id);
   void log(`— ${new Date().toLocaleString("nl-NL")} gestart`);
-  const child = (deps.spawn ?? liveSpawn)(bin, claudeArgs(root, branch, isPackageTask(task)), dir, runPrompt(task), log);
+  const child = (deps.spawn ?? liveSpawn)(bin, claudeArgs(root, branch, isPackageTask(task), undefined, task.issues.some((k) => /^(blog|content):/.test(k)) ? "design" : undefined), dir, runPrompt(task), log);
   running.set(id, child.kill);
   const { code, output, status } = await child.done.finally(() => running.delete(id));
   await log("— Claude Code is gestopt");

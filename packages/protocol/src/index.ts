@@ -208,11 +208,11 @@ export interface GitFile {
   removed: number;
 }
 
-export type IssueArea = "structure" | "components" | "git" | "domains" | "security" | "findability" | "memory";
+export type IssueArea = "structure" | "components" | "database" | "git" | "domains" | "security" | "findability" | "memory";
 
 export interface Issue {
   key: string; // source + rule + place, stable across scans
-  source: "index" | "git" | "domain" | "scanner" | "findability" | "memory";
+  source: "index" | "git" | "domain" | "scanner" | "findability" | "memory" | "payload";
   severity: "error" | "warning";
   title: string;
   place: { file?: string; line?: number; branch?: string; url?: string };
@@ -221,6 +221,7 @@ export interface Issue {
   ignored?: boolean;
   package?: { name: string; version: string; fix?: string }; // a known leak: the version it needs at least
   leaks?: Issue[]; // one package with its leaks as one row (plan 0050); key is the row's own
+  fix?: string; // what to change, in Rigora's own words (plan 0063); goes into the prompt and the MCP answer
 }
 
 // Plan 0051: something that runs now. id: the RPC method, or "scan:" and the scanner; page: where the user follows it.

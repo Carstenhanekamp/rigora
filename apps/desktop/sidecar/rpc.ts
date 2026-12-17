@@ -223,11 +223,12 @@ const methods: Record<string, Handler> = {
   "issues.get": async () => {
     if (!root || !index) return null;
     const components = index.componentInfo();
+    const payload = index.payloadIssues();
     const overview = await readGitOverview(root, gh).catch(() => undefined); // issues from the index still show
     const domains = (await readDomains(root)).checks;
     const findings = (await readSecurity(root)).runs.flatMap((r) => r.findings);
     const findability = await readFindabilityReports(root);
-    return groupPackages(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(root)), await readIgnored(root)));
+    return groupPackages(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(root), await payload), await readIgnored(root)));
   },
   // Taken bij Claude (plan 0029, 0033): the app adds, starts Claude Code and stops; Claude reports through rigora_task.
   "tasks.get": async (params, notify) => {

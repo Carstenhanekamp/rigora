@@ -13,8 +13,9 @@ export function buildIssues(
   findings: Finding[] = [],
   findability: FindReport[] = [],
   memory?: { items: MemoryItem[]; texts: Map<string, string> },
+  payload: Issue[] = [], // Payload's rules (plan 0063), from ProjectIndex.payloadIssues
 ): Issue[] {
-  const issues: Issue[] = [...findings.map(findingIssue), ...domains.flatMap(domainIssues), ...findability.flatMap((r) => findabilityIssues(r))];
+  const issues: Issue[] = [...findings.map(findingIssue), ...domains.flatMap(domainIssues), ...findability.flatMap((r) => findabilityIssues(r)), ...payload];
   // A decision written down without its reason (decision 0053): the team cannot tell later why.
   for (const d of memory?.items ?? [])
     if (d.kind === "decision" && memory!.texts.get(d.id)?.includes(UNFILLED))

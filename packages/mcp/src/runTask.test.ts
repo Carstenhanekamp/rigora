@@ -61,9 +61,10 @@ it("runs Claude in a worktree on rigora/<id>, keeps the branch and removes the f
   };
   const ended: string[] = [];
   onTaskEnd((_root, t) => ended.push(`${t.id}:${t.state}`));
-  expect(await startTask(root, task.id, { bin: "claude", spawn, signedIn, pkg: async () => ({ code: 0, output: "" }) })).toBe(true);
+  // No GitHub here: the real gh answers differently per runner (slow or with another message on Windows).
+  expect(await startTask(root, task.id, { bin: "claude", spawn, signedIn, pkg: async () => ({ code: 0, output: "" }), gh: async () => "" })).toBe(true);
   const t = await settled(root, task.id);
-  expect([t.state, t.branch, t.client]).toEqual(["done", "rigora/" + task.id, "claude-code"]);
+  expect([t.state, t.branch, t.client, t.note]).toEqual(["done", "rigora/" + task.id, "claude-code", undefined]);
   for (let i = 0; i < 4000 && !ended.length; i++) await new Promise((r) => setTimeout(r, 25));
   expect(ended).toEqual([`${task.id}:done`]); // once, for the notification (plan 0036)
   onTaskEnd(() => {});

@@ -35,7 +35,7 @@ it("lets Claude push only its own branch and talk only to Rigora's MCP server", 
   expect(args.slice(0, 9)).toEqual(["-p", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--setting-sources", "project", "--strict-mcp-config", "--mcp-config"]);
   expect(JSON.parse(args[9]).mcpServers.rigora.args.slice(-2)).toEqual(["mcp", "/p"]);
   expect(JSON.parse(args[9]).mcpServers.rigora.env).toBeUndefined();
-  const blog = claudeArgs("/p", "rigora/tabc123", false, undefined, "design"); // a Blog or Content task reads Payload
+  const blog = claudeArgs("/p", "rigora/tabc123", false, undefined, "design"); // a Content task reads Payload
   expect(JSON.parse(blog[blog.indexOf("--mcp-config") + 1]).mcpServers.rigora.env).toEqual({ RIGORA_PROFILE: "design" });
   expect(args.slice(args.indexOf("--disallowedTools") + 1, args.indexOf("--allowedTools"))).toEqual(DENIED);
   expect(DENIED).toEqual(expect.arrayContaining(["Bash(gh pr merge:*)", "Bash(git push --force:*)", "Bash(git merge:*)", "mcp__rigora__rigora_log_decision", "mcp__rigora__rigora_content_draft", "mcp__rigora__rigora_blog_draft"]));

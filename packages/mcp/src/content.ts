@@ -435,10 +435,12 @@ export function formatContent(c: Content): string {
 const short = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "object" ? (Array.isArray(v) ? `[${v.length}]` : "{…}") : line(v, 80));
 
 // One record or a global with all its fields; updatedAt in full, as rigora_content_draft wants it for base. Text in
-// full (as JSON), so an AI that edits it never saves the shortened line back.
+// full (as JSON) up to TEXT_MAX, so an AI that edits it never saves a shortened text back; longer text it may not edit.
+const TEXT_MAX = 4000;
 export function formatDoc(c: ContentCollection, d: ContentDoc): string {
   const head = c.global ? `${c.slug} (global)` : `${c.slug} ${String(d.id)}`;
-  const value = (v: unknown) => (typeof v === "string" ? JSON.stringify(v) : short(v));
+  const value = (v: unknown) =>
+    typeof v !== "string" ? short(v) : v.length > TEXT_MAX ? `${JSON.stringify(v.slice(0, 200).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ""))} (${v.length} characters, cut)` : JSON.stringify(v.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ""));
   return [`${head}${d._status === "draft" ? ", a draft that is not live" : ""}, updatedAt ${String(d.updatedAt ?? "") || "never"}.`, ...c.fields.filter((f) => f.name in d).map((f) => `${f.name}: ${value(d[f.name])}`)].join("\n");
 }
 
@@ -477,9 +479,13 @@ export async function contentDraftAnswer(
   const id = own.global ? own.slug : String(input.id);
   const doc = await readRecord(root, collections, "local", { collection: own.slug, id }, secret, http);
   if (!("_status" in doc)) return `${own.slug} has no drafts, so a save would go live; that needs a click on Rigora's Content screen.`;
-  // Rich text holds photos and blocks the AI never sees, so it may only fill an empty one.
-  const full = Object.keys(input.values).filter((k) => own.fields.find((f) => f.name === k)?.type === "richText" && doc[k] != null && (!isLexical(doc[k]) || toMarkdown(doc[k]).markdown.trim()));
+  // Rich text holds photos and blocks the AI never sees, so it may only fill an empty one (readRecord gives Markdown);
+  // text longer than formatDoc shows is never edited from a cut copy.
+  const blank = (v: unknown) => v == null || (typeof v === "string" ? !v.trim() : isLexical(v) && !toMarkdown(v).markdown.trim());
+  const full = Object.keys(input.values).filter((k) => own.fields.find((f) => f.name === k)?.type === "richText" && !blank(doc[k]));
   if (full.length) return `${full.join(", ")}: rich text can only be filled here while it is empty; edit it on Rigora's Content screen.`;
+  const long = Object.keys(input.values).filter((k) => typeof doc[k] === "string" && (doc[k] as string).length > TEXT_MAX);
+  if (long.length) return `${long.join(", ")}: longer than ${TEXT_MAX} characters; edit it on Rigora's Content screen.`;
   const saved = await saveRecord(root, collections, "local", { collection: own.slug, id, base: input.base, values: input.values, asDraft: true }, secret, http);
   const changed = Object.keys(input.values).filter((k) => JSON.stringify(saved[k]) !== JSON.stringify(doc[k]));
   return changed.length

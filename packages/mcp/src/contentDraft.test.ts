@@ -16,7 +16,7 @@ const collections: Collection[] = [
 ];
 const secret = { email: "jij@example.com", password: "goed" };
 
-function setup() {
+function setup(body: unknown = { root: { type: "root", children: [{ type: "paragraph", children: [{ type: "text", text: "Al tekst" }] }] } }) {
   const root = mkdtempSync(join(tmpdir(), "rigora-draft-"));
   writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { dev: "next dev -p 3007" } }));
   mkdirSync(join(root, "src", "collections"), { recursive: true });
@@ -32,7 +32,7 @@ function setup() {
       sent.push({ url: u, body });
       return json({ doc: { id: 1, title: "Bakkerij", summary: body.summary, _status: "draft", updatedAt: "2026-12-02T10:00:00.000Z" } });
     }
-    if (u.pathname === "/api/projects/1") return json({ id: 1, title: "Bakkerij", summary: "", body: { root: { type: "root", children: [{ type: "paragraph", children: [{ type: "text", text: "Al tekst" }] }] } }, _status: "published", updatedAt: at });
+    if (u.pathname === "/api/projects/1") return json({ id: 1, title: "Bakkerij", summary: "", body, _status: "published", updatedAt: at });
     if (u.pathname === "/api/notes/4") return json({ id: 4, title: "Zonder concepten", updatedAt: at });
     return json({ docs: [], totalDocs: 0, totalPages: 1, page: 1 });
   };
@@ -59,6 +59,12 @@ it("saves an AI's change as a draft version, and refuses what could go live", as
   expect(sent).toHaveLength(1);
 });
 
+it("fills rich text that Payload holds as an empty document", async () => {
+  const { root, http, sent } = setup({ root: { type: "root", children: [{ type: "paragraph", children: [] }] } });
+  expect(await contentDraftAnswer(root, collections, { collection: "projects", id: "1", base: at, values: { body: "Nieuw" } }, secret, http)).toMatch(/^Saved a draft/);
+  expect(sent).toHaveLength(1);
+});
+
 it("shows one record with its full updatedAt, for base", async () => {
   const { root, http } = setup();
   const content = await readContent(root, collections.filter((c) => !c.auth), "local", secret, http);
@@ -66,4 +72,5 @@ it("shows one record with its full updatedAt, for base", async () => {
   expect(formatDoc(c, { id: 1, title: "Bakkerij", _status: "draft", updatedAt: at }).split("\n")[0]).toBe(`projects 1, a draft that is not live, updatedAt ${at}.`);
   const long = "Eerste alinea.\n\n" + "x".repeat(200);
   expect(formatDoc(c, { id: 1, title: "Bakkerij", summary: long, updatedAt: at })).toContain(`summary: ${JSON.stringify(long)}`); // never shortened
+  expect(formatDoc(c, { id: 1, title: "x\u202ey", summary: "x".repeat(5000), updatedAt: at })).toMatch(/title: "xy"\nsummary: "x{200}" \(5000 characters, cut\)/);
 });

@@ -179,11 +179,12 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
       },
     };
   };
-  // A global (plan 0059): one document; Payload 3 updates it with a POST and answers { result }.
+  // A global (plan 0059): one document; Payload 3 updates it with a POST and answers { result }. get(false): its
+  // published version.
   const global = (slug: string) => {
     const g = encodeURIComponent(slug);
     return {
-      get: (): Promise<PayloadDoc> => request(`/globals/${g}?depth=0&draft=true`),
+      get: (draft = true): Promise<PayloadDoc> => request(`/globals/${g}?depth=0&draft=${draft}`),
       update: async (data: Record<string, unknown>, draft: boolean): Promise<PayloadDoc> => (await request(`/globals/${g}?depth=0&draft=${draft}`, { method: "POST", body: JSON.stringify(data) })).result,
     };
   };

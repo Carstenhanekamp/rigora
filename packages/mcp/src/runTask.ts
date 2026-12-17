@@ -91,6 +91,7 @@ export const DENIED = [
   "Bash(yarn global:*)",
   "mcp__rigora__rigora_log_decision",
   "mcp__rigora__rigora_blog_draft",
+  "mcp__rigora__rigora_content_draft",
 ];
 
 // Instellingen, sent by the app at start and on a change (plan 0048).

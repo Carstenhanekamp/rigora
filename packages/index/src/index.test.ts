@@ -17,6 +17,34 @@ afterEach(() => {
 });
 
 describe("ProjectIndex", () => {
+  it("fills a blocks field with Block constants from other files (plan 0061)", async () => {
+    const root = temp();
+    writeFileSync(join(root, "package.json"), "{}");
+    writeFileSync(
+      join(root, "Pages.ts"),
+      `import type { CollectionConfig } from "payload";
+import { Hero } from "./Hero";
+const Quote = { slug: "quote", fields: [{ name: "text", type: "textarea", required: true }] };
+export const Pages: CollectionConfig = { slug: "pages", fields: [{ name: "layout", type: "blocks", maxRows: 5, blocks: [Hero, Quote, Missing, { slug: "cta", labels: { singular: "Knop", plural: "Knoppen" }, fields: [{ name: "label", type: "text" }] }] }] };`,
+    );
+    writeFileSync(join(root, "Hero.ts"), `import type { Block } from "payload";\nexport const Hero: Block = { slug: "hero", label: "Kop", fields: [{ name: "heading", type: "text" }] };`);
+    const index = new ProjectIndex(root, temp());
+    await index.update();
+    index.close();
+    expect(index.collections[0].fields).toEqual([
+      {
+        name: "layout",
+        type: "blocks",
+        maxRows: 5,
+        blocks: [
+          { slug: "quote", fields: [{ name: "text", type: "textarea", required: true }] },
+          { slug: "cta", label: "Knop", fields: [{ name: "label", type: "text" }] },
+          { slug: "hero", label: "Kop", fields: [{ name: "heading", type: "text" }] },
+        ],
+      },
+    ]);
+  });
+
   it("reads routes, components and collections of the example shop", async () => {
     const index = new ProjectIndex(fixture, temp());
     await index.update();

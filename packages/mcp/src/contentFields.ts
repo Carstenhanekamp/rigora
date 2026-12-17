@@ -3,8 +3,8 @@ import type { Field } from "@rigora/protocol";
 // Field rules of the Content screen (plan 0034). No Node imports: the screen uses these while the user types.
 
 // Field types the form edits (plans 0057, 0058): the simple ones, rich text (as Markdown), an upload or relationship to
-// one collection, and a group or array whose fields the index knows. Blocks, json and fields that point to more than
-// one collection are shown read only, to edit in Payload's admin.
+// one collection, a group or array whose fields the index knows, and blocks with at least one known block type (plan
+// 0061). Json and fields that point to more than one collection are shown read only, to edit in Payload's admin.
 const EDITABLE = ["text", "textarea", "number", "checkbox", "select", "date", "email", "richText"];
 // shortcut: a select with hasMany is read only; add a multi-select when a project needs it.
 // Fields that are read only or hidden in the collection config are never edited here either.
@@ -12,8 +12,11 @@ export function editable(f: Field): boolean {
   if (f.readOnly || f.hidden) return false;
   if (f.type === "upload" || f.type === "relationship") return f.relationTo?.length === 1;
   if (f.type === "group" || f.type === "array") return !!f.fields?.some(editable);
+  if (f.type === "blocks") return !!f.blocks?.length;
   return EDITABLE.includes(f.type) && !f.list;
 }
+// The block type of a row of a blocks field; undefined: a type the index does not know (the row stays as it is).
+export const blockOf = (f: Field, row: unknown) => f.blocks?.find((b) => !!row && typeof row === "object" && b.slug === (row as { blockType?: unknown }).blockType);
 export const UPLOAD_MAX = 10 * 1024 * 1024; // a new photo from the Content screen
 
 // An array whose rows are one photo each: shown as a gallery.
@@ -87,7 +90,7 @@ export function pathLabel(fields: Field[], path: string): string {
     }
     const f: Field | undefined = level?.find((x) => x.name === part);
     out.push(f ? fieldLabel(f) : humanize(part));
-    level = f?.fields;
+    level = f?.type === "blocks" ? f.blocks?.flatMap((b) => b.fields ?? []) : f?.fields;
   }
   return out.join(" › ");
 }
@@ -109,12 +112,13 @@ export function problems(fields: Field[], values: Record<string, unknown>, at = 
       continue;
     }
     if (f.required && !f.filled && f.type !== "checkbox" && empty(v)) {
-      add(f.type === "array" ? "minstens 1 rij" : "verplicht");
+      add(f.type === "array" ? "minstens 1 rij" : f.type === "blocks" ? "minstens 1 blok" : "verplicht");
       continue;
     }
     if (empty(v)) continue;
-    if (f.minRows !== undefined && rows < f.minRows) add(`minstens ${f.minRows} ${f.type === "array" ? "rijen" : "keuzes"}`);
-    if (f.maxRows !== undefined && rows > f.maxRows) add(`hoogstens ${f.maxRows} ${f.type === "array" ? "rijen" : "keuzes"}`);
+    const unit = f.type === "array" ? "rijen" : f.type === "blocks" ? "blokken" : "keuzes";
+    if (f.minRows !== undefined && rows < f.minRows) add(`minstens ${f.minRows} ${unit}`);
+    if (f.maxRows !== undefined && rows > f.maxRows) add(`hoogstens ${f.maxRows} ${unit}`);
     if (typeof v === "string" && f.minLength !== undefined && v.length < f.minLength) add(`minstens ${f.minLength} tekens`);
     if (typeof v === "string" && f.maxLength !== undefined && v.length > f.maxLength) add(`hoogstens ${f.maxLength} tekens (nu ${v.length})`);
     if (f.type === "email" && typeof v === "string" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) add("geen geldig e-mailadres");
@@ -125,6 +129,7 @@ export function problems(fields: Field[], values: Record<string, unknown>, at = 
       else if (f.max !== undefined && n > f.max) add(`hoogstens ${f.max}`);
     }
     if (f.type === "array" && Array.isArray(v)) v.forEach((row, i) => out.push(...problems(f.fields ?? [], (row && typeof row === "object" ? row : {}) as Record<string, unknown>, `${path}.${i}.`)));
+    if (f.type === "blocks" && Array.isArray(v)) v.forEach((row, i) => out.push(...problems(blockOf(f, row)?.fields ?? [], row as Record<string, unknown>, `${path}.${i}.`)));
   }
   return out;
 }

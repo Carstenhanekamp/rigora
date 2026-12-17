@@ -30,6 +30,7 @@ export const TOOLS: ToolMeta[] = [
   { name: "rigora_blog", module: "Blog", answer: "één regel per post", profiles: ["design"] },
   { name: "rigora_blog_draft", module: "Blog", answer: "één regel: wat er veranderde", profiles: [] }, // writes: off until the user switches it on
   { name: "rigora_content", module: "Content", answer: "één regel per collectie · 50 records per keer", profiles: ["design"] },
+  { name: "rigora_content_draft", module: "Content", answer: "één regel: wat er veranderde", profiles: [] }, // writes: off until the user switches it on
   { name: "rigora_findability", module: "Vindbaarheid", answer: "samenvatting, dan één regel per probleem", profiles: ["build", "ship"] },
   { name: "rigora_visitors", module: "Bezoekers", answer: "samenvatting · top 5", profiles: ["design", "ship"] },
   { name: "rigora_packages", module: "Pakketten", answer: "één regel per recept", profiles: ["design", "build"] },

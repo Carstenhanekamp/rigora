@@ -132,7 +132,7 @@ export async function headingsOf(root: string, c: { file: string }) {
 
 // Scheduled publishing can make a draft go live without a click, so AI tools do not write there.
 // shortcut: read from the collection file; only ever used to refuse, so a mention in a comment errs on the safe side.
-const schedules = async (root: string, c: Collection) => /schedulePublish\s*:\s*(true|\{)/.test(await readFile(join(root, ...c.file.split("/")), "utf8").catch(() => ""));
+export const schedules = async (root: string, c: Collection) => /schedulePublish\s*:\s*(true|\{)/.test(await readFile(join(root, ...c.file.split("/")), "utf8").catch(() => ""));
 
 // Without a secret the list is what Payload shows anyone; the screen asks for a login then, MCP shows it as is.
 export async function readBlog(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http, where: ContentWhere = "local"): Promise<Blog> {

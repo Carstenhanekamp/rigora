@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { activeTools, readMcpConfig } from "./tools.ts";
 import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
-import { formatContent, formatGlobal, formatRecords, readContent, readRecord, readRecords } from "./content.ts";
+import { contentDraftAnswer, formatContent, formatDoc, formatRecords, readContent, readRecord, readRecords } from "./content.ts";
 import { blogDraftAnswer, blogSecret, line, formatBlog, formatPost, formatTemplates, readBlog, readPost, readTemplates } from "./blog.ts";
 import { formatHosting, readHosting } from "./hosting.ts";
 import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts";
@@ -462,15 +462,16 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_content",
     {
       description:
-        "Records of the project's own Payload CMS, read through its running local dev server. Without collection: one line per collection with its record count. With collection (slug): 50 records per page, newest first (a global: its one document), one short line each (id, title and up to three fields). Read only. Uses the login from Rigora's Content or Blog screen when there is one, else shows what Payload shows anyone.",
+        "Records of the project's own Payload CMS, read through its running local dev server. Without collection: one line per collection with its record count. With collection (slug): 50 records per page, newest first (a global: its one document), one short line each (id, title and up to three fields). With collection and id: that record with every field and its full updatedAt. Read only. Uses the login from Rigora's Content or Blog screen when there is one, else shows what Payload shows anyone.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         collection: z.string().optional().describe('Collection slug, for example "customers"'),
         page: z.number().int().min(1).optional().describe("Page of 50, default 1"),
         search: z.string().optional().describe("Words in the record's title field"),
+        id: z.string().optional().describe("One record's id: all its fields"),
       },
     },
-    async ({ path, collection, page, search }) => {
+    async ({ path, collection, page, search, id }) => {
       try {
         const [project, all] = await withIndex(cwd, path, (project, index) => [project, index.structure().collections] as const);
         const collections = all.filter((c) => !c.auth && c.slug !== "users"); // no accounts through MCP
@@ -479,10 +480,33 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         if (!collection || content.state !== "ready") return text(formatContent(content));
         const c = content.collections.find((x) => x.slug === collection);
         if (!c) return text(`No collection ${collection}. Known: ${content.collections.map((x) => x.slug).join(", ")}.`);
-        if (c.global) return text(formatGlobal(c, await readRecord(project.path, collections, "local", { collection, id: collection }, secret)));
+        if (c.global || id) return text(formatDoc(c, await readRecord(project.path, collections, "local", { collection, id: c.global ? collection : id! }, secret)));
         return text(formatRecords(c, await readRecords(project.path, collections, "local", { collection, page, search }, secret), search));
       } catch (error) {
         return failure(new Error(line((error as Error).message, 400))); // Payload's error text is untrusted
+      }
+    },
+  );
+
+  register(
+    "rigora_content_draft",
+    {
+      description:
+        "Save changed fields of one record (or a global) of the project's own Payload as a new draft version, through its local dev server, with the login from Rigora's Content screen. Only for collections with drafts; the live version stays as it is. Read the record first with rigora_content (collection and id) and pass its updatedAt as base. Rich text is Markdown. Never publishes, creates or deletes: that needs a click on Rigora's Content screen.",
+      inputSchema: {
+        path: z.string().optional().describe("Project folder; defaults to the current folder"),
+        collection: z.string().describe("Collection or global slug"),
+        id: z.string().optional().describe("The record's id; not for a global"),
+        base: z.string().describe("The record's updatedAt as last read, so a newer save is never overwritten"),
+        values: z.record(z.string(), z.unknown()).describe("Field name to new value, only the fields to change"),
+      },
+    },
+    async ({ path, ...input }) => {
+      try {
+        const [project, collections] = await withIndex(cwd, path, (project, index) => [project, index.structure().collections] as const);
+        return text(await contentDraftAnswer(project.path, collections, input, await blogSecret(project.path)));
+      } catch (error) {
+        return failure(new Error(line((error as Error).message, 400)));
       }
     },
   );

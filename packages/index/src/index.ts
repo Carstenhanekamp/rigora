@@ -1,4 +1,4 @@
-import type { Collection, Component, ComponentInfo, IndexedFile, IndexSummary, PreviewStatus, Route, Structure } from "@rigora/protocol";
+import type { BlockType, Collection, Component, ComponentInfo, Field, IndexedFile, IndexSummary, PreviewStatus, Route, Structure } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -16,7 +16,7 @@ export { buildComponents } from "./components.ts";
 export { diffTables, parsePrisma, payloadTables, payloadTablesOf } from "./datamodel.ts";
 
 // Bump when parseFile's output changes, so old cache rows are thrown away.
-const SCHEMA = 13;
+const SCHEMA = 14;
 const sourceFile = /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/;
 const skipDirs = new Set(["node_modules", "dist", "build", "out", "coverage", "target"]);
 // Hidden folders (.git, .next, .claude/worktrees, ...) and the folders above are never app source.
@@ -222,8 +222,14 @@ export class ProjectIndex {
     return [...this.files.values()].flatMap((f) => f.components).sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  // Block constants from other files fill the blocks fields that name them (plan 0061).
   get collections(): Collection[] {
-    return [...this.files.values()].flatMap((f) => f.collections).sort((a, b) => a.slug.localeCompare(b.slug));
+    const types = new Map<string, BlockType>();
+    for (const f of this.files.values()) for (const [name, b] of Object.entries(f.blockTypes ?? {})) if (!types.has(name)) types.set(name, b);
+    return [...this.files.values()]
+      .flatMap((f) => f.collections)
+      .map((c) => (types.size ? { ...c, fields: withBlocks(c.fields, types, 0) } : c))
+      .sort((a, b) => a.slug.localeCompare(b.slug));
   }
 
   structure(): Structure {
@@ -271,4 +277,16 @@ export class ProjectIndex {
     for (const w of this.watchers.values()) w.close();
     this.db.close();
   }
+}
+
+// shortcut: a block constant is found by its variable name across the project; two with the same name take the first.
+function withBlocks(fields: Field[], types: Map<string, BlockType>, depth: number): Field[] {
+  if (depth > 4) return fields;
+  return fields.map((f) => {
+    const found = (f.blockRefs ?? []).flatMap((r) => (types.has(r) ? [types.get(r)!] : []));
+    const blocks = [...(f.blocks ?? []), ...found].map((b) => (b.fields ? { ...b, fields: withBlocks(b.fields, types, depth + 1) } : b));
+    const out: Field = { ...f, ...(f.fields ? { fields: withBlocks(f.fields, types, depth + 1) } : {}), ...(blocks.length ? { blocks } : {}) };
+    delete out.blockRefs;
+    return out;
+  });
 }

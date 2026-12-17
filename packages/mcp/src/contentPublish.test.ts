@@ -79,7 +79,7 @@ it("shows a global as one document and saves it with Payload's POST", async () =
   const doc = await readRecord(root, collections, "local", { collection: "settings", id: "settings" }, secret, http);
   expect(doc).toEqual({ id: "settings", phone: "010", year: 2020, updatedAt: "2026-12-01T10:00:00.000Z" });
   expect(new URL(calls.at(-1)!.url).search).toBe("?depth=0&draft=true");
-  expect(formatDoc(g, doc).split("\n")).toEqual(["settings (global), updatedAt 2026-12-01T10:00:00.000Z.", "phone: 010", "year: 2020"]);
+  expect(formatDoc(g, doc).split("\n")).toEqual(["settings (global), updatedAt 2026-12-01T10:00:00.000Z.", 'phone: "010"', "year: 2020"]);
 
   const saved = await saveRecord(root, collections, "local", { collection: "settings", id: "settings", base: doc.updatedAt, values: { phone: "020", year: 2020 } }, secret, http);
   const post = calls.at(-1)!;

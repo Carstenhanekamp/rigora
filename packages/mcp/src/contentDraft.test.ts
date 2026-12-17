@@ -9,7 +9,7 @@ import { contentDraftAnswer, formatDoc, readContent } from "./content.ts";
 // Plan 0061: rigora_content_draft saves only a draft version, never live, never an account.
 const at = "2026-12-01T10:00:00.000Z";
 const collections: Collection[] = [
-  { slug: "projects", file: "src/collections/Projects.ts", drafts: true, fields: [{ name: "title", type: "text" }, { name: "summary", type: "textarea" }] },
+  { slug: "projects", file: "src/collections/Projects.ts", drafts: true, fields: [{ name: "title", type: "text" }, { name: "summary", type: "textarea" }, { name: "body", type: "richText" }] },
   { slug: "notes", file: "src/collections/Notes.ts", fields: [{ name: "title", type: "text" }] },
   { slug: "events", file: "src/collections/Events.ts", drafts: true, fields: [{ name: "title", type: "text" }] },
   { slug: "users", file: "src/collections/Users.ts", auth: true, fields: [{ name: "email", type: "email" }] },
@@ -32,7 +32,7 @@ function setup() {
       sent.push({ url: u, body });
       return json({ doc: { id: 1, title: "Bakkerij", summary: body.summary, _status: "draft", updatedAt: "2026-12-02T10:00:00.000Z" } });
     }
-    if (u.pathname === "/api/projects/1") return json({ id: 1, title: "Bakkerij", summary: "", _status: "published", updatedAt: at });
+    if (u.pathname === "/api/projects/1") return json({ id: 1, title: "Bakkerij", summary: "", body: { root: { type: "root", children: [{ type: "paragraph", children: [{ type: "text", text: "Al tekst" }] }] } }, _status: "published", updatedAt: at });
     if (u.pathname === "/api/notes/4") return json({ id: 4, title: "Zonder concepten", updatedAt: at });
     return json({ docs: [], totalDocs: 0, totalPages: 1, page: 1 });
   };
@@ -49,6 +49,9 @@ it("saves an AI's change as a draft version, and refuses what could go live", as
   expect(await contentDraftAnswer(root, collections, { collection: "events", id: "1", base: at, values: { title: "x" } }, secret, http)).toMatch(/scheduled publishing/);
   expect(await contentDraftAnswer(root, collections, { collection: "users", id: "1", base: at, values: { email: "x@y.z" } }, secret, http)).toMatch(/accounts/);
   expect(await contentDraftAnswer(root, collections, { collection: "projects", id: "1", values: { title: "x" } }, secret, http)).toMatch(/base is required/);
+  expect(await contentDraftAnswer(root, collections, { collection: "projects", id: "1", base: at, values: { body: "Nieuw" } }, secret, http)).toMatch(/^body: rich text can only be filled here while it is empty/);
+  const plainUsers: Collection[] = [{ slug: "users", file: "src/collections/Users.ts", fields: [{ name: "name", type: "text" }] }];
+  expect(await contentDraftAnswer(root, plainUsers, { collection: "users", id: "1", base: at, values: { name: "x" } }, secret, http)).toMatch(/accounts/);
   const withRows: Collection[] = [{ ...collections[0], fields: [...collections[0].fields, { name: "layout", type: "blocks", blocks: [{ slug: "hero" }] }] }, ...collections.slice(1)];
   expect(await contentDraftAnswer(root, withRows, { collection: "projects", id: "1", base: at, values: { layout: [{ blockType: "hero" }] } }, secret, http)).toMatch(/^layout: only text/);
   expect(await contentDraftAnswer(root, collections, { collection: "projects", id: "1", base: at, values: { title: "x" } }, undefined, http)).toMatch(/No Payload login/);
@@ -61,4 +64,6 @@ it("shows one record with its full updatedAt, for base", async () => {
   const content = await readContent(root, collections.filter((c) => !c.auth), "local", secret, http);
   const c = content.state === "ready" ? content.collections.find((x) => x.slug === "projects")! : undefined!;
   expect(formatDoc(c, { id: 1, title: "Bakkerij", _status: "draft", updatedAt: at }).split("\n")[0]).toBe(`projects 1, a draft that is not live, updatedAt ${at}.`);
+  const long = "Eerste alinea.\n\n" + "x".repeat(200);
+  expect(formatDoc(c, { id: 1, title: "Bakkerij", summary: long, updatedAt: at })).toContain(`summary: ${JSON.stringify(long)}`); // never shortened
 });

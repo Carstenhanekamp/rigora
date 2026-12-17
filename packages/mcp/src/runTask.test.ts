@@ -38,11 +38,12 @@ it("lets Claude push only its own branch and talk only to Rigora's MCP server", 
   const blog = claudeArgs("/p", "rigora/tabc123", false, undefined, "design"); // a Blog or Content task reads Payload
   expect(JSON.parse(blog[blog.indexOf("--mcp-config") + 1]).mcpServers.rigora.env).toEqual({ RIGORA_PROFILE: "design" });
   expect(args.slice(args.indexOf("--disallowedTools") + 1, args.indexOf("--allowedTools"))).toEqual(DENIED);
-  expect(DENIED).toEqual(expect.arrayContaining(["Bash(gh pr merge:*)", "Bash(git push --force:*)", "Bash(git merge:*)", "mcp__rigora__rigora_log_decision"]));
+  expect(DENIED).toEqual(expect.arrayContaining(["Bash(gh pr merge:*)", "Bash(git push --force:*)", "Bash(git merge:*)", "mcp__rigora__rigora_log_decision", "mcp__rigora__rigora_content_draft", "mcp__rigora__rigora_blog_draft"]));
   const tools = allowedTools("rigora/tabc123");
   expect(tools).toContain("Bash(git push -u origin rigora/tabc123)");
   expect(tools.some((t) => /git push:\*|git reset|gh pr merge|Bash\(\*?\)$/.test(t))).toBe(false);
   expect(runPrompt({ id: "tabc123", prompt: "Los het op." })).toMatch(/Rigora-taak tabc123[\s\S]*rigora_list_security_issues met als path[\s\S]*Merge niet/);
+  expect(runPrompt({ id: "tabc123", prompt: "Vul aan.", issues: ["content:projects:1"] })).not.toMatch(/rigora_list_security_issues/); // not in the design profile
 });
 
 it("runs Claude in a worktree on rigora/<id>, keeps the branch and removes the folder when done", async () => {

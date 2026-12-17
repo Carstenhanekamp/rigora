@@ -434,11 +434,12 @@ export function formatContent(c: Content): string {
 
 const short = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "object" ? (Array.isArray(v) ? `[${v.length}]` : "{…}") : line(v, 80));
 
-// A global: its one document, one line per field.
-// One record or a global with all its fields; updatedAt in full, as rigora_content_draft wants it for base.
+// One record or a global with all its fields; updatedAt in full, as rigora_content_draft wants it for base. Text in
+// full (as JSON), so an AI that edits it never saves the shortened line back.
 export function formatDoc(c: ContentCollection, d: ContentDoc): string {
   const head = c.global ? `${c.slug} (global)` : `${c.slug} ${String(d.id)}`;
-  return [`${head}${d._status === "draft" ? ", a draft that is not live" : ""}, updatedAt ${String(d.updatedAt ?? "") || "never"}.`, ...c.fields.filter((f) => f.name in d).map((f) => `${f.name}: ${short(d[f.name])}`)].join("\n");
+  const value = (v: unknown) => (typeof v === "string" ? JSON.stringify(v) : short(v));
+  return [`${head}${d._status === "draft" ? ", a draft that is not live" : ""}, updatedAt ${String(d.updatedAt ?? "") || "never"}.`, ...c.fields.filter((f) => f.name in d).map((f) => `${f.name}: ${value(d[f.name])}`)].join("\n");
 }
 
 export function formatRecords(c: ContentCollection, p: ContentPage, search?: string): string {
@@ -476,6 +477,9 @@ export async function contentDraftAnswer(
   const id = own.global ? own.slug : String(input.id);
   const doc = await readRecord(root, collections, "local", { collection: own.slug, id }, secret, http);
   if (!("_status" in doc)) return `${own.slug} has no drafts, so a save would go live; that needs a click on Rigora's Content screen.`;
+  // Rich text holds photos and blocks the AI never sees, so it may only fill an empty one.
+  const full = Object.keys(input.values).filter((k) => own.fields.find((f) => f.name === k)?.type === "richText" && doc[k] != null && (!isLexical(doc[k]) || toMarkdown(doc[k]).markdown.trim()));
+  if (full.length) return `${full.join(", ")}: rich text can only be filled here while it is empty; edit it on Rigora's Content screen.`;
   const saved = await saveRecord(root, collections, "local", { collection: own.slug, id, base: input.base, values: input.values, asDraft: true }, secret, http);
   const changed = Object.keys(input.values).filter((k) => JSON.stringify(saved[k]) !== JSON.stringify(doc[k]));
   return changed.length

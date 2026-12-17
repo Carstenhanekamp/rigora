@@ -1,9 +1,9 @@
-import { cellText, dateInput, editable, fromDateInput, humanize } from "@rigora/mcp/content-fields";
-import type { Content, ContentCollection, ContentDoc, ContentPage, ContentTarget, Field, IndexStatus, Project } from "@rigora/protocol";
+import { cellText, dateInput, editable, fromDateInput, gallery, humanize, UPLOAD_MAX } from "@rigora/mcp/content-fields";
+import type { BlogChoice, BlogMedia, BlogRef, Content, ContentCollection, ContentDoc, ContentPage, ContentTarget, Field, IndexStatus, Project } from "@rigora/protocol";
 import { Button, ErrorLine, Panel, PanelSkeleton, PanelState, Switch, TopBar } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState } from "react";
-import { Login, type Secret } from "./Blog.tsx";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Login, MediaPicker, type Secret } from "./Blog.tsx";
 import { keyName, placeOf, remember, storedLogin, type Target, targetLabel, trusted } from "./payloadPlace.ts";
 import { PlaceSwitch, TrustPlace } from "./PlaceSwitch.tsx";
 import { call } from "./sidecar.ts";
@@ -21,6 +21,7 @@ const label = "mb-1 flex justify-between text-(length:--text-sm) text-fg-2";
 const count = (n?: number) => (n === undefined ? "–" : n.toLocaleString("nl-NL"));
 const day = (iso: unknown) => (typeof iso === "string" && iso ? new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short" }) : "");
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+const wide = ["textarea", "richText", "group", "array"]; // the full width of the large form
 
 // Board Content: the records of the project's own Payload, on the dev server, production or staging (plan 0034).
 export function ContentPage({ project, index }: { project: Project; index?: IndexStatus }) {
@@ -400,8 +401,8 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                   <div className={large ? "@container p-5" : undefined}>
                     <div className={large ? "mx-auto grid max-w-[960px] gap-x-5 gap-y-4 @2xl:grid-cols-2" : "flex flex-col gap-3"}>
                       {col.fields.map((f) => (
-                        <div key={f.name} className={large && (f.type === "textarea" || f.name === col.title) ? "@2xl:col-span-2" : undefined}>
-                          <FieldInput field={f} value={value(f)} old={doc?.[f.name]} rows={large ? 6 : 3} onChange={(v) => edit(f.name, v)} />
+                        <div key={f.name} className={large && (wide.includes(f.type) || (f.type === "upload" && f.list) || f.name === col.title) ? "@2xl:col-span-2" : undefined}>
+                          <FieldInput field={f} value={value(f)} old={doc?.[f.name]} rows={large ? 6 : 3} media={{ access: where(), on }} onChange={(v) => edit(f.name, v)} />
                         </div>
                       ))}
                     </div>
@@ -418,13 +419,17 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   );
 }
 
-// One field of the form: the simple types are edited here; rich text, relationships, uploads, arrays, blocks and
-// groups are shown read only and edited in Payload's admin.
+// Photos per place, collection and id, so a gallery that is reordered or reopened does not fetch them again.
+const photos = new Map<string, Promise<BlogMedia>>();
+type Media = { access: object & { url?: string }; on: string }; // the place and login of the record, for its photos
+
+// One field of the form (plan 0057): simple types, rich text as Markdown, photos, galleries, groups and lists.
+// Relationships, blocks, json and uploads to more than one collection are shown read only and edited in Payload.
 // shortcut: no localized values, conditions or field validation here; Payload's own validation answers on Opslaan.
-function FieldInput({ field: f, value, old, rows, onChange }: { field: Field; value: unknown; old: unknown; rows: number; onChange: (v: unknown) => void }) {
+function FieldInput({ field: f, value, old, rows, media, onChange }: { field: Field; value: unknown; old: unknown; rows: number; media: Media; onChange: (v: unknown) => void }) {
   const name = humanize(f.name);
   const text = typeof value === "string" || typeof value === "number" ? String(value) : "";
-  if (!editable(f))
+  if (!editable(f) || (f.type === "richText" && value != null && typeof value !== "string"))
     return (
       <div>
         <div className={label}>
@@ -441,14 +446,42 @@ function FieldInput({ field: f, value, old, rows, onChange }: { field: Field; va
         <Switch label={name} isSelected={value === true} onChange={onChange} />
       </div>
     );
+  if (f.type === "group") {
+    const obj = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+    const before = (old && typeof old === "object" ? old : {}) as Record<string, unknown>;
+    return (
+      <fieldset className="m-0 min-w-0 border-0 p-0">
+        <legend className="mb-1.5 p-0 text-(length:--text-sm) font-medium text-fg-1">{name}</legend>
+        <div className="flex flex-col gap-3 rounded-(--radius-sm) border border-line p-3">
+          {f.fields!.map((s) => (
+            <FieldInput key={s.name} field={s} value={obj[s.name]} old={before[s.name]} rows={rows} media={media} onChange={(v) => onChange({ ...obj, [s.name]: v })} />
+          ))}
+        </div>
+      </fieldset>
+    );
+  }
+  if (f.type === "array") return <Rows field={f} value={Array.isArray(value) ? value : []} old={Array.isArray(old) ? old : []} rows={rows} media={media} onChange={onChange} />;
+  if (f.type === "upload") {
+    const slug = f.relationTo![0];
+    if (!f.list) return <Photo name={name} collection={slug} id={value as BlogRef | null} media={media} onChange={onChange} />;
+    const ids = (Array.isArray(value) ? value : []) as (BlogRef | null)[];
+    return (
+      <PhotoGrid name={name} count={ids.length} onAdd={() => onChange([...ids, null])}>
+        {ids.map((id, i) => (
+          <Photo key={i} collection={slug} id={id} media={media} onChange={(v) => onChange(v === null ? ids.filter((_, k) => k !== i) : ids.map((x, k) => (k === i ? v : x)))} />
+        ))}
+      </PhotoGrid>
+    );
+  }
   return (
     <label className="block">
       <span className={label}>
         {name}
         {f.required && <span className="sr-only"> (verplicht)</span>}
+        {f.type === "richText" && /<!-- \S+ \d+ -->/.test(text) && <span title="Afbeeldingen, blokken en tabellen staan als <!-- … --> in de tekst en blijven zoals ze zijn; bewerk ze in Payload.">Vaste blokken uit Payload</span>}
       </span>
-      {f.type === "textarea" ? (
-        <textarea value={text} rows={rows} onChange={(e) => onChange(e.target.value)} className="block w-full resize-y rounded-(--radius-sm) border border-line bg-bg px-2.5 py-1.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4" />
+      {f.type === "textarea" || f.type === "richText" ? (
+        <textarea value={text} rows={f.type === "richText" ? rows * 3 : rows} onChange={(e) => onChange(e.target.value)} className="block w-full resize-y rounded-(--radius-sm) border border-line bg-bg px-2.5 py-1.5 text-(length:--text-ui) leading-relaxed outline-none focus:ring-2 focus:ring-accent-4" />
       ) : f.type === "select" ? (
         <select value={text} onChange={(e) => onChange(e.target.value || null)} className={input}>
           <option value="">–</option>
@@ -465,5 +498,190 @@ function FieldInput({ field: f, value, old, rows, onChange }: { field: Field; va
         <input type={f.type === "email" ? "email" : "text"} inputMode={f.type === "number" ? "decimal" : undefined} value={text} onChange={(e) => onChange(f.type === "number" && e.target.value === "" ? null : e.target.value)} className={input} />
       )}
     </label>
+  );
+}
+
+// A list (Payload array): rows with their own fields, moved and removed here; a row keeps its id, so Payload keeps
+// what the form does not show. A list of only a photo is a gallery.
+function Rows({ field: f, value, old, rows, media, onChange }: { field: Field; value: unknown[]; old: unknown[]; rows: number; media: Media; onChange: (v: unknown[]) => void }) {
+  const name = humanize(f.name);
+  const obj = (r: unknown) => (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
+  const set = (i: number, row: unknown) => onChange(value.map((r, k) => (k === i ? row : r)));
+  const move = (i: number, by: number) => {
+    const next = [...value];
+    next.splice(i + by, 0, ...next.splice(i, 1));
+    onChange(next);
+  };
+  const remove = (i: number) => onChange(value.filter((_, k) => k !== i));
+  const oldOf = (r: unknown) => obj(old.find((o) => obj(r).id != null && obj(o).id === obj(r).id));
+  if (gallery(f)) {
+    const image = f.fields![0];
+    return (
+      <PhotoGrid name={name} count={value.length} onAdd={() => onChange([...value, { [image.name]: null }])}>
+        {value.map((r, i) => (
+          <Photo key={String(obj(r).id ?? `new-${i}`)} collection={image.relationTo![0]} id={(obj(r)[image.name] ?? null) as BlogRef | null} media={media} onChange={(v) => (v === null ? remove(i) : set(i, { ...obj(r), [image.name]: v }))}>
+            <RowMoves index={i} count={value.length} onMove={move} />
+          </Photo>
+        ))}
+      </PhotoGrid>
+    );
+  }
+  return (
+    <fieldset className="m-0 min-w-0 border-0 p-0">
+      <legend className="mb-1.5 p-0 text-(length:--text-sm) font-medium text-fg-1">{name}</legend>
+      <div className="flex flex-col gap-2">
+        {value.map((r, i) => (
+          <div key={String(obj(r).id ?? `new-${i}`)} className="rounded-(--radius-sm) border border-line p-3">
+            <div className="mb-2 flex items-center justify-between gap-2 text-(length:--text-sm) text-fg-2">
+              <span className="tabular-nums">{`${i + 1}.`}</span>
+              <div className="flex gap-1">
+                <RowMoves index={i} count={value.length} onMove={move} />
+                <Button variant="ghost" onPress={() => remove(i)}>
+                  Weghalen
+                </Button>
+              </div>
+            </div>
+            <div className="flex flex-col gap-3">
+              {f.fields!.map((s) => (
+                <FieldInput key={s.name} field={s} value={obj(r)[s.name]} old={oldOf(r)[s.name]} rows={rows} media={media} onChange={(v) => set(i, { ...obj(r), [s.name]: v })} />
+              ))}
+            </div>
+          </div>
+        ))}
+        <div>
+          <Button onPress={() => onChange([...value, {}])}>Rij toevoegen</Button>
+        </div>
+      </div>
+    </fieldset>
+  );
+}
+
+const RowMoves = ({ index, count, onMove }: { index: number; count: number; onMove: (i: number, by: number) => void }) => (
+  <>
+    <Button variant="ghost" isDisabled={index === 0} onPress={() => onMove(index, -1)}>
+      Omhoog
+    </Button>
+    <Button variant="ghost" isDisabled={index === count - 1} onPress={() => onMove(index, 1)}>
+      Omlaag
+    </Button>
+  </>
+);
+
+function PhotoGrid({ name, count, onAdd, children }: { name: string; count: number; onAdd: () => void; children: ReactNode }) {
+  return (
+    <fieldset className="m-0 min-w-0 border-0 p-0">
+      <legend className="mb-1.5 p-0 text-(length:--text-sm) font-medium text-fg-1">{name}</legend>
+      <div className="@container">
+        <div className="grid gap-3 @md:grid-cols-2 @3xl:grid-cols-3">{children}</div>
+      </div>
+      <Button className={count ? "mt-2" : undefined} onPress={onAdd}>
+        Foto toevoegen
+      </Button>
+    </fieldset>
+  );
+}
+
+// One photo of an upload field: its thumbnail through the record's login, another existing one, or a new upload.
+function Photo({ name, collection, id, media, onChange, children }: { name?: string; collection: string; id: BlogRef | null; media: Media; onChange: (v: BlogRef | null) => void; children?: ReactNode }) {
+  const [doc, setDoc] = useState<{ id: BlogRef; value?: BlogMedia; error?: string }>();
+  const [picking, setPicking] = useState(false);
+  const [file, setFile] = useState<File>();
+  const [alt, setAlt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const chooser = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (id === null) return setDoc(undefined);
+    setDoc({ id });
+    const key = [media.access.url, collection, id].join("\0");
+    if (photos.size > 300) photos.clear(); // thumbnails are data: URLs; keep memory bounded
+    if (!photos.has(key)) photos.set(key, call<BlogMedia>("content.media", { ...media.access, collection, id: String(id) }).catch((e) => (photos.delete(key), Promise.reject(e))));
+    photos.get(key)!.then(
+      (value) => setDoc((d) => (d?.id === id ? { id, value } : d)),
+      (e) => setDoc((d) => (d?.id === id ? { id, error: (e as Error).message } : d)),
+    );
+  }, [id, collection, media.access.url]);
+  const pick = (f?: File) => {
+    setProblem(undefined);
+    if (f && f.size > UPLOAD_MAX) return setProblem("Deze foto is groter dan 10 MB");
+    setFile(f);
+    setAlt("");
+    setPicking(false);
+  };
+  const upload = async () => {
+    if (!file) return;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+        reader.onerror = () => reject(new Error("Dit bestand kon niet worden gelezen"));
+        reader.readAsDataURL(file);
+      });
+      const made = await call<BlogMedia>("content.upload", { ...media.access, collection, name: file.name, type: file.type, data, alt });
+      photos.set([media.access.url, collection, made.id].join("\0"), Promise.resolve(made));
+      setFile(undefined);
+      onChange(made.id);
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const shown = doc?.value;
+  return (
+    <div className={name ? "min-w-0 max-w-80" : "min-w-0"}>
+      {name && <span className={label}>{name}</span>}
+      {id === null ? (
+        <div className="flex aspect-[4/3] items-center justify-center rounded-(--radius-sm) border border-dashed border-line text-(length:--text-sm) text-fg-2">Geen foto</div>
+      ) : doc?.error ? (
+        <div role="alert" className="flex aspect-[4/3] items-center justify-center rounded-(--radius-sm) border border-line p-3 text-center text-(length:--text-sm) text-error-fg">
+          {doc.error}
+        </div>
+      ) : !shown ? (
+        <div className="aspect-[4/3] animate-pulse rounded-(--radius-sm) bg-surface" />
+      ) : shown.thumb ? (
+        <img src={shown.thumb} alt={shown.alt ?? ""} className="block aspect-[4/3] w-full rounded-(--radius-sm) border border-line object-cover" />
+      ) : (
+        <div className="flex aspect-[4/3] items-center justify-center rounded-(--radius-sm) border border-line bg-surface text-(length:--text-sm) text-fg-2">Geen voorbeeld</div>
+      )}
+      {shown && (
+        <div className="mt-1.5 flex items-baseline justify-between gap-2 text-(length:--text-sm)">
+          <span className="min-w-0 truncate">{shown.filename ?? `#${shown.id}`}</span>
+          {shown.width && shown.height && <span className="shrink-0 text-fg-2 tabular-nums">{`${shown.width} × ${shown.height}`}</span>}
+        </div>
+      )}
+      <div className="mt-1.5 flex flex-wrap gap-1">
+        <Button onPress={() => setPicking((p) => !p)}>{id === null ? "Kiezen" : "Vervangen"}</Button>
+        <Button onPress={() => chooser.current?.click()}>Uploaden</Button>
+        {children}
+        {(id !== null || children) && (
+          <Button variant="ghost" onPress={() => onChange(null)}>
+            Weghalen
+          </Button>
+        )}
+      </div>
+      <input ref={chooser} type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" className="hidden" onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ""))} />
+      {picking && <MediaPicker list={(search) => call<BlogChoice[]>("content.mediaList", { ...media.access, collection, search })} onPick={(v) => (setPicking(false), onChange(v))} />}
+      {file && (
+        <div className="mt-1.5 flex flex-col gap-1.5 rounded-(--radius-sm) border border-line p-2">
+          <span className="truncate text-(length:--text-sm)">{file.name}</span>
+          <label className="block">
+            <span className={label}>Alt-tekst</span>
+            <input value={alt} maxLength={1000} disabled={busy} onChange={(e) => setAlt(e.target.value)} className={input} />
+          </label>
+          <div className="flex gap-1">
+            <Button variant="primary" isDisabled={busy} onPress={upload}>
+              Uploaden{media.on}
+            </Button>
+            <Button variant="ghost" isDisabled={busy} onPress={() => setFile(undefined)}>
+              Annuleren
+            </Button>
+          </div>
+        </div>
+      )}
+      {problem && <ErrorLine>{problem}</ErrorLine>}
+    </div>
   );
 }

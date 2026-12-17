@@ -2,12 +2,22 @@ import type { Field } from "@rigora/protocol";
 
 // Field rules of the Content screen (plan 0034). No Node imports: the screen uses these while the user types.
 
-// Field types the form edits; every other type (rich text, relationship, upload, array, blocks, group, json…) is
-// shown read only, to edit in Payload's admin.
-const EDITABLE = ["text", "textarea", "number", "checkbox", "select", "date", "email"];
+// Field types the form edits (plan 0057): the simple ones, rich text (as Markdown), an upload to one collection, and
+// a group or array whose fields the index knows. Relationships, blocks, json and polymorphic uploads are shown read
+// only, to edit in Payload's admin.
+const EDITABLE = ["text", "textarea", "number", "checkbox", "select", "date", "email", "richText"];
 // shortcut: a select with hasMany is read only; add a multi-select when a project needs it.
 // Fields that are read only or hidden in the collection config are never edited here either.
-export const editable = (f: Field) => EDITABLE.includes(f.type) && !f.list && !f.readOnly && !f.hidden;
+export function editable(f: Field): boolean {
+  if (f.readOnly || f.hidden) return false;
+  if (f.type === "upload") return f.relationTo?.length === 1;
+  if (f.type === "group" || f.type === "array") return !!f.fields?.some(editable);
+  return EDITABLE.includes(f.type) && !f.list;
+}
+export const UPLOAD_MAX = 10 * 1024 * 1024; // a new photo from the Content screen
+
+// An array whose rows are one photo each: shown as a gallery.
+export const gallery = (f: Field) => f.type === "array" && f.fields?.length === 1 && f.fields[0].type === "upload" && !f.fields[0].list;
 
 const SIMPLE = ["text", "email", "number", "select", "date", "checkbox"];
 

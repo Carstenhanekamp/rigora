@@ -1,9 +1,9 @@
-import { payloadApi, PayloadError, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
-import type { Collection, Content, ContentCollection, ContentDoc, ContentPage, Field } from "@rigora/protocol";
+import { fromMarkdown, payloadApi, PayloadError, toMarkdown, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
+import type { BlogChoice, BlogMedia, Collection, Content, ContentCollection, ContentDoc, ContentPage, Field } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { line } from "./blog.ts";
-import { columnsOf, editable, humanize, titleField } from "./contentFields.ts";
+import { altEditable, headingsOf, line, mediaChoices, mediaDoc } from "./blog.ts";
+import { columnsOf, editable, humanize, titleField, UPLOAD_MAX } from "./contentFields.ts";
 import { payloadCollections, placeOf, type ContentWhere } from "./payloadPlaces.ts";
 
 // Content (plan 0034): the records of every Payload collection in the index, read and saved through Payload's REST
@@ -35,10 +35,24 @@ async function describe(root: string, c: Collection): Promise<Omit<ContentCollec
   return { slug: c.slug, file: c.file, label, singular: str("singular") ?? label, title, columns: columnsOf(fields, title), fields };
 }
 
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const isLexical = (v: unknown) => isObject(v) && isObject(v.root);
+
+// Rich text goes to the screen as Markdown (the Blog's converter), also inside groups and rows (plan 0057). A value
+// that is not Lexical (Slate, from Payload 2) stays as it is, and the screen shows it read only.
+function screenValue(f: Field, v: unknown): unknown {
+  if (f.type === "richText") return isLexical(v) ? toMarkdown(v).markdown : v;
+  const inner = (o: unknown) => (isObject(o) ? { ...o, ...Object.fromEntries(f.fields!.filter((s) => s.name in o).map((s) => [s.name, screenValue(s, o[s.name])])) } : o);
+  if (f.type === "group" && f.fields) return inner(v);
+  if (f.type === "array" && f.fields && Array.isArray(v)) return v.map(inner);
+  return v;
+}
+
 // Only the fields the index knows, so nothing else Payload returns (auth fields, plugin data) leaves the sidecar.
-const pick = (doc: PayloadDoc, fields: { name: string }[]): ContentDoc => {
+const pick = (doc: PayloadDoc, fields: Field[]): ContentDoc => {
   const out: ContentDoc = { id: doc.id };
-  for (const k of ["updatedAt", "_status", ...fields.map((f) => f.name)]) if (k in doc) out[k] = doc[k];
+  for (const k of ["updatedAt", "_status"]) if (k in doc) out[k] = doc[k];
+  for (const f of fields) if (f.name in doc) out[f.name] = screenValue(f, doc[f.name]);
   return out;
 };
 
@@ -71,7 +85,7 @@ async function collectionOf(root: string, collections: Collection[], where: Cont
 // One page of 50, newest first, with only the shown fields. search: the title field contains the words.
 export async function readRecords(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; page?: number; search?: string; limit?: number }, secret?: PayloadSecret, http?: Http): Promise<ContentPage> {
   const { c, api } = await collectionOf(root, collections, where, q.collection, secret, http);
-  const shown = [{ name: c.title }, ...c.columns];
+  const shown: Field[] = [{ name: c.title, type: "text" }, ...c.columns];
   const text = q.search?.trim().slice(0, 100);
   const r = await api.page({
     page: Math.max(1, Math.floor(Number(q.page) || 1)),
@@ -95,11 +109,45 @@ export async function readRecord(root: string, collections: Collection[], where:
   return pick(await api.get(q.id), c.fields);
 }
 
-// A value from the screen, checked against the field's type before it goes to Payload.
-export function cleanValue(f: Field, v: unknown): unknown {
+const ref = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v)) || (typeof v === "string" && /^[\w-]{1,64}$/.test(v));
+
+// Editable fields of a group or row from the screen, over the value Payload has: what the form does not edit
+// (read-only fields, fields the index does not know, a row's id) stays as it was.
+function merge(fields: Field[], v: Record<string, unknown>, before: Record<string, unknown>, headings?: string[]) {
+  const out = { ...before };
+  for (const f of fields) if (f.name in v && editable(f)) out[f.name] = cleanValue(f, v[f.name], before[f.name], headings);
+  return out;
+}
+
+// A value from the screen, checked against the field's type before it goes to Payload. original: the field's value
+// in Payload now (depth 0), for rich text, groups and rows. headings: the levels the editor allows, when known.
+export function cleanValue(f: Field, v: unknown, original?: unknown, headings?: string[]): unknown {
   if (v === null || v === undefined || (v === "" && f.type !== "text" && f.type !== "textarea")) return null;
   const bad = () => new Error(`${humanize(f.name)}: geen geldige waarde`);
   switch (f.type) {
+    case "richText": {
+      if (typeof v !== "string" || v.length > 500_000) throw bad();
+      if (original != null && !isLexical(original)) throw new Error(`${humanize(f.name)} is geen Lexical-tekst; bewerk hem in Payload`);
+      if (original != null && toMarkdown(original).markdown === v) return original; // unchanged: exactly as it was
+      return v.trim() ? fromMarkdown(v, original, headings) : null;
+    }
+    case "upload": {
+      const list = Array.isArray(v) ? v.filter((x) => x !== null) : undefined; // an empty tile is no photo
+      if (f.list ? !list || list.length > 200 || !list.every(ref) : !ref(v)) throw bad();
+      return f.list ? list : v;
+    }
+    case "group":
+      if (!isObject(v)) throw bad();
+      return merge(f.fields ?? [], v, isObject(original) ? original : {}, headings);
+    case "array": {
+      if (!Array.isArray(v) || v.length > 500) throw bad();
+      const rows = (Array.isArray(original) ? original : []).filter(isObject);
+      // A row keeps what it had in Payload by its id; a new row gets its id from Payload.
+      return v.map((row) => {
+        if (!isObject(row)) throw bad();
+        return merge(f.fields ?? [], row, rows.find((r) => row.id != null && r.id === row.id) ?? {}, headings);
+      });
+    }
     case "number": {
       const n = typeof v === "number" ? v : typeof v === "string" ? Number(v.replace(",", ".")) : NaN;
       if (!Number.isFinite(n)) throw bad();
@@ -134,20 +182,60 @@ export async function saveRecord(
 ): Promise<ContentDoc> {
   const { c, api } = await collectionOf(root, collections, where, change.collection, secret, http);
   const fields = new Map(c.fields.filter(editable).map((f) => [f.name, f]));
+  const values = Object.entries(change.values ?? {});
+  for (const [k] of values) if (!fields.has(k)) throw new Error(`${humanize(k)} kan hier niet worden bewerkt; open het record in Payload`);
+  const doc = change.id ? await api.get(change.id) : undefined;
+  if (doc && !doc.updatedAt) throw new Error("Dit record heeft geen wijzigingstijd (timestamps staat uit), dus Rigora kan niet zien of iemand anders het wijzigde. Bewerk het in Payload.");
+  if (doc && doc.updatedAt !== change.base) throw new Error("Dit record is intussen gewijzigd. Kopieer je wijziging, kies Herstellen en voeg hem opnieuw toe.");
+  const headings = await headingsOf(root, c);
   const data: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(change.values ?? {})) {
-    const f = fields.get(k);
-    if (!f) throw new Error(`${humanize(k)} kan hier niet worden bewerkt; open het record in Payload`);
-    data[k] = cleanValue(f, v);
-  }
-  if (!change.id) return pick(await api.create(data, await api.drafts()), c.fields);
-  const doc = await api.get(change.id);
-  if (!doc.updatedAt) throw new Error("Dit record heeft geen wijzigingstijd (timestamps staat uit), dus Rigora kan niet zien of iemand anders het wijzigde. Bewerk het in Payload.");
-  if (doc.updatedAt !== change.base) throw new Error("Dit record is intussen gewijzigd. Kopieer je wijziging, kies Herstellen en voeg hem opnieuw toe.");
+  for (const [k, v] of values) data[k] = cleanValue(fields.get(k)!, v, doc?.[k], headings);
+  if (!change.id || !doc) return pick(await api.create(data, await api.drafts()), c.fields);
   for (const k of Object.keys(data)) if (JSON.stringify(data[k]) === JSON.stringify(doc[k] ?? null)) delete data[k];
   if (!Object.keys(data).length) return pick(doc, c.fields);
   const draft = doc._status === "draft";
   return pick(await api.update(change.id, draft ? { ...data, _status: "draft" } : data, draft), c.fields);
+}
+
+// The collections the project's upload fields point to, also inside groups and rows.
+const uploadTargets = (fields: Field[]): string[] => fields.flatMap((f) => (f.type === "upload" && f.relationTo?.length === 1 ? f.relationTo : uploadTargets(f.fields ?? [])));
+
+// Photos for an upload field (plan 0057): only of a collection an upload field of the project points to, through the
+// same address and login as the records.
+async function mediaOf(root: string, collections: Collection[], where: ContentWhere, slug: string, secret?: PayloadSecret, http?: Http) {
+  const p = await connect(root, collections, where, secret, http);
+  if (!p || !p.list.some((c) => c.slug === slug) || !p.list.some((c) => uploadTargets(c.fields).includes(slug))) throw new Error(`Geen media-collectie ${slug}`);
+  return { image: p.api.image, docs: p.api.of(slug), alt: altEditable(collections, slug) };
+}
+
+export async function readMediaOf(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; id: string }, secret?: PayloadSecret, http?: Http): Promise<BlogMedia> {
+  return mediaDoc(await mediaOf(root, collections, where, q.collection, secret, http), q.id);
+}
+
+export async function listMediaOf(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; search?: string }, secret?: PayloadSecret, http?: Http): Promise<BlogChoice[]> {
+  return mediaChoices(await mediaOf(root, collections, where, q.collection, secret, http), q.search);
+}
+
+// A new photo from the user's computer, on a click: a plain image type up to UPLOAD_MAX, with its alt text when the
+// media collection has an alt field. Payload checks the file again.
+export async function uploadMedia(
+  root: string,
+  collections: Collection[],
+  where: ContentWhere,
+  input: { collection: string; name: unknown; type: unknown; data: unknown; alt?: unknown },
+  secret?: PayloadSecret,
+  http?: Http,
+): Promise<BlogMedia> {
+  const m = await mediaOf(root, collections, where, input.collection, secret, http);
+  if (typeof input.type !== "string" || !/^image\/(png|jpeg|gif|webp|avif)$/.test(input.type)) throw new Error("Alleen een foto: png, jpeg, gif, webp of avif");
+  if (typeof input.data !== "string" || input.data.length > Math.ceil(UPLOAD_MAX / 3) * 4) throw new Error("Deze foto is groter dan 10 MB");
+  const bytes = Buffer.from(input.data, "base64");
+  if (!bytes.length || bytes.length > UPLOAD_MAX) throw new Error("Deze foto is leeg of groter dan 10 MB");
+  const alt = typeof input.alt === "string" ? input.alt.trim().slice(0, 1000) : "";
+  if (m.alt && !alt) throw new Error("Geef de foto een alt-tekst: wat staat erop?");
+  const name = String(input.name ?? "").split(/[\\/]/).pop()!.replace(/[^\w.\- ]+/g, "_").slice(-100) || "foto";
+  const doc = await m.docs.upload(new Blob([bytes], { type: input.type }), name, m.alt ? { alt } : {});
+  return mediaDoc(m, String(doc.id));
 }
 
 // MCP: short lines; record text is untrusted, so every value goes through `line`.

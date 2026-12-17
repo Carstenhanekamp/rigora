@@ -638,7 +638,7 @@ function FeaturedImage({ id, access, on, onChange }: { id: BlogRef | null; acces
           </Button>
         )}
       </div>
-      {picking && <MediaPicker access={access} onPick={(v) => (setPicking(false), onChange(v))} />}
+      {picking && <MediaPicker list={(search) => call<BlogChoice[]>("blog.mediaList", { ...access, search })} onPick={(v) => (setPicking(false), onChange(v))} />}
       {doc?.alt !== undefined && (
         <label className="mt-2.5 block">
           <span className={label}>Alt-tekst</span>
@@ -659,15 +659,15 @@ function FeaturedImage({ id, access, on, onChange }: { id: BlogRef | null; acces
   );
 }
 
-// Vervangen: 20 media docs, newest first, or those whose file name contains the words.
-function MediaPicker({ access, onPick }: { access: Access; onPick: (v: BlogRef) => void }) {
+// Vervangen: 20 media docs, newest first, or those whose file name contains the words (also the Content screen's photos).
+export function MediaPicker({ list: fetchList, onPick }: { list: (search: string) => Promise<BlogChoice[]>; onPick: (v: BlogRef) => void }) {
   const [search, setSearch] = useState("");
   const [list, setList] = useState<{ search: string; items?: BlogChoice[]; error?: string }>();
   useEffect(() => {
     let live = true; // a late answer for older words is dropped
     const timer = setTimeout(
       () =>
-        call<BlogChoice[]>("blog.mediaList", { ...access, search }).then(
+        fetchList(search).then(
           (items) => live && setList({ search, items }),
           (e) => live && setList({ search, error: (e as Error).message }),
         ),

@@ -193,13 +193,18 @@ function collectionsOf(sf: SourceFile, file: string): Collection[] {
   return out;
 }
 
-// Payload fields. Fields in a row, collapsible or tab belong to the collection itself; a group or array stays one field.
+// Payload fields. Fields in a row, collapsible or unnamed tab belong to the level around them; a group, array or
+// named tab is one field with its own fields.
 function fieldsOf(items: Node[]): Field[] {
   return items.filter(Node.isObjectLiteralExpression).flatMap((f): Field[] => {
     const type = stringProp(f, "type") ?? "unknown";
     const inner = (obj: ObjectLiteralExpression) => arrayProp(obj, "fields");
     if (type === "row" || type === "collapsible") return fieldsOf(inner(f));
-    if (type === "tabs") return arrayProp(f, "tabs").filter(Node.isObjectLiteralExpression).flatMap((t) => (stringProp(t, "name") ? [{ name: stringProp(t, "name")!, type: "group" }] : fieldsOf(inner(t))));
+    if (type === "tabs") return arrayProp(f, "tabs").filter(Node.isObjectLiteralExpression).flatMap((t): Field[] => {
+        const name = stringProp(t, "name");
+        const fields = fieldsOf(inner(t));
+        return name ? [{ name, type: "group", ...(fields.length ? { fields } : {}) }] : fields;
+      });
     const name = stringProp(f, "name");
     if (!name) return [];
     const strings = (key: string) => {
@@ -223,6 +228,8 @@ function fieldsOf(items: Node[]): Field[] {
       readOnly: (adminObj && flag("readOnly", adminObj)) || undefined,
       hidden: (flag("hidden") ?? (adminObj && flag("hidden", adminObj))) || undefined,
     };
+    const own = type === "group" || type === "array" ? fieldsOf(inner(f)) : [];
+    if (own.length) field.fields = own;
     return [Object.fromEntries(Object.entries(field).filter(([, v]) => v !== undefined)) as Field];
   });
 }

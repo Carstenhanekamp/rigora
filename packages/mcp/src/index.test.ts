@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
 import type { ComponentInfo, GitOverview } from "@rigora/protocol";
-import { createMcpServer, formatCiLog, formatComponents, formatGit } from "./index.ts";
+import { createMcpServer, formatCiLog, formatComponents, formatGit, formatIssues } from "./index.ts";
 
 const fixtures = join(import.meta.dirname, "..", "..", "..", "fixtures");
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-mcp-"));
@@ -154,6 +154,15 @@ it("answers rigora_list_issues with counts and one line per issue", async () => 
     "warning  PrimaryButton lijkt op Button  components/PrimaryButton.tsx  → Componenten",
   ]);
   expect((await call({ path: "example-shop", ignored: true }, "rigora_list_issues")).content[0].text).toBe("0 errors · 2 warnings · 0 ignored\nNothing ignored.");
+});
+
+it("gives a Payload issue its fix on the line below", () => {
+  const answer = formatIssues([{ key: "payload:secret:payload.config.ts", source: "payload", severity: "error", title: "Payload-secret staat in de code", place: { file: "payload.config.ts", line: 4 }, area: "database", fix: "Lees secret uit de omgeving." }]);
+  expect(answer.split("\n").slice(1)).toEqual(["error    Payload-secret staat in de code  payload.config.ts:4  → Database", "         fix: Lees secret uit de omgeving."]);
+
+  const long = { key: "payload:a", source: "payload", severity: "warning", title: "a", place: {}, area: "database", fix: "x".repeat(300) } as const;
+  expect(formatIssues([long]).split("\n")[2]).toHaveLength(9 + 5 + 300); // one issue: the fix in full
+  expect(formatIssues([long, { ...long, key: "payload:b" }]).split("\n")[2]).toBe(`         fix: ${"x".repeat(120)}…`);
 });
 
 it("answers rigora_packages with one line per recipe and the changes of one", async () => {

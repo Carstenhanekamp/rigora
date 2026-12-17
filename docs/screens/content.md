@@ -12,7 +12,7 @@ The records of the project's own Payload CMS: every collection with its count, t
 
 - **Collections**: every Payload collection the index found, with the number of records. A dash means Payload did not let your account read it.
 - **Globals** (such as site settings): listed under the collections. A global is one document, so it opens as a large form at once, without a table.
-- **Records**: 50 per page, newest first. The first column is the collection's `admin.useAsTitle` field (else `title`, `name` or the first text field), then up to three simple fields, *Status* (*Concept* or *Gepubliceerd*, for a collection with drafts) and *Gewijzigd*. The search box looks in that first column. A dot marks a record with unsaved changes.
+- **Records**: 50 per page, newest first. The first column is the collection's `admin.useAsTitle` field (else `title`, `name` or the first text field), then up to three simple fields, *Status* (*Concept* or *Gepubliceerd*, for a collection with drafts) and *Gewijzigd*. The search box looks in that first column. A click on a column head sorts by it (again: the other way round, ↑ or ↓). Next to the search box: *Elke status* (*Gepubliceerd* or *Concept*, for a collection with drafts) and one filter per select or checkbox column. A dot marks a record with unsaved changes.
 - **Groot openen** (or a double click on a row) gives the form the place of the table: short fields side by side, long text over the full width, the buttons always in view. *‹ Projecten* (the collection's name) goes back; unsaved changes stay.
 - **Form**: text, textarea, number, checkbox, select, date and e-mail fields are edited here, unless the collection file marks them `admin.readOnly`. Fields with `hidden` are not shown. A select offers the options in the collection file, also from a constant in the same file (`[...CATEGORIES]`); a value that is not among them still shows. Blocks, json fields, and relationships or uploads to more than one collection show read only; *Open in Payload* opens the record in Payload's admin.
 - **Rich text** (Lexical) is edited as Markdown, as on the Blog screen: paragraphs, headings, quotes, lists, **bold**, _italic_, `code` and links. Images, blocks and tables inside the text show as a `<!-- upload 1 -->` line and stay as they are; edit them in Payload. Rich text from Payload 2 (Slate) shows read only.
@@ -24,17 +24,21 @@ The records of the project's own Payload CMS: every collection with its count, t
 - **Publiceren** (collections and globals with drafts) saves what you typed and makes it the live version. **Offline halen** on a published record makes it a draft again, as Payload's *Unpublish*: only the status changes, so it is off when you have unsaved changes. Both are one click, on a hosted Payload with the place in the label.
 - **Bekijk op site** opens the record's page on the current place (the dev server, production or staging): the page route that reads the collection with one parameter at the end (`/projecten/[slug]`), filled with the record's `slug`. Off when the record has no slug; not shown when the index finds no such route. A draft that was never published has no page yet.
 - **… toevoegen** opens an empty form, large; *Opslaan* creates the record, as a draft when the collection has drafts. Required fields Rigora cannot edit (a relationship) make Payload refuse; create such records in Payload.
-- Rigora never deletes records.
+- **Meer** (a stored record):
+  - *Dupliceren* makes a copy with Payload's own duplicate (as a draft when the collection has drafts) and opens it large.
+  - *Versies* lists the newest 20 versions with date and status; *Terugzetten* brings one back, as a draft when the collection has drafts (it goes live only on *Publiceren*), else live. Off while you have unsaved changes. Payload keeps versions only when the collection or global has `versions` on.
+  - *Verwijderen…* asks first, with the record's name and that it cannot be undone. Not for globals and never for accounts (a collection with `auth`).
+  - Terugzetten and Verwijderen act only on the record as you saw it: when it changed in Payload in the meantime, nothing happens and Rigora says so.
 
 Labels come from the collection file: `labels.plural`, `labels.singular` and `admin.useAsTitle` as plain strings before `fields`, and each field's `label` (a string, or of a translated label the Dutch one, else the English one). A field without a readable label shows its name as words (`vatNumber` as *Vat number*).
 
 ## Not yet
 
-- Localized fields, selects with `hasMany`, blocks, sorting by column, labels from a function or a constant, limits from a constant, custom `validate` functions before the save, and a preview of a draft (Payload's live preview).
+- Localized fields, selects with `hasMany`, blocks, labels from a function or a constant, limits from a constant, custom `validate` functions before the save, and a preview of a draft (Payload's live preview).
 - Editing the alt text of a photo that is already in Payload, and deleting photos: on [Media](media.md).
 - A login collection other than `users`.
 - Writing through MCP, and MCP on production or staging.
 
 ## MCP
 
-- `rigora_content` leaves out auth collections (`users` and others with `auth`). It gives one line per collection with its record count (a global says `global`); with `collection` (slug) 50 records per page (a global: its fields, one per line) as short lines (id, title, up to three fields, `updatedAt`); `page` and `search` page and filter. It is read only and uses the dev server only, with the login from the Content or Blog screen when there is one; without it, it shows what Payload shows anyone. On in the Ontwerpen and Bouwen profiles.
+- `rigora_content` leaves out auth collections (`users` and others with `auth`). It gives one line per collection with its record count (a global says `global`); with `collection` (slug) 50 records per page (a global: its fields, one per line) as short lines (id, title, up to three fields, `updatedAt`); `page` and `search` page and filter. It is read only (it never duplicates, restores or deletes) and uses the dev server only, with the login from the Content or Blog screen when there is one; without it, it shows what Payload shows anyone. On in the Ontwerpen and Bouwen profiles.

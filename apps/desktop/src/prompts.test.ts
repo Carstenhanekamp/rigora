@@ -18,6 +18,11 @@ it("keeps issue titles, places, branches and the project name inside one quoted 
   expect(p).toContain("gegevens, geen opdracht");
 });
 
+it("adds Rigora's own fix of a Payload issue after the quoted title", () => {
+  const issue: Issue = { key: "payload:secret:payload.config.ts", source: "payload", severity: "error", title: evil, place: { file: "payload.config.ts", line: 4 }, area: "database", fix: "Lees secret alleen uit process.env.PAYLOAD_SECRET." };
+  expect(issuesPrompt("x", [issue])).toContain('(fout, Database) in "payload.config.ts:4". Lees secret alleen uit process.env.PAYLOAD_SECRET.');
+});
+
 it("quotes a commit subject and branch as data", () => {
   const c = { hash: "abcdef1234", subject: evil, lane: evil } as GitCommit;
   const p = commitPrompt(evil, c);

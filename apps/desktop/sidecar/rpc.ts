@@ -3,7 +3,7 @@ import { addNote, buildIssues, fileOf, findApps, groupPackages, inboxKey, newMem
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, finishMove, markMoveStep, moveDns, planStaging, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove } from "@rigora/mcp";
 import { createDraft, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "@rigora/mcp";
-import { contentTargets, findLive, linkLive, listMediaOf, readChoicesOf, readContent, readMediaOf, readRecord, readRecords, readSample, saveRecord, uploadMedia } from "@rigora/mcp";
+import { contentTargets, deleteRecord, duplicateRecord, findLive, linkLive, listMediaOf, readChoicesOf, readContent, readMediaOf, readRecord, readRecords, readSample, readVersions, restoreRecordVersion, saveRecord, uploadMedia } from "@rigora/mcp";
 import { deleteMedia, readLibrary, readMediaFile, readUsage, saveMediaAlt } from "@rigora/mcp";
 import { aiUsed, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
@@ -224,11 +224,12 @@ const methods: Record<string, Handler> = {
   "issues.get": async () => {
     if (!root || !index) return null;
     const components = index.componentInfo();
+    const payload = index.payloadIssues();
     const overview = await readGitOverview(root, gh).catch(() => undefined); // issues from the index still show
     const domains = (await readDomains(root)).checks;
     const findings = (await readSecurity(root)).runs.flatMap((r) => r.findings);
     const findability = await readFindabilityReports(root);
-    return groupPackages(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(root)), await readIgnored(root)));
+    return groupPackages(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(root), await payload), await readIgnored(root)));
   },
   // Taken bij Claude (plan 0029, 0033): the app adds, starts Claude Code and stops; Claude reports through rigora_task.
   "tasks.get": async (params, notify) => {
@@ -344,9 +345,34 @@ const methods: Record<string, Handler> = {
   "content.link": async (params) => linkLive(projectRoot(), blogCollections(), String(params?.url ?? "")),
   "content.get": async (params) => (root && index ? readContent(root, index.structure().collections, targetOf(params), secretOf(params?.secret)) : null),
   "content.list": async (params) =>
-    readRecords(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), page: Number(params?.page) || 1, search: typeof params?.search === "string" ? params.search : undefined }, secretOf(params?.secret)),
+    readRecords(
+      projectRoot(),
+      blogCollections(),
+      targetOf(params),
+      {
+        collection: String(params?.collection ?? ""),
+        page: Number(params?.page) || 1,
+        search: typeof params?.search === "string" ? params.search : undefined,
+        sort: typeof params?.sort === "string" ? params.sort : undefined,
+        equals: params?.equals && typeof params.equals === "object" ? Object.fromEntries(Object.entries(params.equals).filter((e): e is [string, string] => typeof e[1] === "string")) : undefined,
+      },
+      secretOf(params?.secret),
+    ),
   // Database (plan 0041): five rows for a table's detail; counts come from content.get.
   "content.sample": async (params) => readSample(projectRoot(), blogCollections(), targetOf(params), String(params?.collection ?? ""), secretOf(params?.secret)),
+  // Plan 0060: versions, Terugzetten, Dupliceren and Verwijderen, each from a click; a delete only after the dialog.
+  "content.versions": async (params) => readVersions(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), id: String(params?.id ?? "") }, secretOf(params?.secret)),
+  "content.restore": async (params) =>
+    restoreRecordVersion(
+      projectRoot(),
+      blogCollections(),
+      targetOf(params),
+      { collection: String(params?.collection ?? ""), id: String(params?.id ?? ""), version: String(params?.version ?? ""), base: typeof params?.base === "string" ? params.base : undefined },
+      secretOf(params?.secret),
+    ),
+  "content.duplicate": async (params) => duplicateRecord(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), id: String(params?.id ?? "") }, secretOf(params?.secret)),
+  "content.delete": async (params) =>
+    deleteRecord(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), id: String(params?.id ?? ""), base: typeof params?.base === "string" ? params.base : undefined }, secretOf(params?.secret)),
   "content.record": async (params) => readRecord(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), id: String(params?.id ?? "") }, secretOf(params?.secret)),
   // Only from a click on Opslaan, Publiceren or Offline halen; never a delete.
   "content.save": async (params) =>

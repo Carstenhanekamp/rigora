@@ -208,11 +208,11 @@ export interface GitFile {
   removed: number;
 }
 
-export type IssueArea = "structure" | "components" | "git" | "domains" | "security" | "findability" | "memory";
+export type IssueArea = "structure" | "components" | "database" | "git" | "domains" | "security" | "findability" | "memory";
 
 export interface Issue {
   key: string; // source + rule + place, stable across scans
-  source: "index" | "git" | "domain" | "scanner" | "findability" | "memory";
+  source: "index" | "git" | "domain" | "scanner" | "findability" | "memory" | "payload";
   severity: "error" | "warning";
   title: string;
   place: { file?: string; line?: number; branch?: string; url?: string };
@@ -221,6 +221,7 @@ export interface Issue {
   ignored?: boolean;
   package?: { name: string; version: string; fix?: string }; // a known leak: the version it needs at least
   leaks?: Issue[]; // one package with its leaks as one row (plan 0050); key is the row's own
+  fix?: string; // what to change, in Rigora's own words (plan 0063); goes into the prompt and the MCP answer
 }
 
 // Plan 0051: something that runs now. id: the RPC method, or "scan:" and the scanner; page: where the user follows it.
@@ -604,6 +605,7 @@ export interface ContentCollection {
   count?: number; // undefined: Payload did not answer (no read access)
   global?: boolean; // a Payload global: one document, no list (plan 0059)
   drafts?: boolean; // versions.drafts in the file: saves can be drafts
+  auth?: boolean; // its records are accounts: never deleted from Rigora
 }
 
 export type Content =
@@ -613,6 +615,15 @@ export type Content =
   | { state: "ready"; url: string; signedIn: boolean; collections: ContentCollection[] };
 
 export type ContentDoc = Record<string, unknown> & { id: string | number; updatedAt?: string; _status?: string };
+
+// One saved version of a record or global (plan 0060), newest first.
+export interface ContentVersion {
+  id: string;
+  updatedAt: string;
+  status?: "draft" | "published";
+  latest?: boolean; // the version the record has now
+  autosave?: boolean;
+}
 
 export interface ContentPage {
   docs: ContentDoc[];

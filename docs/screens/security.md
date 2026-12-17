@@ -27,6 +27,8 @@ A finding keeps its status when code above it moves: keys use the rule, the file
 
 On the Issues page kritiek and hoog count as errors, middel and laag as warnings (decision 0014).
 
+Risks in the Payload config itself (write access for everyone, a secret in the code) are not a scan: they are read from the code and listed on the Issues page under Database. See [Issues](issues.md#payload).
+
 ## Where it is stored
 
 - The last run per source: Rigora's cache folder, on this computer only.

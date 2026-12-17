@@ -188,6 +188,7 @@ function collectionsOf(sf: SourceFile, file: string): Collection[] {
       fields: fieldsOf(items),
       ...(global ? { global } : {}),
       ...(Node.isPropertyAssignment(auth) && auth.getInitializer()?.getText() !== "false" ? { auth: true } : {}),
+      ...(draftsOn(obj) ? { drafts: true } : {}),
     });
   }
   return out;
@@ -229,6 +230,9 @@ function fieldsOf(items: Node[]): Field[] {
       list: flag("hasMany"),
       readOnly: (adminObj && flag("readOnly", adminObj)) || undefined,
       hidden: (flag("hidden") ?? (adminObj && flag("hidden", adminObj))) || undefined,
+      // A value Payload fills itself (a default or a hook): the form does not ask for it.
+      filled: (!!f.getProperty("defaultValue") || !!f.getProperty("hooks") || !!adminObj?.getProperty("condition")) || undefined,
+      ...numbers(f),
     };
     const own = type === "group" || type === "array" ? fieldsOf(inner(f)) : [];
     if (own.length) field.fields = own;
@@ -256,6 +260,26 @@ function optionsOf(prop: Node | undefined): string[] | undefined {
   };
   const list = read(Node.isPropertyAssignment(prop) ? prop.getInitializer() : undefined, 0);
   return list?.length ? list : undefined;
+}
+
+// versions: { drafts: true } or { drafts: { … } }; drafts: false or no versions is none.
+function draftsOn(obj: ObjectLiteralExpression): boolean {
+  const v = obj.getProperty("versions");
+  const versions = Node.isPropertyAssignment(v) ? v.getInitializerIfKind(SyntaxKind.ObjectLiteralExpression) : undefined;
+  const d = versions?.getProperty("drafts");
+  const init = Node.isPropertyAssignment(d) ? d.getInitializer() : undefined;
+  return !!init && init.getText() !== "false";
+}
+
+// Limits Payload checks on a save (plan 0059), as number literals only.
+function numbers(obj: ObjectLiteralExpression): Pick<Field, "min" | "max" | "minLength" | "maxLength" | "minRows" | "maxRows"> {
+  const out: Record<string, number> = {};
+  for (const key of ["min", "max", "minLength", "maxLength", "minRows", "maxRows"]) {
+    const p = obj.getProperty(key);
+    const init = Node.isPropertyAssignment(p) ? p.getInitializer() : undefined;
+    if (Node.isNumericLiteral(init)) out[key] = init.getLiteralValue();
+  }
+  return out;
 }
 
 // A field's label as the admin shows it: a string, or of a translated label the Dutch one, else English, else the first.

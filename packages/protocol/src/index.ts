@@ -54,6 +54,13 @@ export interface Field {
   readOnly?: boolean; // Payload admin.readOnly
   hidden?: boolean; // Payload hidden or admin.hidden
   fields?: Field[]; // a Payload group, array or named tab: its own fields
+  filled?: boolean; // Payload may leave it empty: it fills it (defaultValue, hooks) or skips it (admin.condition)
+  min?: number; // number
+  max?: number;
+  minLength?: number; // text, textarea
+  maxLength?: number;
+  minRows?: number; // array, or a relationship/upload with hasMany
+  maxRows?: number;
 }
 
 export interface Collection {
@@ -62,6 +69,7 @@ export interface Collection {
   fields: Field[];
   global?: boolean; // a Payload global (GlobalConfig), not a collection
   auth?: boolean; // a Payload auth collection (users and the like)
+  drafts?: boolean; // versions.drafts is on: a save can be a draft (plan 0059)
 }
 
 export interface IndexedFile {
@@ -593,6 +601,8 @@ export interface ContentCollection {
   columns: Field[]; // up to three more simple fields for the table
   fields: Field[]; // every field from the index
   count?: number; // undefined: Payload did not answer (no read access)
+  global?: boolean; // a Payload global: one document, no list (plan 0059)
+  drafts?: boolean; // versions.drafts in the file: saves can be drafts
 }
 
 export type Content =
@@ -608,6 +618,7 @@ export interface ContentPage {
   total: number;
   page: number;
   pages: number;
+  drafts?: boolean; // the collection has drafts: rows carry _status (plan 0059)
 }
 
 // A template for a new post (plan 0024): built in, or `.rigora/templates/blog/<name>.md` in the project.

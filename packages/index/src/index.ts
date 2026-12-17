@@ -18,7 +18,7 @@ export { payloadIssues } from "./payloadChecks.ts";
 export { diffTables, parsePrisma, payloadTables, payloadTablesOf } from "./datamodel.ts";
 
 // Bump when parseFile's output changes, so old cache rows are thrown away.
-const SCHEMA = 13;
+const SCHEMA = 14;
 const sourceFile = /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/;
 const skipDirs = new Set(["node_modules", "dist", "build", "out", "coverage", "target"]);
 // Hidden folders (.git, .next, .claude/worktrees, ...) and the folders above are never app source.

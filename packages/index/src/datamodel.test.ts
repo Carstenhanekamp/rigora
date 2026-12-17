@@ -92,6 +92,16 @@ export const Invoices: CollectionConfig = {
     expect(parseFile("collections/E.ts", `export const E: CollectionConfig = { slug: "e", versions: { drafts: false }, fields: [] };`).collections[0].drafts).toBeUndefined();
   });
 
+  it("reads collections and globals typed with a generic, as Payload's website template writes them", () => {
+    const sf = parseFile("collections/Pages.ts", `export const Pages: CollectionConfig<'pages'> = { slug: "pages", fields: [{ name: "hero", type: "upload", relationTo: "media" }] };
+export const Header = { slug: "header", fields: [] } satisfies GlobalConfig<"header">;
+export const Other: CollectionConfigLike = { slug: "other", fields: [] };`);
+    expect(sf.collections.map((c) => [c.slug, !!c.global, c.fields.length])).toEqual([
+      ["pages", false, 1],
+      ["header", true, 0],
+    ]);
+  });
+
   it("reads options from a constant in the same file, all or nothing", () => {
     const field = (options: string) => `{ name: "f${options.length}", type: "select", options: ${options} }`;
     const [projects] = payloadTablesOf([

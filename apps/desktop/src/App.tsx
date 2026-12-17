@@ -19,6 +19,7 @@ import { progress, tellRunOptions, useTasks } from "./Tasks.tsx";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { BlogPage } from "./Blog.tsx";
 import { ContentPage } from "./Content.tsx";
+import { MediaPage } from "./Media.tsx";
 import { DatabasePage } from "./Database.tsx";
 import { DomainsPage } from "./Domains.tsx";
 import { FindabilityPage } from "./Findability.tsx";
@@ -190,6 +191,17 @@ const navItems: NavItem[] = [
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <rect x="3" y="3.5" width="14" height="13" rx="2" />
         <path d="M3 8h14M8 8v8.5" />
+      </svg>
+    ),
+  },
+  {
+    id: "media",
+    label: "Media",
+    icon: (
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="3.5" width="14" height="13" rx="2" />
+        <circle cx="7.5" cy="8" r="1.5" />
+        <path d="m17 13-4-4-7.5 7.5" />
       </svg>
     ),
   },
@@ -590,6 +602,8 @@ export function App() {
           <BlogPage key={project.path} project={project} index={index} onContent={() => navigate("content")} />
         ) : project && page === "content" ? (
           <ContentPage key={project.path} project={project} index={index} />
+        ) : project && page === "media" ? (
+          <MediaPage key={project.path} project={project} index={index} />
         ) : project && page === "findability" ? (
           <FindabilityPage key={project.path} project={project} onChange={fetchIssues} onNavigate={navigate} />
         ) : project && page === "visitors" ? (

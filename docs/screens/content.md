@@ -35,7 +35,7 @@ Labels come from the collection file: `labels.plural`, `labels.singular` and `ad
 ## Not yet
 
 - Localized fields, selects with `hasMany`, blocks, labels from a function or a constant, limits from a constant, custom `validate` functions before the save, and a preview of a draft (Payload's live preview).
-- Editing the alt text of a photo that is already in Payload (the Blog screen does this for the featured image), and deleting photos.
+- Editing the alt text of a photo that is already in Payload, and deleting photos: on [Media](media.md).
 - A login collection other than `users`.
 - Writing through MCP, and MCP on production or staging.
 

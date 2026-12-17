@@ -161,19 +161,20 @@ function variantsOf(type?: TypeNode): string[] {
   });
 }
 
-// Objects typed as, or checked with `satisfies`, Payload's CollectionConfig or GlobalConfig; true for a global.
+// Objects typed as, or checked with `satisfies`, Payload's CollectionConfig or GlobalConfig, also with a generic
+// (`CollectionConfig<'pages'>`, as Payload's website template writes it); true for a global.
+const kindOf = (type: string) => /^(CollectionConfig|GlobalConfig)\s*(<[\s\S]*>)?$/.exec(type.trim())?.[1];
 export function configObjects(sf: SourceFile): [ObjectLiteralExpression, boolean][] {
   const objects: [ObjectLiteralExpression, boolean][] = [];
-  const kinds = ["CollectionConfig", "GlobalConfig"];
   for (const d of sf.getVariableDeclarations()) {
     const init = d.getInitializer();
-    const type = d.getTypeNode()?.getText() ?? "";
-    if (kinds.includes(type) && Node.isObjectLiteralExpression(init)) objects.push([init, type === "GlobalConfig"]);
+    const kind = kindOf(d.getTypeNode()?.getText() ?? "");
+    if (kind && Node.isObjectLiteralExpression(init)) objects.push([init, kind === "GlobalConfig"]);
   }
   for (const s of sf.getDescendantsOfKind(SyntaxKind.SatisfiesExpression)) {
     const expr = s.getExpression();
-    const type = s.getTypeNode()?.getText() ?? "";
-    if (kinds.includes(type) && Node.isObjectLiteralExpression(expr)) objects.push([expr, type === "GlobalConfig"]);
+    const kind = kindOf(s.getTypeNode()?.getText() ?? "");
+    if (kind && Node.isObjectLiteralExpression(expr)) objects.push([expr, kind === "GlobalConfig"]);
   }
   return objects;
 }

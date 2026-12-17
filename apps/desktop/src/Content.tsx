@@ -1,4 +1,4 @@
-import { cellText, dateInput, editable, fromDateInput, gallery, humanize, UPLOAD_MAX } from "@rigora/mcp/content-fields";
+import { cellText, dateInput, editable, fieldLabel, fromDateInput, gallery, humanize, UPLOAD_MAX } from "@rigora/mcp/content-fields";
 import type { BlogChoice, BlogMedia, BlogRef, Content, ContentCollection, ContentDoc, ContentPage, ContentTarget, Field, IndexStatus, Project } from "@rigora/protocol";
 import { Button, ErrorLine, Panel, PanelSkeleton, PanelState, Switch, TopBar } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
@@ -314,11 +314,11 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                       <thead>
                         <tr className="text-(length:--text-sm) text-fg-2">
                           <th scope="col" className="px-3.5 py-2 font-medium">
-                            {col.title === "id" ? "ID" : humanize(col.title)}
+                            {col.title === "id" ? "ID" : fieldLabel(col.fields.find((f) => f.name === col.title) ?? { name: col.title })}
                           </th>
                           {col.columns.map((f) => (
                             <th key={f.name} scope="col" className={`px-3.5 py-2 font-medium ${f.type === "number" ? "text-right" : ""}`}>
-                              {humanize(f.name)}
+                              {fieldLabel(f)}
                             </th>
                           ))}
                           <th scope="col" className="px-3.5 py-2 font-medium">
@@ -427,7 +427,7 @@ type Media = { access: object & { url?: string }; on: string }; // the place and
 // Relationships, blocks, json and uploads to more than one collection are shown read only and edited in Payload.
 // shortcut: no localized values, conditions or field validation here; Payload's own validation answers on Opslaan.
 function FieldInput({ field: f, value, old, rows, media, onChange }: { field: Field; value: unknown; old: unknown; rows: number; media: Media; onChange: (v: unknown) => void }) {
-  const name = humanize(f.name);
+  const name = fieldLabel(f);
   const text = typeof value === "string" || typeof value === "number" ? String(value) : "";
   if (!editable(f) || (f.type === "richText" && value != null && typeof value !== "string"))
     return (
@@ -460,6 +460,7 @@ function FieldInput({ field: f, value, old, rows, media, onChange }: { field: Fi
       </fieldset>
     );
   }
+  if (f.type === "relationship") return <Relation name={name} collection={f.relationTo![0]} many={!!f.list} value={value} media={media} onChange={onChange} />;
   if (f.type === "array") return <Rows field={f} value={Array.isArray(value) ? value : []} old={Array.isArray(old) ? old : []} rows={rows} media={media} onChange={onChange} />;
   if (f.type === "upload") {
     const slug = f.relationTo![0];
@@ -501,10 +502,61 @@ function FieldInput({ field: f, value, old, rows, media, onChange }: { field: Fi
   );
 }
 
+// Names of linked records per place, collection and id, as Payload's title field gives them.
+const names = new Map<string, string>();
+
+// A relationship to one collection (plan 0058): the linked records by name, another one from a search, Weghalen.
+function Relation({ name, collection, many, value, media, onChange }: { name: string; collection: string; many: boolean; value: unknown; media: Media; onChange: (v: unknown) => void }) {
+  const ids = (many ? (Array.isArray(value) ? value : []) : value == null ? [] : [value]).filter((x): x is BlogRef => typeof x === "string" || typeof x === "number");
+  const [picking, setPicking] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const [, rerender] = useState(0);
+  const keyOf = (id: BlogRef) => [media.access.url, collection, String(id)].join("\0");
+  useEffect(() => {
+    const missing = ids.filter((id) => !names.has(keyOf(id)));
+    if (!missing.length) return;
+    let live = true;
+    call<BlogChoice[]>("content.choices", { ...media.access, collection, ids: missing }).then(
+      (list) => {
+        for (const c of list) names.set(keyOf(c.value), c.label);
+        if (live) rerender((n) => n + 1);
+      },
+      (e) => live && setProblem((e as Error).message),
+    );
+    return () => void (live = false);
+  }, [ids.map(String).join(","), collection, media.access.url]);
+  const pick = (v: BlogRef, label: string) => {
+    names.set(keyOf(v), label);
+    setPicking(false);
+    onChange(many ? (ids.some((x) => String(x) === String(v)) ? ids : [...ids, v]) : v);
+  };
+  const remove = (id: BlogRef) => onChange(many ? ids.filter((x) => x !== id) : null);
+  return (
+    <div className="min-w-0">
+      <span className={label}>{name}</span>
+      {ids.length > 0 && (
+        <ul className="m-0 mb-1.5 flex list-none flex-col gap-1 p-0">
+          {ids.map((id) => (
+            <li key={String(id)} className="flex min-h-(--size-input) items-center justify-between gap-2 rounded-(--radius-sm) border border-line pl-2.5 text-(length:--text-ui)">
+              <span className="min-w-0 truncate">{names.get(keyOf(id)) ?? `#${id}`}</span>
+              <Button variant="ghost" onPress={() => remove(id)}>
+                Weghalen
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Button onPress={() => setPicking((p) => !p)}>{many ? "Toevoegen" : ids.length ? "Wijzigen" : "Kiezen"}</Button>
+      {picking && <MediaPicker noun="record" list={(search) => call<BlogChoice[]>("content.choices", { ...media.access, collection, search })} onPick={pick} />}
+      {problem && <ErrorLine>{problem}</ErrorLine>}
+    </div>
+  );
+}
+
 // A list (Payload array): rows with their own fields, moved and removed here; a row keeps its id, so Payload keeps
 // what the form does not show. A list of only a photo is a gallery.
 function Rows({ field: f, value, old, rows, media, onChange }: { field: Field; value: unknown[]; old: unknown[]; rows: number; media: Media; onChange: (v: unknown[]) => void }) {
-  const name = humanize(f.name);
+  const name = fieldLabel(f);
   const obj = (r: unknown) => (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
   const set = (i: number, row: unknown) => onChange(value.map((r, k) => (k === i ? row : r)));
   const move = (i: number, by: number) => {

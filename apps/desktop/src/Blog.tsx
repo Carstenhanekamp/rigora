@@ -660,7 +660,7 @@ function FeaturedImage({ id, access, on, onChange }: { id: BlogRef | null; acces
 }
 
 // Vervangen: 20 media docs, newest first, or those whose file name contains the words (also the Content screen's photos).
-export function MediaPicker({ list: fetchList, onPick }: { list: (search: string) => Promise<BlogChoice[]>; onPick: (v: BlogRef) => void }) {
+export function MediaPicker({ list: fetchList, onPick, noun = "foto" }: { list: (search: string) => Promise<BlogChoice[]>; onPick: (v: BlogRef, label: string) => void; noun?: "foto" | "record" }) {
   const [search, setSearch] = useState("");
   const [list, setList] = useState<{ search: string; items?: BlogChoice[]; error?: string }>();
   useEffect(() => {
@@ -677,7 +677,7 @@ export function MediaPicker({ list: fetchList, onPick }: { list: (search: string
   }, [search]);
   return (
     <div className="mt-1.5 rounded-(--radius-sm) border border-line p-1.5">
-      <input aria-label="Foto zoeken" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Zoek op bestandsnaam" className={input} />
+      <input aria-label={noun === "foto" ? "Foto zoeken" : "Record zoeken"} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={noun === "foto" ? "Zoek op bestandsnaam" : "Zoek op naam"} className={input} />
       {list?.error ? (
         <div role="alert" className="mt-1.5 text-(length:--text-sm) text-error-fg">
           {list.error}
@@ -685,12 +685,12 @@ export function MediaPicker({ list: fetchList, onPick }: { list: (search: string
       ) : !list?.items ? (
         <PanelSkeleton rows={3} />
       ) : !list.items.length ? (
-        <div className="px-1 py-2 text-(length:--text-sm) text-fg-2">Geen foto's gevonden</div>
+        <div className="px-1 py-2 text-(length:--text-sm) text-fg-2">{noun === "foto" ? "Geen foto's gevonden" : "Niets gevonden"}</div>
       ) : (
-        <ul aria-label="Foto's" className="m-0 mt-1 max-h-48 list-none overflow-y-auto p-0">
+        <ul aria-label={noun === "foto" ? "Foto's" : "Records"} className="m-0 mt-1 max-h-48 list-none overflow-y-auto p-0">
           {list.items.map((m) => (
             <li key={String(m.value)}>
-              <button type="button" onClick={() => onPick(m.value)} className="block w-full truncate rounded-(--radius-sm) px-2 py-1.5 text-left text-(length:--text-sm) outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent-4">
+              <button type="button" onClick={() => onPick(m.value, m.label)} className="block w-full truncate rounded-(--radius-sm) px-2 py-1.5 text-left text-(length:--text-sm) outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent-4">
                 {m.label}
               </button>
             </li>

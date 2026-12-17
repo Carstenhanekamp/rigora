@@ -138,10 +138,12 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     return {
       count: async (): Promise<number> => Number((await request(`/${c}?limit=1&depth=0`)).totalDocs ?? 0),
       // One page, newest first; select (Payload 3) keeps the rows to the shown fields, older versions send whole documents.
-      page: async (q: { page: number; limit: number; select: string[]; search?: { field: string; text: string } }): Promise<{ docs: PayloadDoc[]; totalDocs: number; totalPages: number; page: number }> => {
+      // ids: only these documents.
+      page: async (q: { page: number; limit: number; select: string[]; search?: { field: string; text: string }; ids?: (string | number)[] }): Promise<{ docs: PayloadDoc[]; totalDocs: number; totalPages: number; page: number }> => {
         const p = new URLSearchParams({ limit: String(q.limit), page: String(q.page), depth: "0", draft: "true", sort: "-updatedAt" });
         for (const f of q.select) p.set(`select[${f}]`, "true");
         if (q.search?.text) p.set(`where[${q.search.field}][like]`, q.search.text);
+        if (q.ids) p.set("where[id][in]", q.ids.join(","));
         return request(`/${c}?${p}`);
       },
       // Whether a save can be a draft: Payload then has a `_status` field here. For an account that may do everything

@@ -3,7 +3,7 @@ import { addNote, buildIssues, fileOf, findApps, groupPackages, inboxKey, newMem
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, finishMove, markMoveStep, moveDns, planStaging, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove } from "@rigora/mcp";
 import { createDraft, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "@rigora/mcp";
-import { contentTargets, findLive, linkLive, listMediaOf, readContent, readMediaOf, readRecord, readRecords, readSample, saveRecord, uploadMedia } from "@rigora/mcp";
+import { contentTargets, findLive, linkLive, listMediaOf, readChoicesOf, readContent, readMediaOf, readRecord, readRecords, readSample, saveRecord, uploadMedia } from "@rigora/mcp";
 import { aiUsed, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
@@ -362,6 +362,9 @@ const methods: Record<string, Handler> = {
     listMediaOf(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), search: typeof params?.search === "string" ? params.search : undefined }, secretOf(params?.secret)),
   "content.upload": async (params) =>
     uploadMedia(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), name: params?.name, type: params?.type, data: params?.data, alt: params?.alt }, secretOf(params?.secret)),
+  // Records to link in a relationship field (plan 0058), by search or by id.
+  "content.choices": async (params) =>
+    readChoicesOf(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), search: typeof params?.search === "string" ? params.search : undefined, ids: params?.ids }, secretOf(params?.secret)),
   "domains.get": async () => (root ? readDomains(root) : null),
   "domains.check": async () => refreshDomains(projectRoot()),
   "domains.add": async (params) => {

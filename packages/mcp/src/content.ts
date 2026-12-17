@@ -3,7 +3,7 @@ import type { BlogChoice, BlogMedia, Collection, Content, ContentCollection, Con
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { altEditable, headingsOf, line, mediaChoices, mediaDoc } from "./blog.ts";
-import { columnsOf, editable, humanize, titleField, UPLOAD_MAX } from "./contentFields.ts";
+import { columnsOf, editable, fieldLabel, humanize, titleField, UPLOAD_MAX } from "./contentFields.ts";
 import { payloadCollections, placeOf, type ContentWhere } from "./payloadPlaces.ts";
 
 // Content (plan 0034): the records of every Payload collection in the index, read and saved through Payload's REST
@@ -123,18 +123,19 @@ function merge(fields: Field[], v: Record<string, unknown>, before: Record<strin
 // in Payload now (depth 0), for rich text, groups and rows. headings: the levels the editor allows, when known.
 export function cleanValue(f: Field, v: unknown, original?: unknown, headings?: string[]): unknown {
   if (v === null || v === undefined || (v === "" && f.type !== "text" && f.type !== "textarea")) return null;
-  const bad = () => new Error(`${humanize(f.name)}: geen geldige waarde`);
+  const bad = () => new Error(`${fieldLabel(f)}: geen geldige waarde`);
   switch (f.type) {
     case "richText": {
       if (original != null && !isLexical(original)) {
         if (JSON.stringify(v) === JSON.stringify(original)) return original; // Slate in a group or row, sent back as it was
-        throw new Error(`${humanize(f.name)} is geen Lexical-tekst; bewerk hem in Payload`);
+        throw new Error(`${fieldLabel(f)} is geen Lexical-tekst; bewerk hem in Payload`);
       }
       if (typeof v !== "string" || v.length > 500_000) throw bad();
       if (original != null && toMarkdown(original).markdown === v) return original; // unchanged: exactly as it was
       return v.trim() ? fromMarkdown(v, original, headings) : null;
     }
-    case "upload": {
+    case "upload":
+    case "relationship": {
       const list = Array.isArray(v) ? v.filter((x) => x !== null) : undefined; // an empty tile is no photo
       if (f.list ? !list || list.length > 200 || !list.every(ref) : !ref(v)) throw bad();
       return f.list ? list : v;
@@ -186,7 +187,7 @@ export async function saveRecord(
   const { c, api } = await collectionOf(root, collections, where, change.collection, secret, http);
   const fields = new Map(c.fields.filter(editable).map((f) => [f.name, f]));
   const values = Object.entries(change.values ?? {});
-  for (const [k] of values) if (!fields.has(k)) throw new Error(`${humanize(k)} kan hier niet worden bewerkt; open het record in Payload`);
+  for (const [k] of values) if (!fields.has(k)) throw new Error(`${fieldLabel(c.fields.find((f) => f.name === k) ?? { name: k })} kan hier niet worden bewerkt; open het record in Payload`);
   const doc = change.id ? await api.get(change.id) : undefined;
   if (doc && !doc.updatedAt) throw new Error("Dit record heeft geen wijzigingstijd (timestamps staat uit), dus Rigora kan niet zien of iemand anders het wijzigde. Bewerk het in Payload.");
   if (doc && doc.updatedAt !== change.base) throw new Error("Dit record is intussen gewijzigd. Kopieer je wijziging, kies Herstellen en voeg hem opnieuw toe.");
@@ -200,14 +201,14 @@ export async function saveRecord(
   return pick(await api.update(change.id, draft ? { ...data, _status: "draft" } : data, draft), c.fields);
 }
 
-// The collections the project's upload fields point to, also inside groups and rows.
-const uploadTargets = (fields: Field[]): string[] => fields.flatMap((f) => (f.type === "upload" && f.relationTo?.length === 1 ? f.relationTo : uploadTargets(f.fields ?? [])));
+// The collections the project's upload (or relationship) fields point to, also inside groups and rows.
+const targets = (fields: Field[], type = "upload"): string[] => fields.flatMap((f) => (f.type === type && f.relationTo?.length === 1 ? f.relationTo : targets(f.fields ?? [], type)));
 
 // Photos for an upload field (plan 0057): only of a collection an upload field of the project points to, through the
 // same address and login as the records.
 async function mediaOf(root: string, collections: Collection[], where: ContentWhere, slug: string, secret?: PayloadSecret, http?: Http) {
   const p = await connect(root, collections, where, secret, http);
-  if (!p || !p.list.some((c) => c.slug === slug) || !p.list.some((c) => uploadTargets(c.fields).includes(slug))) throw new Error(`Geen media-collectie ${slug}`);
+  if (!p || !p.list.some((c) => c.slug === slug) || !p.list.some((c) => targets(c.fields).includes(slug))) throw new Error(`Geen media-collectie ${slug}`);
   return { image: p.api.image, docs: p.api.of(slug), alt: altEditable(collections, slug) };
 }
 
@@ -239,6 +240,27 @@ export async function uploadMedia(
   const name = String(input.name ?? "").split(/[\\/]/).pop()!.replace(/[^\w.\- ]+/g, "_").slice(-100) || "foto";
   const doc = await m.docs.upload(new Blob([bytes], { type: input.type }), name, m.alt ? { alt } : {});
   return mediaDoc(m, String(doc.id));
+}
+
+// Choices for a relationship field (plan 0058): records of a collection a relationship of the project points to, by
+// their title field: 20 whose title contains the words, or the ones with these ids (to name the chosen ones).
+export async function readChoicesOf(
+  root: string,
+  collections: Collection[],
+  where: ContentWhere,
+  q: { collection: string; search?: string; ids?: unknown },
+  secret?: PayloadSecret,
+  http?: Http,
+): Promise<BlogChoice[]> {
+  const p = await connect(root, collections, where, secret, http);
+  const c = p?.list.find((x) => x.slug === q.collection);
+  if (!p || !c || !p.list.some((x) => targets(x.fields, "relationship").includes(q.collection))) throw new Error(`Geen gekoppelde collectie ${q.collection}`);
+  const ids = Array.isArray(q.ids) ? q.ids.filter(ref).slice(0, 100) : undefined;
+  if (ids && !ids.length) return [];
+  const title = (await describe(root, c)).title;
+  const text = q.search?.trim().slice(0, 100);
+  const r = await p.api.of(c.slug).page({ page: 1, limit: ids ? ids.length : 20, select: title === "id" ? [] : [title], search: text && title !== "id" ? { field: title, text } : undefined, ids });
+  return (r.docs ?? []).map((d) => ({ value: d.id, label: line(title !== "id" && d[title] ? d[title] : `#${d.id}`, 80) }));
 }
 
 // MCP: short lines; record text is untrusted, so every value goes through `line`.

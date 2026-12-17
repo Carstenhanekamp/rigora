@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { cleanValue, listMediaOf, readMediaOf, readRecord, saveRecord, uploadMedia } from "./content.ts";
-import { editable, gallery } from "./contentFields.ts";
+import { cleanValue, listMediaOf, readChoicesOf, readMediaOf, readRecord, saveRecord, uploadMedia } from "./content.ts";
+import { editable, fieldLabel, gallery } from "./contentFields.ts";
 
 // Plan 0057: rich text, groups, lists and photos on the Content screen.
 const collections: Collection[] = [
@@ -17,7 +17,8 @@ const collections: Collection[] = [
       { name: "cover", type: "upload", relationTo: ["media"] },
       { name: "story", type: "group", fields: [{ name: "heading", type: "text" }, { name: "body", type: "richText" }, { name: "views", type: "number", readOnly: true }] },
       { name: "gallery", type: "array", fields: [{ name: "image", type: "upload", relationTo: ["media"], required: true }] },
-      { name: "links", type: "relationship", relationTo: ["projects"] },
+      { name: "links", type: "relationship", relationTo: ["projects"], list: true, label: "Zie ook" },
+      { name: "owner", type: "relationship", relationTo: ["projects", "media"] },
     ],
   },
   { slug: "media", file: "src/collections/Media.ts", fields: [{ name: "alt", type: "text", required: true }] },
@@ -53,6 +54,13 @@ function setup() {
     if (u.pathname === "/api/users/login") return json(200, { token: "jwt" });
     if (u.pathname === "/api/projects/1" && init?.method === "PATCH") return json(200, { doc: (project = { ...project, ...sent, updatedAt: "2026-12-02T10:00:00.000Z" }) });
     if (u.pathname === "/api/projects/1") return json(200, project);
+    if (u.pathname === "/api/projects") {
+      const all = [{ id: 1, title: "Bakkerij" }, { id: 2, title: "Molenhof" }, { id: 3, title: "Lindelaan" }];
+      const ids = u.searchParams.get("where[id][in]")?.split(",");
+      const like = u.searchParams.get("where[title][like]")?.toLowerCase();
+      const docs = all.filter((d) => (!ids || ids.includes(String(d.id))) && (!like || d.title.toLowerCase().includes(like)));
+      return json(200, { docs, totalDocs: docs.length, totalPages: 1, page: 1 });
+    }
     if (u.pathname === "/api/media/5") return json(200, { id: 5, filename: "zaak.jpg", width: 1200, height: 800, alt: "De zaak", url: "/api/media/file/zaak.jpg", updatedAt: "x" });
     if (u.pathname === "/api/media/9") return json(200, { id: 9, filename: "nieuw.png", alt: "Nieuw", url: "/api/media/file/nieuw.png", updatedAt: "y" });
     if (u.pathname === "/api/media" && init?.method === "POST") return json(201, { doc: { id: 9 } });
@@ -66,7 +74,9 @@ const secret = { email: "jij@example.com", password: "goed" };
 
 it("edits rich text, photos, groups and lists whose fields the index knows", () => {
   const [p] = collections;
-  expect(p.fields.filter(editable).map((f) => f.name)).toEqual(["title", "cover", "story", "gallery"]);
+  expect(p.fields.filter(editable).map((f) => f.name)).toEqual(["title", "cover", "story", "gallery", "links"]);
+  expect(fieldLabel(p.fields[4])).toBe("Zie ook");
+  expect(fieldLabel(p.fields[2])).toBe("Story");
   expect(editable({ name: "x", type: "upload", relationTo: ["a", "b"] })).toBe(false); // polymorphic: in Payload
   expect(editable({ name: "x", type: "group" })).toBe(false); // fields unknown
   expect(gallery(p.fields[3])).toBe(true);
@@ -124,4 +134,18 @@ it("reads, lists and uploads photos only of a collection an upload field points 
   const post = calls.find((c) => c.method === "POST" && c.url.includes("/api/media"))!;
   expect((post.form!.get("file") as File).name).toBe("nieuw foto_.png");
   expect(JSON.parse(String(post.form!.get("_payload")))).toEqual({ alt: "Nieuw" });
+});
+
+it("links records of a collection a relationship points to, by their title", async () => {
+  const { root, http } = setup();
+  expect(await readChoicesOf(root, collections, "local", { collection: "projects", search: "hof" }, secret, http)).toEqual([{ value: 2, label: "Molenhof" }]);
+  expect(await readChoicesOf(root, collections, "local", { collection: "projects", ids: [3, 1, { $ne: 1 }] }, secret, http)).toEqual([
+    { value: 1, label: "Bakkerij" },
+    { value: 3, label: "Lindelaan" },
+  ]);
+  expect(await readChoicesOf(root, collections, "local", { collection: "projects", ids: [] }, secret, http)).toEqual([]);
+  await expect(readChoicesOf(root, collections, "local", { collection: "media" }, secret, http)).rejects.toThrow("Geen gekoppelde collectie");
+  const links = collections[0].fields[4];
+  expect(cleanValue(links, [2, null, "3"])).toEqual([2, "3"]);
+  expect(() => cleanValue(links, [{ relationTo: "projects", value: 2 }])).toThrow("Zie ook: geen geldige waarde");
 });

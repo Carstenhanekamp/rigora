@@ -1,6 +1,6 @@
 import { cellText, dateInput, editable, fieldLabel, fromDateInput, gallery, humanize, pathLabel, problems, UPLOAD_MAX } from "@rigora/mcp/content-fields";
-import type { BlogChoice, BlogMedia, BlogRef, Content, ContentCollection, ContentDoc, ContentPage, ContentTarget, Field, IndexStatus, Project, Structure, StructureRoute } from "@rigora/protocol";
-import { Badge, Button, ErrorLine, Panel, PanelSkeleton, PanelState, Switch, TopBar } from "@rigora/ui";
+import type { BlogChoice, BlogMedia, BlogRef, Content, ContentCollection, ContentDoc, ContentPage, ContentTarget, ContentVersion, Field, IndexStatus, Project, Structure, StructureRoute } from "@rigora/protocol";
+import { Badge, Button, Dialog, ErrorLine, MenuButton, Panel, PanelSkeleton, PanelState, Switch, TopBar } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Login, MediaPicker, postPath, type Secret } from "./Blog.tsx";
@@ -34,6 +34,10 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState("-updatedAt"); // plan 0060: a column, "-" first for descending
+  const [equals, setEquals] = useState<Record<string, string>>({}); // filters: a select or checkbox column, or _status
+  const [versions, setVersions] = useState<Load<ContentVersion[]>>(); // the Versies dialog, when open
+  const [removing, setRemoving] = useState(false); // the Verwijderen dialog
   const [list, setList] = useState<Load<ContentPage>>({ state: "loading" });
   const [selected, setSelected] = useState<string>(); // a record id, or "new"
   const [large, setLarge] = useState(false); // the form takes the table's place
@@ -96,12 +100,12 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
     if (!col || !login || col.global) return;
     const mine = ++tickets.current.list;
     setList({ state: "loading" });
-    call<ContentPage>("content.list", { ...where(), collection: col.slug, page, search }).then(
+    call<ContentPage>("content.list", { ...where(), collection: col.slug, page, search, sort, equals }).then(
       (p) => mine === tickets.current.list && setList({ state: "ready", value: p }),
       (e) => mine === tickets.current.list && !moved((e as Error).message) && setList({ state: "error", message: (e as Error).message }),
     );
   };
-  useEffect(fetchList, [col?.slug, page, search, login, target]);
+  useEffect(fetchList, [col?.slug, page, search, login, target, sort, JSON.stringify(equals)]);
 
   const rows = list.state === "ready" ? list.value.docs : [];
   const shown = col?.global ? col.slug : (selected ?? (rows[0] ? String(rows[0].id) : undefined)); // a global is its own one record
@@ -169,10 +173,73 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
     }
   };
   const restore = () => (edits.delete(key), fetchRecord());
+  const counted = (by: number) =>
+    setLoad((l) => (l.state === "ready" && l.value.state === "ready" ? { state: "ready", value: { ...l.value, collections: l.value.collections.map((c) => (c.slug === col?.slug && c.count !== undefined ? { ...c, count: c.count + by } : c)) } } : l));
+  // Plan 0060: each acts on the record as shown; the sidecar refuses when it changed in Payload in the meantime.
+  const act = async (run: () => Promise<void>) => {
+    if (!col || !doc || busy) return;
+    setBusy(true);
+    setFailed(undefined);
+    try {
+      await run();
+    } catch (error) {
+      if (!moved((error as Error).message)) setFailed((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const duplicate = () =>
+    act(async () => {
+      const copy = await call<ContentDoc>("content.duplicate", { ...where(), collection: col!.slug, id: shown });
+      counted(1);
+      setSelected(String(copy.id));
+      setLarge(true);
+      if (page === 1 && !search) fetchList();
+      else (setPage(1), setQuery(""));
+    });
+  const remove = () =>
+    act(async () => {
+      await call("content.delete", { ...where(), collection: col!.slug, id: shown, base: doc!.updatedAt });
+      edits.delete(key);
+      counted(-1);
+      setRemoving(false);
+      setSelected(undefined);
+      setLarge(false);
+      fetchList();
+    }).finally(() => setRemoving(false));
+  const openVersions = () => {
+    if (!col || !shown) return;
+    setVersions({ state: "loading" });
+    call<ContentVersion[]>("content.versions", { ...where(), collection: col.slug, id: shown }).then(
+      (v) => setVersions((s) => s && { state: "ready", value: v }),
+      (e) => setVersions((s) => s && { state: "error", message: (e as Error).message }),
+    );
+  };
+  const restoreVersion = (version: string) =>
+    act(async () => {
+      const back = await call<ContentDoc>("content.restore", { ...where(), collection: col!.slug, id: shown, version, base: doc!.updatedAt });
+      setRecord({ state: "ready", value: back });
+      setList((l) => (l.state === "ready" ? { state: "ready", value: { ...l.value, docs: l.value.docs.map((d) => (String(d.id) === shown ? { ...d, ...back } : d)) } } : l));
+      setVersions(undefined);
+    });
+  const sortBy = (name: string) => (setSort(sort === name ? `-${name}` : sort === `-${name}` ? name : name === "updatedAt" ? "-updatedAt" : name), setPage(1), setSelected(undefined));
+  const head = (name: string, text: string, className = "") => (
+    <th key={name} scope="col" aria-sort={sort === name ? "ascending" : sort === `-${name}` ? "descending" : undefined} className={`px-3.5 py-2 font-medium ${className}`}>
+      <button type="button" onClick={() => sortBy(name)} className="font-medium outline-none hover:text-fg focus-visible:underline">
+        {text}
+        {sort === name ? " ↑" : sort === `-${name}` ? " ↓" : ""}
+      </button>
+    </th>
+  );
+  const filterable = col && !col.global ? col.columns.filter((f) => (f.type === "select" && f.options?.length) || f.type === "checkbox") : [];
+  const filter = (name: string, v: string) => (setEquals(({ [name]: _, ...rest }) => (v ? { ...rest, [name]: v } : rest)), setPage(1), setSelected(undefined));
+  const small = "h-(--size-input) max-w-40 rounded-(--radius-sm) border border-line bg-bg px-2 text-fg-2 outline-none focus:ring-2 focus:ring-accent-4";
 
   const choose = (next: Target) => {
     setTarget(remember(project, next.id));
     setSlug(undefined);
+    setSort("-updatedAt");
+    setEquals({});
     setSelected(undefined);
     setLarge(false);
     setPage(1);
@@ -225,6 +292,19 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
         </Button>
       )}
       <Button onPress={() => open(shown === "new" ? undefined : shown)}>Open in Payload</Button>
+      {shown !== "new" && doc && (
+        <MenuButton
+          label="Meer acties"
+          items={[
+            ...(!col?.global ? [{ id: "duplicate", text: "Dupliceren" }] : []),
+            { id: "versions", text: "Versies" },
+            ...(!col?.global && !col?.auth ? [{ id: "delete", text: "Verwijderen…", separated: true }] : []),
+          ]}
+          onAction={(id) => (busy ? undefined : id === "duplicate" ? duplicate() : id === "versions" ? openVersions() : setRemoving(true))}
+        >
+          Meer
+        </MenuButton>
+      )}
     </>
   );
   return (
@@ -306,7 +386,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                         key={c.slug}
                         type="button"
                         aria-current={c.slug === col?.slug ? "true" : undefined}
-                        onClick={() => (setSlug(c.slug), setSelected(undefined), setLarge(false), setPage(1), setQuery(""), setSearch(""))}
+                        onClick={() => (setSlug(c.slug), setSelected(undefined), setLarge(false), setPage(1), setQuery(""), setSearch(""), setSort("-updatedAt"), setEquals({}))}
                         className={`flex items-center justify-between rounded-(--radius-sm) px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${c.slug === col?.slug ? "bg-surface-hover font-medium" : "hover:bg-surface"}`}
                       >
                         <span className="min-w-0 truncate">{c.label}</span>
@@ -323,6 +403,24 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
             <section aria-label={col.label} className={`${card} flex min-w-0 flex-1 flex-col overflow-hidden`}>
               <div className="flex items-center justify-between gap-2 px-3.5 pt-3 pb-1.5">
                 <h2 className="m-0 text-(length:--text-ui) font-semibold">{col.label}</h2>
+                <div className="ml-auto flex items-center gap-2">
+                {(col.drafts || (list.state === "ready" && list.value.drafts)) && (
+                  <select aria-label="Status" value={equals._status ?? ""} onChange={(e) => filter("_status", e.target.value)} className={small}>
+                    <option value="">Elke status</option>
+                    <option value="published">Gepubliceerd</option>
+                    <option value="draft">Concept</option>
+                  </select>
+                )}
+                {filterable.map((f) => (
+                  <select key={f.name} aria-label={fieldLabel(f)} value={equals[f.name] ?? ""} onChange={(e) => filter(f.name, e.target.value)} className={small}>
+                    <option value="">{fieldLabel(f)}: alle</option>
+                    {(f.type === "checkbox" ? ["true", "false"] : (f.options ?? [])).map((o) => (
+                      <option key={o} value={o}>
+                        {f.type === "checkbox" ? (o === "true" ? "Ja" : "Nee") : o}
+                      </option>
+                    ))}
+                  </select>
+                ))}
                 {col.title !== "id" && (
                   <label className="flex h-(--size-input) items-center gap-1.5 rounded-(--radius-sm) border border-line px-2 text-fg-2 focus-within:ring-2 focus-within:ring-accent-4">
                     <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
@@ -333,6 +431,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                     <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Zoek ${lower(col.singular)}`} className="w-36 border-0 bg-transparent text-fg outline-none" />
                   </label>
                 )}
+                </div>
               </div>
               {list.state === "loading" ? (
                 <PanelSkeleton />
@@ -341,9 +440,9 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                   <Button onPress={fetchList}>Opnieuw</Button>
                 </PanelState>
               ) : !rows.length ? (
-                search ? (
-                  <PanelState title="Niets gevonden" text={`Geen ${lower(col.label)} met "${search}".`}>
-                    <Button onPress={() => setQuery("")}>Zoekterm wissen</Button>
+                search || Object.keys(equals).length ? (
+                  <PanelState title="Niets gevonden" text={search ? `Geen ${lower(col.label)} met "${search}".` : `Geen ${lower(col.label)} met deze filters.`}>
+                    <Button onPress={() => (setQuery(""), setEquals({}))}>{search ? "Zoekterm wissen" : "Filters wissen"}</Button>
                   </PanelState>
                 ) : (
                   <PanelState title={`Nog geen ${lower(col.label)}`} text="Een nieuw record verschijnt hier na Opslaan.">
@@ -358,22 +457,14 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                     <table className="w-full min-w-[520px] border-collapse text-left">
                       <thead>
                         <tr className="text-(length:--text-sm) text-fg-2">
-                          <th scope="col" className="w-2/5 px-3.5 py-2 font-medium">
-                            {col.title === "id" ? "ID" : fieldLabel(col.fields.find((f) => f.name === col.title) ?? { name: col.title })}
-                          </th>
-                          {col.columns.map((f) => (
-                            <th key={f.name} scope="col" className={`px-3.5 py-2 font-medium ${f.type === "number" ? "text-right" : ""}`}>
-                              {fieldLabel(f)}
-                            </th>
-                          ))}
+                          {head(col.title, col.title === "id" ? "ID" : fieldLabel(col.fields.find((f) => f.name === col.title) ?? { name: col.title }), "w-2/5")}
+                          {col.columns.map((f) => head(f.name, fieldLabel(f), f.type === "number" ? "text-right" : ""))}
                           {list.state === "ready" && (list.value.drafts || col.drafts) && (
                             <th scope="col" className="px-3.5 py-2 font-medium">
                               Status
                             </th>
                           )}
-                          <th scope="col" className="px-3.5 py-2 font-medium">
-                            Gewijzigd
-                          </th>
+                          {head("updatedAt", "Gewijzigd")}
                         </tr>
                       </thead>
                       <tbody>
@@ -490,6 +581,51 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
           )}
         </div>
       )}
+      <Dialog title={`${col?.singular ?? "Record"} verwijderen`} isOpen={removing} isBusy={busy} onClose={() => setRemoving(false)}>
+        <p className="mt-2 mb-0 text-fg-2">
+          <span className="font-medium text-fg">{name}</span> verdwijnt uit Payload{on}. Dit kun je niet ongedaan maken.
+        </p>
+        {failed && removing && <ErrorLine>{failed}</ErrorLine>}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button isDisabled={busy} onPress={() => setRemoving(false)}>
+            Annuleren
+          </Button>
+          <Button variant="primary" isDisabled={busy} onPress={remove}>
+            Verwijderen{on}
+          </Button>
+        </div>
+      </Dialog>
+      <Dialog title={`Versies van ${name}`} isOpen={!!versions} isBusy={busy} onClose={() => setVersions(undefined)}>
+        {versions?.state === "loading" ? (
+          <p className="mt-3 mb-0 text-fg-2">Versies laden…</p>
+        ) : versions?.state === "error" ? (
+          <ErrorLine>{versions.message}</ErrorLine>
+        ) : versions?.state === "ready" && !versions.value.length ? (
+          <p className="mt-3 mb-0 text-fg-2">Geen versies. Payload bewaart ze alleen als versies aan staan.</p>
+        ) : (
+          versions?.state === "ready" && (
+            <ul className="m-0 mt-3 max-h-[60vh] list-none overflow-y-auto border-t border-line p-0">
+              {versions.value.map((v) => (
+                <li key={v.id} className="flex items-center gap-2 border-b border-line py-2">
+                  <span className="min-w-0 flex-1 tabular-nums">{new Date(v.updatedAt).toLocaleString("nl-NL", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
+                  {v.status && <Badge tone={v.status === "published" ? "live" : "neutral"}>{v.status === "published" ? "Gepubliceerd" : "Concept"}</Badge>}
+                  {v.latest ? (
+                    <span className="w-24 text-right text-fg-2">Huidige</span>
+                  ) : (
+                    <Button variant="ghost" isDisabled={busy || dirty} onPress={() => restoreVersion(v.id)} className="w-24 justify-center">
+                      Terugzetten
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )
+        )}
+        {failed && versions && <ErrorLine>{failed}</ErrorLine>}
+        <div className="mt-4 flex justify-end">
+          <Button onPress={() => setVersions(undefined)}>Sluiten</Button>
+        </div>
+      </Dialog>
     </>
   );
 }

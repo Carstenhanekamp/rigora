@@ -1,5 +1,5 @@
 import { fromMarkdown, payloadApi, PayloadError, toMarkdown, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
-import type { BlogChoice, BlogMedia, Collection, Content, ContentCollection, ContentDoc, ContentPage, Field } from "@rigora/protocol";
+import type { BlogChoice, BlogMedia, Collection, Content, ContentCollection, ContentDoc, ContentPage, ContentVersion, Field } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { altEditable, headingsOf, line, mediaChoices, mediaDoc } from "./blog.ts";
@@ -32,7 +32,7 @@ async function describe(root: string, c: Collection): Promise<Omit<ContentCollec
   const label = str("plural") ?? (c.global ? str("label") : undefined) ?? humanize(c.slug);
   const fields = c.fields.filter((f) => !f.hidden); // Payload's API does not return them
   const title = titleField(fields, str("useAsTitle"));
-  return { slug: c.slug, file: c.file, label, singular: str("singular") ?? label, title, columns: columnsOf(fields, title), fields, ...(c.global ? { global: true } : {}), ...(c.drafts ? { drafts: true } : {}) };
+  return { slug: c.slug, file: c.file, label, singular: str("singular") ?? label, title, columns: columnsOf(fields, title), fields, ...(c.global ? { global: true } : {}), ...(c.drafts ? { drafts: true } : {}), ...(c.auth ? { auth: true } : {}) };
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -90,20 +90,42 @@ async function collectionOf(root: string, collections: Collection[], where: Cont
     create: async (): Promise<PayloadDoc> => Promise.reject(new Error(`${slug} is een global: die bestaat al`)),
     drafts: async () => "_status" in (await get()),
     page: async () => Promise.reject(new Error(`${slug} is een global: die heeft geen lijst`)),
+    versions: (_id: string | undefined, limit: number) => g.versions(undefined, limit),
+    restore: async (version: string, draft: boolean): Promise<PayloadDoc> => ({ ...(await g.restore(version, draft)), id: slug }),
+    duplicate: async (): Promise<PayloadDoc> => Promise.reject(new Error(`${slug} is een global: die heeft maar één document`)),
+    remove: async (): Promise<void> => Promise.reject(new Error(`${slug} is een global: die kan niet weg`)),
   };
   return { p, c: await describe(root, c), api };
 }
 
 // One page of 50, newest first, with only the shown fields. search: the title field contains the words.
-export async function readRecords(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; page?: number; search?: string; limit?: number }, secret?: PayloadSecret, http?: Http): Promise<ContentPage> {
+// sort (plan 0060): a shown column or updatedAt, "-" first for descending. equals: a select or checkbox column, or
+// _status, with one of its values; anything else is not sent to Payload.
+export async function readRecords(
+  root: string,
+  collections: Collection[],
+  where: ContentWhere,
+  q: { collection: string; page?: number; search?: string; limit?: number; sort?: string; equals?: Record<string, string> },
+  secret?: PayloadSecret,
+  http?: Http,
+): Promise<ContentPage> {
   const { c, api } = await collectionOf(root, collections, where, q.collection, secret, http);
   const shown: Field[] = [{ name: c.title, type: "text" }, ...c.columns];
   const text = q.search?.trim().slice(0, 100);
+  const by = q.sort?.replace(/^-/, "");
+  const sort = by && (by === "updatedAt" || shown.some((f) => f.name === by)) ? q.sort : undefined;
+  const equals = Object.fromEntries(
+    Object.entries(q.equals ?? {}).filter(([k, v]) =>
+      k === "_status" ? v === "draft" || v === "published" : c.columns.some((f) => f.name === k && (f.type === "checkbox" ? v === "true" || v === "false" : f.type === "select" && typeof v === "string" && v.length <= 100)),
+    ),
+  );
   const r = await api.page({
     page: Math.max(1, Math.floor(Number(q.page) || 1)),
     limit: Math.min(PAGE_SIZE, q.limit ?? PAGE_SIZE),
     select: [...shown.map((f) => f.name).filter((n) => n !== "id"), "updatedAt", "_status"], // _status: only a collection with drafts has it
     search: text && c.title !== "id" ? { field: c.title, text } : undefined,
+    sort,
+    equals,
   });
   const docs = r.docs ?? [];
   return { docs: docs.map((d) => pick(d, shown)), total: Number(r.totalDocs ?? 0), page: Number(r.page ?? 1), pages: Number(r.totalPages ?? 1), ...(docs.some((d) => "_status" in d) ? { drafts: true } : {}) };
@@ -183,6 +205,58 @@ export function cleanValue(f: Field, v: unknown, original?: unknown, headings?: 
       if (typeof v !== "string") throw bad();
       return v;
   }
+}
+
+// The newest 20 versions of a record or global (plan 0060). Payload keeps them only with versions on.
+export async function readVersions(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; id: string }, secret?: PayloadSecret, http?: Http): Promise<ContentVersion[]> {
+  const { api } = await collectionOf(root, collections, where, q.collection, secret, http);
+  return (await api.versions(q.id, 20)).map((v) => ({
+    id: String(v.id),
+    updatedAt: String(v.updatedAt ?? ""),
+    ...(v.version?._status === "draft" || v.version?._status === "published" ? { status: v.version._status } : {}),
+    ...(v.latest ? { latest: true } : {}),
+    ...(v.autosave ? { autosave: true } : {}),
+  }));
+}
+
+// The record as it was in Payload when the screen showed it, else nothing is changed (a click on Terugzetten or
+// Verwijderen acts on what the user saw).
+async function unchanged(api: { get: (id: string) => Promise<PayloadDoc> }, id: string, base?: string) {
+  const doc = await api.get(id);
+  if (!doc.updatedAt || doc.updatedAt !== base) throw new Error("Dit record is intussen gewijzigd. Open het opnieuw en probeer het dan nog eens.");
+  return doc;
+}
+
+// Terugzetten (plan 0060): with drafts the old version comes back as a draft, so it goes live only on Publiceren.
+export async function restoreRecordVersion(
+  root: string,
+  collections: Collection[],
+  where: ContentWhere,
+  q: { collection: string; id: string; version: string; base?: string },
+  secret?: PayloadSecret,
+  http?: Http,
+): Promise<ContentDoc> {
+  const { c, api } = await collectionOf(root, collections, where, q.collection, secret, http);
+  const doc = await unchanged(api, q.id, q.base);
+  if (!(await api.versions(q.id, 20)).some((v) => String(v.id) === q.version)) throw new Error("Die versie hoort niet bij dit record");
+  await api.restore(q.version, "_status" in doc);
+  return pick(await api.get(q.id), c.fields);
+}
+
+// Dupliceren (plan 0060): Payload's own duplicate, as a draft when the collection has drafts.
+export async function duplicateRecord(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; id: string }, secret?: PayloadSecret, http?: Http): Promise<ContentDoc> {
+  const { c, api } = await collectionOf(root, collections, where, q.collection, secret, http);
+  const doc = await api.get(q.id);
+  return pick(await api.duplicate(q.id, "_status" in doc).catch(refused(c.fields)), c.fields);
+}
+
+// Verwijderen (plan 0060, decision 0084): only on a confirmed click in the screen, never through MCP, never an account.
+export async function deleteRecord(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; id: string; base?: string }, secret?: PayloadSecret, http?: Http): Promise<void> {
+  const own = collections.find((x) => x.slug === q.collection);
+  if (own?.auth || q.collection === "users") throw new Error("Accounts verwijder je in Payload zelf");
+  const { api } = await collectionOf(root, collections, where, q.collection, secret, http);
+  await unchanged(api, q.id, q.base);
+  await api.remove(q.id);
 }
 
 // Payload's English messages for a refused field, in the screen's words.

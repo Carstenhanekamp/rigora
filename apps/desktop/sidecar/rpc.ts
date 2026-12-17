@@ -348,13 +348,13 @@ const methods: Record<string, Handler> = {
   // Database (plan 0041): five rows for a table's detail; counts come from content.get.
   "content.sample": async (params) => readSample(projectRoot(), blogCollections(), targetOf(params), String(params?.collection ?? ""), secretOf(params?.secret)),
   "content.record": async (params) => readRecord(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), id: String(params?.id ?? "") }, secretOf(params?.secret)),
-  // Only from a click on Opslaan; never a delete.
+  // Only from a click on Opslaan, Publiceren or Offline halen; never a delete.
   "content.save": async (params) =>
     saveRecord(
       projectRoot(),
       blogCollections(),
       targetOf(params),
-      { collection: String(params?.collection ?? ""), id: typeof params?.id === "string" && params.id ? params.id : undefined, values: params?.values && typeof params.values === "object" ? params.values : {}, base: typeof params?.base === "string" ? params.base : undefined },
+      { collection: String(params?.collection ?? ""), id: typeof params?.id === "string" && params.id ? params.id : undefined, values: params?.values && typeof params.values === "object" ? params.values : {}, base: typeof params?.base === "string" ? params.base : undefined, publish: params?.publish === "publish" || params?.publish === "unpublish" ? params.publish : undefined },
       secretOf(params?.secret),
     ),
   // Photos for an upload field (plan 0057); an upload only from a click on Uploaden.

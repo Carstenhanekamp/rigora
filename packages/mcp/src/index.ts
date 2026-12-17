@@ -203,6 +203,7 @@ export function formatGit(o: GitOverview, branch?: string, now = Date.now()): st
 
 const areaText: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", database: "Database", git: "Git", domains: "Domeinen", security: "Beveiliging", findability: "Vindbaarheid", memory: "Geheugen" };
 
+const FIX = 120; // a fix in full only when one issue is listed; the Naar Claude prompt always has all of it
 // Counts, then one line per issue: severity, title, place, the screen it belongs to.
 export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored = false): string {
   const open = all.filter((i) => !i.ignored);
@@ -210,7 +211,7 @@ export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored
   const head = `${plural(errors, "error")} · ${plural(open.length - errors, "warning")} · ${all.length - open.length} ignored`;
   const list = all.filter((i) => !!i.ignored === ignored && (!severity || i.severity === severity));
   const place = (i: Issue) => [i.place.file && (i.place.line ? `${i.place.file}:${i.place.line}` : i.place.file), i.place.branch, i.place.url].filter(Boolean).join("  ");
-  const lines = list.slice(0, PAGE).map((i) => `${i.severity.padEnd(7)}  ${i.title}  ${place(i)}${i.package?.fix ? `  needs at least ${i.package.fix}` : ""}  → ${areaText[i.area]}${i.fix ? `\n         fix: ${i.fix}` : ""}`);
+  const lines = list.slice(0, PAGE).map((i) => `${i.severity.padEnd(7)}  ${i.title}  ${place(i)}${i.package?.fix ? `  needs at least ${i.package.fix}` : ""}  → ${areaText[i.area]}${i.fix ? `\n         fix: ${list.length === 1 || i.fix.length <= FIX ? i.fix : `${i.fix.slice(0, FIX)}…`}` : ""}`);
   if (list.length > PAGE) lines.push(`… ${list.length - PAGE} more; narrow with severity`);
   return [head, ...(lines.length ? lines : [ignored ? "Nothing ignored." : "No open issues."])].join("\n");
 }

@@ -7,6 +7,8 @@ const project = new Project({ useInMemoryFileSystem: true, compilerOptions: { al
 
 const WRITE = { create: "aanmaken", update: "wijzigen", delete: "verwijderen" } as const;
 type Op = keyof typeof WRITE;
+// A schema change on a table with rows: Payload's dev push may offer to empty it (decision 0095).
+const DATA = "Probeer het eerst op een lokale database met data, en accepteer nooit een push- of migratievraag die een tabel leegmaakt of gegevens weggooit.";
 const andList = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} en ${words.at(-1)}` : words[0]);
 
 export function payloadIssues(path: string, text: string): Issue[] {
@@ -26,11 +28,13 @@ export function payloadIssues(path: string, text: string): Issue[] {
 
       // 1. Write access for everyone. A global has only read and update.
       const ops = (global ? (["update"] as Op[]) : (["create", "update", "delete"] as Op[])).filter((op) => access && alwaysTrue(valueOf(access, op)));
+      // The key says which kind: an ignored "create is open" (a form) never hides a later open update or delete.
+      const write = ops.some((op) => op !== "create");
       if (ops.length)
         add(
-          "open-write",
+          write ? "open-write" : "open-create",
           slug,
-          ops.some((op) => op !== "create") ? "error" : "warning",
+          write ? "error" : "warning",
           `Iedereen kan ${slug} ${andList(ops.map((op) => WRITE[op]))}`,
           `Iedereen op internet kan dit zonder inloggen via de API. Geef ${ops.join(", ")} in access een functie die een ingelogde gebruiker eist, zoals ({ req }) => Boolean(req.user); read mag open blijven voor publieke inhoud.${ops.includes("create") ? " Moeten bezoekers hier iets insturen (een formulier), laat create dan open." : ""}`,
           obj.getProperty("access")!,
@@ -40,13 +44,15 @@ export function payloadIssues(path: string, text: string): Issue[] {
       const upload = obj.getProperty("upload");
       if (!global && Node.isPropertyAssignment(upload) && upload.getInitializer()?.getText() !== "false" && images(upload.getInitializer())) {
         const alt = fields.find((f) => f.name === "alt");
-        if (alt ? !alt.required : items.length > 0 && items.every(Node.isObjectLiteralExpression))
+        const list = obj.getProperty("fields");
+        const readable = !list || (Node.isPropertyAssignment(list) && Node.isArrayLiteralExpression(unwrap(list.getInitializer())) && items.every(Node.isObjectLiteralExpression));
+        if (alt ? !alt.required : readable)
           add(
             "upload-alt",
             slug,
             "warning",
-            alt ? `${slug}: alt-tekst is niet verplicht` : `${slug}: afbeeldingen zonder alt-tekst`,
-            `Zonder alt-tekst weten zoekmachines en schermlezers niet wat er op een afbeelding staat. ${alt ? "Maak het alt-veld required" : "Voeg het veld { name: 'alt', type: 'text', required: true } toe"} en gebruik het als alt van elke afbeelding op de site. Bestaande uploads zonder alt-tekst moeten er dan een krijgen voor ze weer opgeslagen kunnen worden.`,
+            alt ? `${slug}: alt-tekst is niet verplicht` : `${slug}: uploads zonder alt-tekst`,
+            `Zonder alt-tekst weten zoekmachines en schermlezers niet wat er op een afbeelding staat. ${alt ? "Maak het alt-veld required" : "Voeg het veld { name: 'alt', type: 'text', required: true } toe"} en gebruik het als alt van elke afbeelding op de site. ${DATA} Schrijf eerst een migratie die bestaande uploads een alt-tekst geeft (bijvoorbeeld de bestandsnaam), want required wordt in een SQL-database NOT NULL.`,
             upload,
           );
       }
@@ -61,7 +67,7 @@ export function payloadIssues(path: string, text: string): Issue[] {
           slug,
           "warning",
           `${slug}: wijzigingen staan meteen live`,
-          "Elke opslag in Payload staat direct op de site; er is geen concept. Zet versions: { drafts: true } in deze collectie. Maak read dan ({ req }) => (req.user ? true : { _status: { equals: 'published' } }), anders zijn concepten via de API te lezen, en laat de site alleen gepubliceerde versies ophalen.",
+          `Elke opslag in Payload staat direct op de site; er is geen concept. Zet versions: { drafts: true } in deze collectie. Maak read dan ({ req }) => (req.user ? true : { _status: { equals: 'published' } }), anders zijn concepten via de API te lezen, en laat de site alleen gepubliceerde versies ophalen. ${DATA} Schrijf eerst een migratie die alle bestaande documenten op _status 'published' zet, anders verdwijnen ze van de site: _status begint als 'draft'.`,
           obj.getProperty("slug")!,
         );
     }
@@ -79,7 +85,7 @@ export function payloadIssues(path: string, text: string): Issue[] {
           undefined,
           "error",
           fixed(value) ? "Payload-secret staat in de code" : "Payload-secret valt terug op een vaste tekst",
-          "Met het secret kan iedereen die de code leest inlogtokens maken. Lees secret alleen uit process.env.PAYLOAD_SECRET, zonder vaste tekst als terugval, en zet een nieuwe lange willekeurige waarde in .env en bij de hosting: de oude staat in Git.",
+          "Met het secret kan iedereen die de code leest inlogtokens maken. Lees secret alleen uit process.env.PAYLOAD_SECRET, zonder vaste tekst als terugval, en zet een nieuwe lange willekeurige waarde in .env en bij de hosting: de oude staat in Git. Controleer dat .env in .gitignore staat. Meld in deploy dat een nieuw secret iedereen uitlogt en opgeslagen API-sleutels van gebruikers ongeldig maakt.",
           secret!,
         );
     }

@@ -19,10 +19,11 @@ describe("payloadIssues: open write access", () => {
     expect(keys(shorthand)).toEqual(["payload:open-write:collections/Posts.ts#posts error"]);
   });
 
-  it("makes create alone a warning: a form for visitors may need it", () => {
+  it("makes create alone a warning with a key of its own, so ignoring it never hides an open update", () => {
     const [issue] = payloadIssues("c.ts", collection(`  access: { create: () => true },\n  fields: [],`));
-    expect(issue.severity).toBe("warning");
+    expect(issue).toMatchObject({ key: "payload:open-create:c.ts#posts", severity: "warning" });
     expect(issue.fix).toContain("formulier");
+    expect(keys(collection(`  access: { create: () => true, update: () => true },\n  fields: [],`))).toEqual(["payload:open-write:collections/Posts.ts#posts error"]);
   });
 
   it("leaves an open read, a checked user, a function from another file and a global's read alone", () => {
@@ -56,8 +57,10 @@ describe("payloadIssues: alt text of uploads", () => {
   const media = (fields: string, upload = "true") => collection(`  upload: ${upload},\n  fields: [${fields}],`).replace(`slug: "posts"`, `slug: "media"`);
 
   it("finds an upload without an alt field, and one whose alt is not required", () => {
-    expect(payloadIssues("c.ts", media(""))).toEqual([]); // no fields at all: nothing to read
-    expect(payloadIssues("c.ts", media(`{ name: "caption", type: "text" }`))[0]).toMatchObject({ key: "payload:upload-alt:c.ts#media", severity: "warning", title: "media: afbeeldingen zonder alt-tekst" });
+    expect(payloadIssues("c.ts", media(`{ name: "caption", type: "text" }`))[0]).toMatchObject({ key: "payload:upload-alt:c.ts#media", severity: "warning", title: "media: uploads zonder alt-tekst" });
+    expect(keys(media(""))).toHaveLength(1);
+    expect(keys(collection(`  upload: true,`))).toHaveLength(1); // no fields at all
+    expect(payloadIssues("c.ts", media(`{ name: "alt", type: "text" }`))[0].fix).toContain("migratie");
     expect(payloadIssues("c.ts", media(`{ name: "alt", type: "text" }`))[0].title).toBe("media: alt-tekst is niet verplicht");
     expect(keys(media(`{ name: "caption", type: "text" }`, `{ staticDir: "media", mimeTypes: ["image/*"] }`))).toHaveLength(1);
   });
@@ -65,6 +68,7 @@ describe("payloadIssues: alt text of uploads", () => {
   it("leaves a required alt, a spread, uploads that hold no images and other collections alone", () => {
     expect(keys(media(`{ name: "alt", type: "text", required: true }`))).toEqual([]);
     expect(keys(media(`...sharedFields`))).toEqual([]);
+    expect(keys(collection(`  upload: true,\n  fields: sharedFields,`))).toEqual([]);
     expect(keys(media(`{ name: "title", type: "text" }`, `{ mimeTypes: ["application/pdf"] }`))).toEqual([]);
     expect(keys(media(`{ name: "title", type: "text" }`, "false"))).toEqual([]);
     expect(keys(collection(`  fields: [{ name: "title", type: "text" }],`))).toEqual([]);
@@ -76,6 +80,7 @@ describe("payloadIssues: drafts", () => {
 
   it("finds public content with a slug and rich text but no drafts", () => {
     expect(payloadIssues("c.ts", page(""))[0]).toMatchObject({ key: "payload:no-drafts:c.ts#posts", severity: "warning", title: "posts: wijzigingen staan meteen live" });
+    expect(payloadIssues("c.ts", page(""))[0].fix).toContain("_status 'published'");
     expect(keys(page(`  versions: { drafts: false },\n`))).toHaveLength(1);
     expect(keys(page("", `...slugField(), { name: "body", type: "group", fields: [{ name: "text", type: "richText" }] }`))).toHaveLength(1);
   });

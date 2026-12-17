@@ -228,7 +228,7 @@ export class ProjectIndex {
   // The list is taken before the first await, so a caller may close the index right after calling.
   payloadIssues(): Promise<Issue[]> {
     const paths = [...this.files.values()].filter((f) => f.collections.length || f.named.payload?.includes("buildConfig")).map((f) => f.path);
-    return Promise.all(paths.map((p) => readFile(join(this.root, ...p.split("/")), "utf8").then((text) => payloadIssues(p, text), () => []))).then((l) => l.flat());
+    return Promise.all(paths.map((p) => readFile(join(this.root, ...p.split("/")), "utf8").then((text) => payloadIssues(p, text)).catch(() => []))).then((l) => l.flat()); // one bad file never breaks Issues
   }
 
   get collections(): Collection[] {

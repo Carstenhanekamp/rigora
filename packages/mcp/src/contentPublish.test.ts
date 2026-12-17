@@ -63,6 +63,9 @@ it("checks before a save what Payload would refuse, with the field's own labels"
   expect(problems([{ name: "info", type: "group", fields: [{ name: "hours", type: "text", required: true }] }], { info: {} })).toEqual([{ path: "info.hours", message: "verplicht" }]);
   expect(problems([{ name: "legacy", type: "json", required: true }], {})).toEqual([]); // not editable here: not checked
   expect(pathLabel(p.fields, "gallery.1.image")).toBe("Galerij 2 › Foto");
+  expect(problems([{ name: "url", type: "text", required: true, filled: true }], { url: "" })).toEqual([]); // admin.condition: Payload may skip it
+  expect(problems(p.fields, { gallery: [] })).toEqual([]); // a stored record: title was not returned, so Payload keeps it
+  expect(problems([{ name: "price", type: "number", min: 1 }], { price: "1,5" })).toEqual([]);
 });
 
 it("shows a global as one document and saves it with Payload's POST", async () => {
@@ -95,8 +98,17 @@ it("publishes with what is typed, takes a record offline with only its status, a
 
   await saveRecord(root, collections, "local", { collection: "projects", id: "1", base: live.updatedAt, values: { title: "Niet mee" }, publish: "unpublish" }, secret, http);
   expect(calls.at(-1)!.body).toEqual({ _status: "draft" }); // a typed change does not go along
+  expect(new URL(calls.at(-1)!.url).searchParams.get("unpublishAllLocales")).toBe("true"); // as Payload's Unpublish: no validation
 
   await expect(saveRecord(root, collections, "local", { collection: "notes", id: "4", base, values: {}, publish: "publish" }, secret, http)).rejects.toThrow("heeft geen concepten");
+});
+
+it("saves a global that was never saved, which has no updatedAt yet", async () => {
+  const { root, http, calls } = setup();
+  const fresh: Http = async (url, init) => (new URL(url).pathname === "/api/globals/settings" && !init?.method ? new Response(JSON.stringify({ phone: null }), { headers: { "Content-Type": "application/json" } }) : http(url, init));
+  await saveRecord(root, collections, "local", { collection: "settings", id: "settings", values: { phone: "010" } }, secret, fresh);
+  expect(calls.at(-1)!.method).toBe("POST");
+  await expect(saveRecord(root, collections, "local", { collection: "projects", id: "1", values: { title: "x" } }, secret, http)).rejects.toThrow("intussen gewijzigd");
 });
 
 it("says what Payload refused per field, in Dutch with the field's labels", async () => {

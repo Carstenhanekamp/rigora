@@ -188,6 +188,7 @@ function collectionsOf(sf: SourceFile, file: string): Collection[] {
       fields: fieldsOf(items),
       ...(global ? { global } : {}),
       ...(Node.isPropertyAssignment(auth) && auth.getInitializer()?.getText() !== "false" ? { auth: true } : {}),
+      ...(draftsOn(obj) ? { drafts: true } : {}),
     });
   }
   return out;
@@ -230,7 +231,7 @@ function fieldsOf(items: Node[]): Field[] {
       readOnly: (adminObj && flag("readOnly", adminObj)) || undefined,
       hidden: (flag("hidden") ?? (adminObj && flag("hidden", adminObj))) || undefined,
       // A value Payload fills itself (a default or a hook): the form does not ask for it.
-      filled: (!!f.getProperty("defaultValue") || !!f.getProperty("hooks")) || undefined,
+      filled: (!!f.getProperty("defaultValue") || !!f.getProperty("hooks") || !!adminObj?.getProperty("condition")) || undefined,
       ...numbers(f),
     };
     const own = type === "group" || type === "array" ? fieldsOf(inner(f)) : [];
@@ -259,6 +260,15 @@ function optionsOf(prop: Node | undefined): string[] | undefined {
   };
   const list = read(Node.isPropertyAssignment(prop) ? prop.getInitializer() : undefined, 0);
   return list?.length ? list : undefined;
+}
+
+// versions: { drafts: true } or { drafts: { … } }; drafts: false or no versions is none.
+function draftsOn(obj: ObjectLiteralExpression): boolean {
+  const v = obj.getProperty("versions");
+  const versions = Node.isPropertyAssignment(v) ? v.getInitializerIfKind(SyntaxKind.ObjectLiteralExpression) : undefined;
+  const d = versions?.getProperty("drafts");
+  const init = Node.isPropertyAssignment(d) ? d.getInitializer() : undefined;
+  return !!init && init.getText() !== "false";
 }
 
 // Limits Payload checks on a save (plan 0059), as number literals only.

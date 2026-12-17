@@ -98,7 +98,8 @@ const empty = (v: unknown) => v == null || v === "" || (Array.isArray(v) && !v.l
 export function problems(fields: Field[], values: Record<string, unknown>, at = ""): { path: string; message: string }[] {
   const out: { path: string; message: string }[] = [];
   for (const f of fields) {
-    if (!editable(f)) continue;
+    // A top-level field missing from values was not shown (no read access): Payload keeps it as it is.
+    if (!editable(f) || (!at && !(f.name in values))) continue;
     const v = values[f.name];
     const path = at + f.name;
     const add = (message: string) => out.push({ path, message });
@@ -118,7 +119,7 @@ export function problems(fields: Field[], values: Record<string, unknown>, at = 
     if (typeof v === "string" && f.maxLength !== undefined && v.length > f.maxLength) add(`hoogstens ${f.maxLength} tekens (nu ${v.length})`);
     if (f.type === "email" && typeof v === "string" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) add("geen geldig e-mailadres");
     if (f.type === "number") {
-      const n = Number(v);
+      const n = Number(String(v).replace(",", ".")); // as cleanValue reads "1,5"
       if (Number.isNaN(n)) add("geen getal");
       else if (f.min !== undefined && n < f.min) add(`minstens ${f.min}`);
       else if (f.max !== undefined && n > f.max) add(`hoogstens ${f.max}`);

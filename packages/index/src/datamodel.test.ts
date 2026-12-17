@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseFile } from "./parse.ts";
 import { diffTables, parsePrisma, payloadTablesOf } from "./datamodel.ts";
 
 const prisma = `
@@ -59,6 +60,7 @@ describe("data model", () => {
         text: `import type { CollectionConfig } from "payload";
 export const Invoices: CollectionConfig = {
   slug: "invoices",
+  versions: { drafts: { autosave: true } },
   fields: [
     { name: "number", type: "text", unique: true, required: true },
     { type: "row", fields: [{ name: "customer", type: "relationship", relationTo: "customers" }, { name: "lines", type: "relationship", relationTo: ["products", "services"], hasMany: true }] },
@@ -67,6 +69,7 @@ export const Invoices: CollectionConfig = {
     { name: "story", type: "group", label: "Het verhaal", fields: [{ type: "row", fields: [{ name: "heading", type: "text", label: { en: "Heading", nl: "Kop" } }] }, { name: "body", type: "richText", label: false }] },
     { name: "gallery", type: "array", maxRows: 4, fields: [{ name: "image", type: "upload", relationTo: "media", required: true }] },
     { name: "slug", type: "text", required: true, hooks: { beforeValidate: [] }, maxLength: 60 },
+    { name: "url", type: "text", required: true, admin: { condition: (_, s) => s.type === "custom" } },
     { type: "tabs", tabs: [{ name: "seo", fields: [{ name: "title", type: "text" }] }] },
   ],
 };`,
@@ -82,8 +85,11 @@ export const Invoices: CollectionConfig = {
       { name: "story", type: "group", label: "Het verhaal", fields: [{ name: "heading", type: "text", label: "Kop" }, { name: "body", type: "richText" }] },
       { name: "gallery", type: "array", maxRows: 4, fields: [{ name: "image", type: "upload", relationTo: ["media"], required: true }] },
       { name: "slug", type: "text", required: true, filled: true, maxLength: 60 },
+      { name: "url", type: "text", required: true, filled: true },
       { name: "seo", type: "group", fields: [{ name: "title", type: "text" }] },
     ]);
+    expect(parseFile("collections/D.ts", `export const D: CollectionConfig = { slug: "d", versions: { drafts: { autosave: true } }, fields: [] };`).collections[0].drafts).toBe(true);
+    expect(parseFile("collections/E.ts", `export const E: CollectionConfig = { slug: "e", versions: { drafts: false }, fields: [] };`).collections[0].drafts).toBeUndefined();
   });
 
   it("reads options from a constant in the same file, all or nothing", () => {

@@ -54,7 +54,7 @@ export interface Field {
   readOnly?: boolean; // Payload admin.readOnly
   hidden?: boolean; // Payload hidden or admin.hidden
   fields?: Field[]; // a Payload group, array or named tab: its own fields
-  filled?: boolean; // Payload fills it (defaultValue or hooks), so an empty value is not refused before a save
+  filled?: boolean; // Payload may leave it empty: it fills it (defaultValue, hooks) or skips it (admin.condition)
   min?: number; // number
   max?: number;
   minLength?: number; // text, textarea
@@ -69,6 +69,7 @@ export interface Collection {
   fields: Field[];
   global?: boolean; // a Payload global (GlobalConfig), not a collection
   auth?: boolean; // a Payload auth collection (users and the like)
+  drafts?: boolean; // versions.drafts is on: a save can be a draft (plan 0059)
 }
 
 export interface IndexedFile {
@@ -601,6 +602,7 @@ export interface ContentCollection {
   fields: Field[]; // every field from the index
   count?: number; // undefined: Payload did not answer (no read access)
   global?: boolean; // a Payload global: one document, no list (plan 0059)
+  drafts?: boolean; // versions.drafts in the file: saves can be drafts
 }
 
 export type Content =

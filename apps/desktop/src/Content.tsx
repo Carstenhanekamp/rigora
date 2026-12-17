@@ -133,7 +133,8 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
     rerender((n) => n + 1);
   };
 
-  const merged = col ? Object.fromEntries(col.fields.map((f) => [f.name, value(f)])) : {};
+  // A new record is checked on every field; a stored one only on the fields Payload returned or that were typed.
+  const merged = col ? Object.fromEntries(col.fields.filter((f) => shown === "new" || (doc && f.name in doc) || f.name in changes).map((f) => [f.name, value(f)])) : {};
   const issues = col && doc ? problems(col.fields, merged) : [];
   // Only on a click; a draft record stays a draft, a published one is saved live. publish (plan 0059): Publiceren
   // makes the record live with what is typed; Offline halen only takes it off the site.
@@ -195,7 +196,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   const name = !col || !shown ? "" : col.global ? col.label : shown === "new" ? `${col.singular} toevoegen` : (col.title === "id" ? shown : cellText(undefined, value({ name: col.title, type: "text" }))) || "Zonder naam";
   const problem = failed ?? keychain;
   // Drafts: the record has a _status, or (a new one) the collection's rows have one.
-  const drafts = !!doc && ("_status" in doc || (shown === "new" && list.state === "ready" && !!list.value.drafts));
+  const drafts = !!doc && ("_status" in doc || (shown === "new" && !!col?.drafts));
   const status = doc?._status === "published" ? "Gepubliceerd" : doc?._status === "draft" ? "Concept" : undefined;
   // Bekijk op site: the page route of the collection with one [param] at the end, filled with the record's slug.
   const slugOf = typeof doc?.slug === "string" && doc.slug ? doc.slug : undefined;
@@ -365,7 +366,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                               {fieldLabel(f)}
                             </th>
                           ))}
-                          {list.state === "ready" && list.value.drafts && (
+                          {list.state === "ready" && (list.value.drafts || col.drafts) && (
                             <th scope="col" className="px-3.5 py-2 font-medium">
                               Status
                             </th>
@@ -392,7 +393,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                                   {cellText(f, d[f.name])}
                                 </td>
                               ))}
-                              {list.state === "ready" && list.value.drafts && (
+                              {list.state === "ready" && (list.value.drafts || col.drafts) && (
                                 <td className="px-3.5 py-2 whitespace-nowrap">{d._status === "published" ? <Badge tone="live">Gepubliceerd</Badge> : d._status === "draft" ? <Badge>Concept</Badge> : null}</td>
                               )}
                               <td className="px-3.5 py-2 whitespace-nowrap text-fg-2 tabular-nums">{day(d.updatedAt)}</td>

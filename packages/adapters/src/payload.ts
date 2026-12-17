@@ -167,9 +167,10 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
       // draft: a new document that is not live (a collection with drafts); without, it is saved as is.
       create: async (data: Record<string, unknown>, draft = true): Promise<PayloadDoc> =>
         (await request(`/${c}?depth=0&draft=${draft}`, { method: "POST", body: JSON.stringify(draft ? { ...data, _status: "draft" } : data) })).doc,
-      // draft: saves a new draft version and leaves the published one as it is.
-      update: async (id: string, data: Record<string, unknown>, draft: boolean): Promise<PayloadDoc> =>
-        (await request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=${draft}`, { method: "PATCH", body: JSON.stringify(data) })).doc,
+      // draft: saves a new draft version and leaves the published one as it is. unpublish: Payload's Unpublish (only
+      // the status changes, so the document is not validated again).
+      update: async (id: string, data: Record<string, unknown>, draft: boolean, unpublish?: boolean): Promise<PayloadDoc> =>
+        (await request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=${draft}${unpublish ? "&unpublishAllLocales=true" : ""}`, { method: "PATCH", body: JSON.stringify(data) })).doc,
       // A new file in an upload collection: Payload's multipart form, the other fields as `_payload`.
       upload: async (file: Blob, name: string, data: Record<string, unknown>): Promise<PayloadDoc> => {
         const form = new FormData();
@@ -185,7 +186,8 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     const g = encodeURIComponent(slug);
     return {
       get: (draft = true): Promise<PayloadDoc> => request(`/globals/${g}?depth=0&draft=${draft}`),
-      update: async (data: Record<string, unknown>, draft: boolean): Promise<PayloadDoc> => (await request(`/globals/${g}?depth=0&draft=${draft}`, { method: "POST", body: JSON.stringify(data) })).result,
+      update: async (data: Record<string, unknown>, draft: boolean, unpublish?: boolean): Promise<PayloadDoc> =>
+        (await request(`/globals/${g}?depth=0&draft=${draft}${unpublish ? "&unpublishAllLocales=true" : ""}`, { method: "POST", body: JSON.stringify(data) })).result,
     };
   };
   const c = encodeURIComponent(collection);

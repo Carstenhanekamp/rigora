@@ -218,11 +218,11 @@ export interface GitFile {
   removed: number;
 }
 
-export type IssueArea = "structure" | "components" | "git" | "domains" | "security" | "findability" | "memory";
+export type IssueArea = "structure" | "components" | "database" | "git" | "domains" | "security" | "findability" | "memory";
 
 export interface Issue {
   key: string; // source + rule + place, stable across scans
-  source: "index" | "git" | "domain" | "scanner" | "findability" | "memory";
+  source: "index" | "git" | "domain" | "scanner" | "findability" | "memory" | "payload";
   severity: "error" | "warning";
   title: string;
   place: { file?: string; line?: number; branch?: string; url?: string };
@@ -231,6 +231,7 @@ export interface Issue {
   ignored?: boolean;
   package?: { name: string; version: string; fix?: string }; // a known leak: the version it needs at least
   leaks?: Issue[]; // one package with its leaks as one row (plan 0050); key is the row's own
+  fix?: string; // what to change, in Rigora's own words (plan 0063); goes into the prompt and the MCP answer
 }
 
 // Plan 0051: something that runs now. id: the RPC method, or "scan:" and the scanner; page: where the user follows it.
@@ -562,6 +563,7 @@ export interface BlogMedia {
   alt?: string;
   updatedAt?: string;
   thumb?: string; // data: URL, only from the same Payload
+  filesize?: number; // bytes
 }
 
 export interface BlogPost {
@@ -639,6 +641,33 @@ export interface ContentPage {
   page: number;
   pages: number;
   drafts?: boolean; // the collection has drafts: rows carry _status (plan 0059)
+}
+
+// Media library (plan 0062): a record or global that refers to a photo.
+export interface MediaUse {
+  collection: string; // a collection's or global's slug
+  id?: BlogRef; // none for a global
+  title: string;
+}
+export interface MediaFile extends BlogMedia {
+  large: boolean; // over 1 MB or wider than 3000 px
+}
+// A page of one upload collection, newest first. The usage comes separately (MediaUsage), so the grid shows first.
+export interface MediaPage {
+  collections: string[]; // the upload collections of the project
+  collection: string;
+  alt: boolean; // the collection has an editable alt field
+  docs: MediaFile[];
+  total: number;
+  page: number;
+  pages: number;
+}
+// Where files are used. complete: false when Rigora did not read every record (too many, or one it may not read),
+// so "not used" is not certain.
+export interface MediaUsage {
+  uses: Record<string, MediaUse[]>; // per asked file id: the first 50
+  complete: boolean;
+  checked: number; // records and globals read
 }
 
 // A template for a new post (plan 0024): built in, or `.rigora/templates/blog/<name>.md` in the project.

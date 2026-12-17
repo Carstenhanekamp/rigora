@@ -232,11 +232,16 @@ const num = (v: unknown) => (typeof v === "number" ? v : undefined);
 export const readMedia = async (root: string, collections: Collection[], id: string, secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<BlogMedia> =>
   mediaDoc(await media(root, collections, secret, http, where), id);
 
-export async function mediaDoc(m: MediaApi, id: string): Promise<BlogMedia> {
-  const d = await m.docs.get(id);
+export const mediaDoc = async (m: MediaApi, id: string, big = false): Promise<BlogMedia> => mediaFrom(m, await m.docs.get(id), big);
+
+// A media doc as the screens show it. big: a larger size for the media library's detail (plan 0062), the first that
+// loads of medium, large and the original; else the thumbnail (or the original when there is none).
+export async function mediaFrom(m: MediaApi, d: PayloadDoc, big = false): Promise<BlogMedia> {
   const sizes = d.sizes as Record<string, { url?: unknown } | undefined> | undefined;
-  const src = [sizes?.thumbnail?.url, d.thumbnailURL, d.url].find((u): u is string => typeof u === "string" && u !== "");
-  return { id: d.id, filename: str(d.filename), width: num(d.width), height: num(d.height), updatedAt: str(d.updatedAt), ...(m.alt ? { alt: str(d.alt) ?? "" } : {}), thumb: src ? await m.image(src) : undefined };
+  const urls = (big ? [sizes?.medium?.url, sizes?.large?.url, d.url, sizes?.thumbnail?.url, d.thumbnailURL] : [sizes?.thumbnail?.url, d.thumbnailURL, d.url]).filter((u): u is string => typeof u === "string" && u !== "");
+  let thumb: string | undefined;
+  for (const u of big ? urls : urls.slice(0, 1)) if ((thumb = await m.image(u))) break;
+  return { id: d.id, filename: str(d.filename), width: num(d.width), height: num(d.height), filesize: num(d.filesize), updatedAt: str(d.updatedAt), ...(m.alt ? { alt: str(d.alt) ?? "" } : {}), thumb };
 }
 
 // Vervangen: 20 media docs, newest first, or those whose file name contains the words. No uploads (plan 0042).
@@ -250,15 +255,19 @@ export async function mediaChoices(m: MediaApi, search: string | undefined): Pro
 }
 
 // The alt text, saved on the media doc on a click, with that doc's own updatedAt check (as the post's).
-export async function saveAlt(root: string, collections: Collection[], id: string, change: { alt: unknown; base: unknown }, secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<BlogMedia> {
-  const m = await media(root, collections, secret, http, where);
+export const saveAlt = async (root: string, collections: Collection[], id: string, change: { alt: unknown; base: unknown }, secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<BlogMedia> =>
+  saveAltOn(await media(root, collections, secret, http, where), id, change);
+
+// The alt text on any media collection (the Blog's featured image, the media library).
+// reopen: what to open again after someone else's change ("de post" on Blog, "de foto" on Media).
+export async function saveAltOn(m: MediaApi, id: string, change: { alt: unknown; base: unknown }, big = false, reopen = "de post"): Promise<BlogMedia> {
   if (!m.alt) throw new Error("De media-collectie heeft geen bewerkbaar alt-veld; bewerk het in Payload");
   if (typeof change.alt !== "string" || change.alt.length > 1000) throw new Error("Alt-tekst: geen geldige waarde");
   const d = await m.docs.get(id);
   if (!d.updatedAt) throw new Error("Deze foto heeft geen wijzigingstijd, dus Rigora kan niet zien of iemand anders hem wijzigde. Bewerk hem in Payload.");
-  if (d.updatedAt !== change.base) throw new Error("Deze foto is intussen gewijzigd. Kopieer je alt-tekst en open de post opnieuw.");
+  if (d.updatedAt !== change.base) throw new Error(`Deze foto is intussen gewijzigd. Kopieer je alt-tekst en open ${reopen} opnieuw.`);
   if (d.alt !== change.alt) await m.docs.update(id, { alt: change.alt }, false);
-  return mediaDoc(m, id);
+  return mediaDoc(m, id, big);
 }
 
 // For `rigora mcp`: the login the Blog screen put in the OS keychain (decision 0025). None on Windows (no reader).

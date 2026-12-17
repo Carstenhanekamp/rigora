@@ -10,6 +10,7 @@ import { activeTools, readMcpConfig } from "./tools.ts";
 import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
 import { contentDraftAnswer, formatContent, formatDoc, formatRecords, readContent, readRecord, readRecords } from "./content.ts";
+import { formatMedia, readMediaSummary } from "./media.ts";
 import { blogDraftAnswer, blogSecret, line, formatBlog, formatPost, formatTemplates, readBlog, readPost, readTemplates } from "./blog.ts";
 import { formatHosting, readHosting } from "./hosting.ts";
 import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts";
@@ -201,8 +202,9 @@ export function formatGit(o: GitOverview, branch?: string, now = Date.now()): st
   return lines.join("\n");
 }
 
-const areaText: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", git: "Git", domains: "Domeinen", security: "Beveiliging", findability: "Vindbaarheid", memory: "Geheugen" };
+const areaText: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", database: "Database", git: "Git", domains: "Domeinen", security: "Beveiliging", findability: "Vindbaarheid", memory: "Geheugen" };
 
+const FIX = 120; // a fix in full only when one issue is listed; the Naar Claude prompt always has all of it
 // Counts, then one line per issue: severity, title, place, the screen it belongs to.
 export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored = false): string {
   const open = all.filter((i) => !i.ignored);
@@ -210,7 +212,7 @@ export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored
   const head = `${plural(errors, "error")} · ${plural(open.length - errors, "warning")} · ${all.length - open.length} ignored`;
   const list = all.filter((i) => !!i.ignored === ignored && (!severity || i.severity === severity));
   const place = (i: Issue) => [i.place.file && (i.place.line ? `${i.place.file}:${i.place.line}` : i.place.file), i.place.branch, i.place.url].filter(Boolean).join("  ");
-  const lines = list.slice(0, PAGE).map((i) => `${i.severity.padEnd(7)}  ${i.title}  ${place(i)}${i.package?.fix ? `  needs at least ${i.package.fix}` : ""}  → ${areaText[i.area]}`);
+  const lines = list.slice(0, PAGE).map((i) => `${i.severity.padEnd(7)}  ${i.title}  ${place(i)}${i.package?.fix ? `  needs at least ${i.package.fix}` : ""}  → ${areaText[i.area]}${i.fix ? `\n         fix: ${list.length === 1 || i.fix.length <= FIX ? i.fix : `${i.fix.slice(0, FIX)}…`}` : ""}`);
   if (list.length > PAGE) lines.push(`… ${list.length - PAGE} more; narrow with severity`);
   return [head, ...(lines.length ? lines : [ignored ? "Nothing ignored." : "No open issues."])].join("\n");
 }
@@ -289,7 +291,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_list_issues",
     {
       description:
-        "Everything in the project that needs attention, in one list: failing CI, components that copy another, domain problems, decisions without a reason, and more as checks are added. Errors first. Ignored issues are left out unless asked for.",
+        "Everything in the project that needs attention, in one list: failing CI, components that copy another, domain problems, decisions without a reason, Payload config risks (open write access, a secret in the code, uploads without alt text, no drafts), and more as checks are added. Errors first. Ignored issues are left out unless asked for.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         severity: z.enum(["error", "warning"]).optional().describe("Only errors or only warnings"),
@@ -298,12 +300,12 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
     async ({ path, severity, ignored }) => {
       try {
-        const [project, components] = await withIndex(cwd, path, (project, index) => [project, index.componentInfo()] as const); // the index closes when this returns
+        const [project, components, payload] = await withIndex(cwd, path, (project, index) => [project, index.componentInfo(), index.payloadIssues()] as const); // the index closes when this returns
         const overview = await readGit(project.path).catch(() => undefined);
         const domains = (await readDomains(project.path)).checks;
         const findings = (await readSecurity(project.path)).runs.flatMap((r) => r.findings);
         const findability = await readFindabilityReports(project.path);
-        return text(formatIssues(groupPackages(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(project.path)), await readIgnored(project.path))), severity, ignored));
+        return text(formatIssues(groupPackages(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(project.path), await payload), await readIgnored(project.path))), severity, ignored));
       } catch (error) {
         return failure(error);
       }
@@ -462,21 +464,24 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_content",
     {
       description:
-        "Records of the project's own Payload CMS, read through its running local dev server. Without collection: one line per collection with its record count. With collection (slug): 50 records per page, newest first (a global: its one document), one short line each (id, title and up to three fields). With collection and id: that record with every field and its full updatedAt. Read only. Uses the login from Rigora's Content or Blog screen when there is one, else shows what Payload shows anyone.",
+        "Records of the project's own Payload CMS, read through its running local dev server. Without collection: one line per collection with its record count. With collection (slug): 50 records per page, newest first (a global: its one document), one short line each (id, title and up to three fields). With collection and id: that record with every field and its full updatedAt. With media: the photos of an upload collection (collection, else the first): counts of unused files, files without alt text and large files, then 50 per page (id, file name, size, how often used). Read only. Uses the login from Rigora's Content or Blog screen when there is one, else shows what Payload shows anyone.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         collection: z.string().optional().describe('Collection slug, for example "customers"'),
         page: z.number().int().min(1).optional().describe("Page of 50, default 1"),
         search: z.string().optional().describe("Words in the record's title field"),
         id: z.string().optional().describe("One record's id: all its fields"),
+        media: z.boolean().optional().describe("The media library: files of an upload collection and where they are used"),
       },
     },
-    async ({ path, collection, page, search, id }) => {
+    async ({ path, collection, page, search, id, media }) => {
       try {
         const [project, all] = await withIndex(cwd, path, (project, index) => [project, index.structure().collections] as const);
         const collections = all.filter((c) => !c.auth && c.slug !== "users"); // no accounts through MCP
         const secret = await blogSecret(project.path);
         const content = await readContent(project.path, collections, "local", secret, undefined, true);
+        // The usage also reads accounts (an avatar is a use), but answers only counts.
+        if (media && content.state === "ready") return text(formatMedia(await readMediaSummary(project.path, all, "local", { collection }, secret), page, !!secret));
         if (!collection || content.state !== "ready") return text(formatContent(content));
         const c = content.collections.find((x) => x.slug === collection);
         if (!c) return text(`No collection ${collection}. Known: ${content.collections.map((x) => x.slug).join(", ")}.`);
@@ -769,6 +774,7 @@ export { AUDITS, formatSecurity, leaksOutdated, onScan, placeOf, readSecurity, r
 export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { contentTargets, findLive, linkLive } from "./payloadPlaces.ts";
 export { deleteRecord, duplicateRecord, listMediaOf, readChoicesOf, readContent, readMediaOf, readRecord, readRecords, readSample, readVersions, restoreRecordVersion, saveRecord, uploadMedia } from "./content.ts";
+export { deleteMedia, readLibrary, readMediaFile, readUsage, saveMediaAlt } from "./media.ts";
 export { createDraft, formatBlog, formatPost, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "./blog.ts";
 export { applyStaging, deployToStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";

@@ -4,6 +4,7 @@ import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, finishMove, markMoveStep, moveDns, planStaging, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove } from "@rigora/mcp";
 import { createDraft, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "@rigora/mcp";
 import { contentTargets, deleteRecord, duplicateRecord, findLive, linkLive, listMediaOf, readChoicesOf, readContent, readMediaOf, readRecord, readRecords, readSample, readVersions, restoreRecordVersion, saveRecord, uploadMedia } from "@rigora/mcp";
+import { deleteMedia, readLibrary, readMediaFile, readUsage, saveMediaAlt } from "@rigora/mcp";
 import { aiUsed, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
@@ -223,11 +224,12 @@ const methods: Record<string, Handler> = {
   "issues.get": async () => {
     if (!root || !index) return null;
     const components = index.componentInfo();
+    const payload = index.payloadIssues();
     const overview = await readGitOverview(root, gh).catch(() => undefined); // issues from the index still show
     const domains = (await readDomains(root)).checks;
     const findings = (await readSecurity(root)).runs.flatMap((r) => r.findings);
     const findability = await readFindabilityReports(root);
-    return groupPackages(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(root)), await readIgnored(root)));
+    return groupPackages(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(root), await payload), await readIgnored(root)));
   },
   // Taken bij Claude (plan 0029, 0033): the app adds, starts Claude Code and stops; Claude reports through rigora_task.
   "tasks.get": async (params, notify) => {
@@ -390,6 +392,21 @@ const methods: Record<string, Handler> = {
   // Records to link in a relationship field (plan 0058), by search or by id.
   "content.choices": async (params) =>
     readChoicesOf(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), search: typeof params?.search === "string" ? params.search : undefined, ids: params?.ids }, secretOf(params?.secret)),
+  // Media (plan 0062): the files of the upload collections with their usage; uploads go through content.upload.
+  "media.list": async (params) =>
+    readLibrary(
+      projectRoot(),
+      blogCollections(),
+      targetOf(params),
+      { collection: typeof params?.collection === "string" ? params.collection : undefined, page: Number(params?.page) || 1, search: typeof params?.search === "string" ? params.search : undefined },
+      secretOf(params?.secret),
+    ),
+  // Where the files of a page are used; fresh only from Vernieuwen.
+  "media.usage": async (params) => readUsage(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), ids: params?.ids, fresh: params?.fresh === true }, secretOf(params?.secret)),
+  "media.file": async (params) => readMediaFile(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), id: String(params?.id ?? "") }, secretOf(params?.secret)),
+  "media.alt": async (params) => saveMediaAlt(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), id: String(params?.id ?? ""), alt: params?.alt, base: params?.base }, secretOf(params?.secret)),
+  // Only after the confirmation dialog; refused when anything uses the file (decision 0090).
+  "media.delete": async (params) => deleteMedia(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), id: String(params?.id ?? "") }, secretOf(params?.secret)).then(() => null),
   "domains.get": async () => (root ? readDomains(root) : null),
   "domains.check": async () => refreshDomains(projectRoot()),
   "domains.add": async (params) => {

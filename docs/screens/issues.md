@@ -18,7 +18,7 @@ Every finding has the same shape, so this page, the sidebar counts and the MCP s
 
 | Field | Values |
 |---|---|
-| Source | `git`, `index`, `domain`, `scanner`, `findability`, `memory` (a decision that still says `[NOG INVULLEN]`) |
+| Source | `git`, `index`, `domain`, `scanner`, `findability`, `memory` (a decision that still says `[NOG INVULLEN]`), `payload` |
 | Severity | error or warning |
 | Place | a file and line, a branch, a URL |
 | Area | the screen it belongs to |
@@ -30,6 +30,22 @@ Every finding has the same shape, so this page, the sidebar counts and the MCP s
 |---|---|
 | CI failed on a branch (Git en omgevingen) | error |
 | A component is a probable copy of one that is used more (Componenten) | warning |
+
+## Payload
+
+Rigora reads the Payload config and every collection or global typed as `CollectionConfig` or `GlobalConfig` (the same ones the Database screen shows) on every refresh of this page. Only the code: no network, no login. Each issue links to Database, and *Naar Claude* sends the fix with it.
+
+| Rule | Severity |
+|---|---|
+| `access.update` or `access.delete` (of a global: `update`) is a function that always returns `true`: `() => true`, `({ req }) => true`, `function () { return true }`, or a name for one in the same file. Anyone can change or remove data through the API | error |
+| Only `access.create` always returns `true`. Sometimes meant (a form for visitors); otherwise anyone can add records. Its own key, so ignoring it never hides a later open `update` or `delete` | warning |
+| `secret` in `buildConfig` is a fixed text, or falls back to one (`process.env.PAYLOAD_SECRET \|\| "dev"`). An empty fallback, as in Payload's templates, is fine | error |
+| An upload collection has no `alt` field (also with no fields at all), or one without `required: true`. Not when its `mimeTypes` hold no images, or when `fields` comes from a spread or a constant | warning |
+| A collection with an open `read`, a `slug` field (or `slugField()`) and rich text, but no `versions.drafts`: every save is live at once | warning |
+
+The fixes for alt text and drafts change the schema of a table that has rows, so they tell Claude to write a migration for the existing rows first (an alt text; `_status: 'published'`), to try it on a local database, and never to accept a push or migration that empties a table. The secret's fix says that a new secret logs everyone out and voids stored API keys.
+
+`read: () => true` alone is normal for public content and is not an issue. A function imported from another file (`anyone` of the Payload templates) is not followed yet. Not checked: `db` push mode (Payload pushes only outside production) and `cors` / `csrf` (whether they are a risk depends on serverURL and cookies, which the code alone does not tell).
 
 ## Bouwlog
 
@@ -45,4 +61,4 @@ Ignoring writes the key to `.rigora/ignored.json` in your project. Commit that f
 
 ## For AI tools
 
-`rigora_list_issues` gives the counts and one line per open issue: severity, title, place and the screen; a package with leaks is one line, with the version that fixes them. `severity` narrows to errors or warnings; `ignored: true` lists the ignored ones.
+`rigora_list_issues` gives the counts and one line per open issue: severity, title, place and the screen; a package with leaks is one line, with the version that fixes them. A Payload issue has its fix on the line below: in full when one issue is listed, else cut at 120 characters. `severity` narrows to errors or warnings; `ignored: true` lists the ignored ones.

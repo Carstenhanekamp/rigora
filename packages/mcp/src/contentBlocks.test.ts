@@ -1,6 +1,6 @@
 import type { Field } from "@rigora/protocol";
 import { expect, it } from "vitest";
-import { cleanValue } from "./content.ts";
+import { cleanValue, targets } from "./content.ts";
 import { editable, pathLabel, problems } from "./contentFields.ts";
 
 // Plan 0061: rows of a blocks field are edited per known block type; other types go back as Payload has them.
@@ -40,4 +40,9 @@ it("checks block rows by their own type before a save", () => {
   ]);
   expect(problems([{ ...layout, required: true }], { layout: [] })).toEqual([{ path: "layout", message: "minstens 1 blok" }]);
   expect(pathLabel([layout], "layout.0.heading")).toBe("Opbouw 1 › Titel");
+});
+
+it("finds photo collections of upload fields inside blocks", () => {
+  const layout: Field = { name: "layout", type: "blocks", blocks: [{ slug: "hero", fields: [{ name: "image", type: "upload", relationTo: ["media"] }] }] };
+  expect(targets([layout])).toEqual(["media"]);
 });

@@ -95,6 +95,21 @@ export const Pages: CollectionConfig = { slug: "pages", fields: [{ name: "layout
     expect(second.summary().components).toBe(10);
   });
 
+  it("checks the Payload config and collection files, read after the index closed", async () => {
+    const project = temp();
+    cpSync(fixture, project, { recursive: true });
+    const index = new ProjectIndex(project, temp());
+    await index.update();
+    expect(await index.payloadIssues()).toEqual([]); // the example shop is fine
+
+    writeFileSync(join(project, "payload.config.ts"), `import { buildConfig } from "payload";\nexport default buildConfig({ collections: [], secret: process.env.PAYLOAD_SECRET || "change-me" });\n`);
+    writeFileSync(join(project, "collections", "Products.ts"), `import type { CollectionConfig } from "payload";\nexport const Products: CollectionConfig = { slug: "products", access: { delete: () => true }, fields: [] };\n`);
+    await index.update();
+    const issues = index.payloadIssues();
+    index.close();
+    expect((await issues).map((i) => i.key).sort()).toEqual(["payload:open-write:collections/Products.ts#products", "payload:secret:payload.config.ts"]);
+  });
+
   it("skips ignored, hidden, nested-repo and nested-app folders", async () => {
     const project = temp();
     cpSync(fixture, project, { recursive: true });

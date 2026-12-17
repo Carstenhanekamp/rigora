@@ -162,22 +162,27 @@ function variantsOf(type?: TypeNode): string[] {
   });
 }
 
-// Objects typed as, or checked with `satisfies`, Payload's CollectionConfig or GlobalConfig.
-function collectionsOf(sf: SourceFile, file: string): Collection[] {
+// Objects typed as, or checked with `satisfies`, Payload's CollectionConfig or GlobalConfig, also with a generic
+// (`CollectionConfig<'pages'>`, as Payload's website template writes it); true for a global.
+const kindOf = (type: string) => /^(CollectionConfig|GlobalConfig)\s*(<[\s\S]*>)?$/.exec(type.trim())?.[1];
+export function configObjects(sf: SourceFile): [ObjectLiteralExpression, boolean][] {
   const objects: [ObjectLiteralExpression, boolean][] = [];
-  const kinds = ["CollectionConfig", "GlobalConfig"];
   for (const d of sf.getVariableDeclarations()) {
     const init = d.getInitializer();
-    const type = d.getTypeNode()?.getText() ?? "";
-    if (kinds.includes(type) && Node.isObjectLiteralExpression(init)) objects.push([init, type === "GlobalConfig"]);
+    const kind = kindOf(d.getTypeNode()?.getText() ?? "");
+    if (kind && Node.isObjectLiteralExpression(init)) objects.push([init, kind === "GlobalConfig"]);
   }
   for (const s of sf.getDescendantsOfKind(SyntaxKind.SatisfiesExpression)) {
     const expr = s.getExpression();
-    const type = s.getTypeNode()?.getText() ?? "";
-    if (kinds.includes(type) && Node.isObjectLiteralExpression(expr)) objects.push([expr, type === "GlobalConfig"]);
+    const kind = kindOf(s.getTypeNode()?.getText() ?? "");
+    if (kind && Node.isObjectLiteralExpression(expr)) objects.push([expr, kind === "GlobalConfig"]);
   }
+  return objects;
+}
+
+function collectionsOf(sf: SourceFile, file: string): Collection[] {
   const out: Collection[] = [];
-  for (const [obj, global] of objects) {
+  for (const [obj, global] of configObjects(sf)) {
     const slug = stringProp(obj, "slug");
     if (!slug) continue;
     const fields = obj.getProperty("fields");
@@ -197,7 +202,7 @@ function collectionsOf(sf: SourceFile, file: string): Collection[] {
 
 // Payload fields. Fields in a row, collapsible or unnamed tab belong to the level around them; a group, array or
 // named tab is one field with its own fields.
-function fieldsOf(items: Node[]): Field[] {
+export function fieldsOf(items: Node[]): Field[] {
   return items.filter(Node.isObjectLiteralExpression).flatMap((f): Field[] => {
     const type = stringProp(f, "type") ?? "unknown";
     const inner = (obj: ObjectLiteralExpression) => arrayProp(obj, "fields");
@@ -333,7 +338,7 @@ function blockTypesOf(sf: SourceFile): { blockTypes?: Record<string, BlockType> 
   return Object.keys(out).length ? { blockTypes: out } : {};
 }
 
-function arrayProp(obj: ObjectLiteralExpression, key: string): Node[] {
+export function arrayProp(obj: ObjectLiteralExpression, key: string): Node[] {
   const p = obj.getProperty(key);
   return Node.isPropertyAssignment(p) ? (p.getInitializerIfKind(SyntaxKind.ArrayLiteralExpression)?.getElements() ?? []) : [];
 }
@@ -411,7 +416,7 @@ function byExportOf(sf: SourceFile, exports: string[]): IndexedFile["byExport"] 
   return out;
 }
 
-function stringProp(obj: ObjectLiteralExpression, key: string): string | undefined {
+export function stringProp(obj: ObjectLiteralExpression, key: string): string | undefined {
   const p = obj.getProperty(key);
   return literal(Node.isPropertyAssignment(p) ? p.getInitializer() : undefined);
 }

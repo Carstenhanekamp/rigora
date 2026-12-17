@@ -2,8 +2,8 @@ import { fromMarkdown, payloadApi, PayloadError, toMarkdown, type Http, type Pay
 import type { BlogChoice, BlogMedia, Collection, Content, ContentCollection, ContentDoc, ContentPage, ContentVersion, Field } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { altEditable, headingsOf, line, mediaChoices, mediaDoc } from "./blog.ts";
-import { columnsOf, editable, fieldLabel, humanize, pathLabel, titleField, UPLOAD_MAX } from "./contentFields.ts";
+import { altEditable, headingsOf, line, mediaChoices, mediaDoc, schedules } from "./blog.ts";
+import { blockOf, columnsOf, editable, fieldLabel, humanize, pathLabel, titleField, UPLOAD_MAX } from "./contentFields.ts";
 import { payloadCollections, placeOf, type ContentWhere } from "./payloadPlaces.ts";
 
 // Content (plan 0034): the records of every Payload collection in the index, read and saved through Payload's REST
@@ -45,6 +45,7 @@ function screenValue(f: Field, v: unknown): unknown {
   const inner = (o: unknown) => (isObject(o) ? { ...o, ...Object.fromEntries(f.fields!.filter((s) => s.name in o).map((s) => [s.name, screenValue(s, o[s.name])])) } : o);
   if (f.type === "group" && f.fields) return inner(v);
   if (f.type === "array" && f.fields && Array.isArray(v)) return v.map(inner);
+  if (f.type === "blocks" && Array.isArray(v)) return v.map((row) => screenValue({ ...f, type: "group", fields: blockOf(f, row)?.fields ?? [] }, row));
   return v;
 }
 
@@ -197,6 +198,21 @@ export function cleanValue(f: Field, v: unknown, original?: unknown, headings?: 
         return merge(f.fields ?? [], row, rows.find((r) => row.id != null && r.id === row.id) ?? {}, headings);
       });
     }
+    case "blocks": {
+      if (!Array.isArray(v) || v.length > 500) throw bad();
+      const rows = (Array.isArray(original) ? original : []).filter(isObject);
+      // A row of a known block type is edited like an array row; a row of another type goes back as Payload has it.
+      return v.map((row) => {
+        if (!isObject(row) || typeof row.blockType !== "string") throw bad();
+        const before = rows.find((r) => row.id != null && r.id === row.id);
+        const type = blockOf(f, row);
+        if (!type) {
+          if (!before || before.blockType !== row.blockType) throw new Error(`${fieldLabel(f)}: bloktype ${row.blockType} bewerk je in Payload`);
+          return before;
+        }
+        return { ...merge(type.fields ?? [], row, before?.blockType === type.slug ? before : {}, headings), blockType: type.slug };
+      });
+    }
     case "number": {
       const n = typeof v === "number" ? v : typeof v === "string" ? Number(v.replace(",", ".")) : NaN;
       if (!Number.isFinite(n)) throw bad();
@@ -301,7 +317,7 @@ export async function saveRecord(
   root: string,
   collections: Collection[],
   where: ContentWhere,
-  change: { collection: string; id?: string; values: Record<string, unknown>; base?: string; publish?: "publish" | "unpublish" },
+  change: { collection: string; id?: string; values: Record<string, unknown>; base?: string; publish?: "publish" | "unpublish"; asDraft?: boolean },
   secret?: PayloadSecret,
   http?: Http,
 ): Promise<ContentDoc> {
@@ -330,12 +346,20 @@ export async function saveRecord(
     return pick(await api.update(change.id, { ...data, _status: "published" }, false).catch(fail), c.fields);
   }
   if (!Object.keys(data).length) return pick(doc, c.fields);
+  // rigora_content_draft (plan 0061): always a new draft version; the live version stays as it is.
+  if (change.asDraft) {
+    if (!("_status" in doc)) throw new Error(`${c.singular} heeft geen concepten: opslaan zet hem al meteen live.`);
+    const saved = await api.update(change.id, { ...data, _status: "draft" }, true).catch(fail);
+    if (saved?._status !== "draft") throw new Error(`Payload bewaarde ${c.singular} ${change.id} niet als concept: controleer hem meteen in Payload.`);
+    return pick(saved, c.fields);
+  }
   const draft = doc._status === "draft";
   return pick(await api.update(change.id, draft ? { ...data, _status: "draft" } : data, draft).catch(fail), c.fields);
 }
 
 // The collections the project's upload (or relationship) fields point to, also inside groups and rows.
-export const targets = (fields: Field[], type = "upload"): string[] => fields.flatMap((f) => (f.type === type && f.relationTo?.length === 1 ? f.relationTo : targets(f.fields ?? [], type)));
+export const targets = (fields: Field[], type = "upload"): string[] =>
+  fields.flatMap((f) => (f.type === type && f.relationTo?.length === 1 ? f.relationTo : targets([...(f.fields ?? []), ...(f.blocks ?? []).flatMap((b) => b.fields ?? [])], type)));
 
 // Photos for an upload field (plan 0057): only of a collection an upload field of the project points to, through the
 // same address and login as the records.
@@ -410,9 +434,14 @@ export function formatContent(c: Content): string {
 
 const short = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "object" ? (Array.isArray(v) ? `[${v.length}]` : "{…}") : line(v, 80));
 
-// A global: its one document, one line per field.
-export function formatGlobal(c: ContentCollection, d: ContentDoc): string {
-  return [`${c.slug} (global)${d._status === "draft" ? ", a draft that is not live" : ""}, updated ${String(d.updatedAt ?? "").slice(0, 10) || "never"}.`, ...c.fields.filter((f) => f.name in d).map((f) => `${f.name}: ${short(d[f.name])}`)].join("\n");
+// One record or a global with all its fields; updatedAt in full, as rigora_content_draft wants it for base. Text in
+// full (as JSON) up to TEXT_MAX, so an AI that edits it never saves a shortened text back; longer text it may not edit.
+const TEXT_MAX = 4000;
+export function formatDoc(c: ContentCollection, d: ContentDoc): string {
+  const head = c.global ? `${c.slug} (global)` : `${c.slug} ${String(d.id)}`;
+  const value = (v: unknown) =>
+    typeof v !== "string" ? short(v) : v.length > TEXT_MAX ? `${JSON.stringify(v.slice(0, 200).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ""))} (${v.length} characters, cut)` : JSON.stringify(v.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ""));
+  return [`${head}${d._status === "draft" ? ", a draft that is not live" : ""}, updatedAt ${String(d.updatedAt ?? "") || "never"}.`, ...c.fields.filter((f) => f.name in d).map((f) => `${f.name}: ${value(d[f.name])}`)].join("\n");
 }
 
 export function formatRecords(c: ContentCollection, p: ContentPage, search?: string): string {
@@ -423,4 +452,43 @@ export function formatRecords(c: ContentCollection, p: ContentPage, search?: str
     ...p.docs.map((d) => [String(d.id), ...(c.title === "id" ? [] : [short(d[c.title])]), ...c.columns.map((f) => short(d[f.name])), String(d.updatedAt ?? "").slice(0, 10)].join(" · ")),
     ...(p.page < p.pages ? [`Next: page ${p.page + 1}.`] : []),
   ].join("\n");
+}
+
+// rigora_content_draft (plan 0061): an AI's edit of a stored record or global, saved only as a draft version after the
+// same checks as the screen's save. One short line for every branch.
+export async function contentDraftAnswer(
+  root: string,
+  collections: Collection[],
+  input: { collection: string; id?: string; base?: string; values?: Record<string, unknown> },
+  secret?: PayloadSecret,
+  http?: Http,
+): Promise<string> {
+  if (!secret) return "No Payload login for MCP: sign in once on Rigora's Content screen (on Windows MCP cannot read the keychain yet).";
+  const own = collections.find((c) => c.slug === input.collection);
+  if (!own) return `No collection ${line(input.collection, 64)}. Call rigora_content for the list.`;
+  if (own.auth || own.slug === "users") return `${own.slug} holds accounts; edit them in Payload.`;
+  // Only plain fields and rich text: rows (arrays, blocks, groups) and links are rebuilt from what is sent, and an AI
+  // never sees their ids, so a draft could drop rows that Publiceren then makes live.
+  const plain = ["text", "textarea", "number", "checkbox", "select", "date", "email", "richText"];
+  const rows = Object.keys(input.values ?? {}).filter((k) => !plain.includes(own.fields.find((f) => f.name === k)?.type ?? ""));
+  if (rows.length) return `${rows.join(", ")}: only text, number, select, date and rich text fields can be set here; edit the rest on Rigora's Content screen.`;
+  if (!own.global && !input.id) return "id is required: rigora_content_draft edits a stored record; new records need a click on Rigora's Content screen.";
+  if (!input.base) return "base is required: pass the record's updatedAt from rigora_content.";
+  if (!input.values || !Object.keys(input.values).length) return "values is empty: nothing to save.";
+  if (await schedules(root, own)) return `${own.slug} uses scheduled publishing, so a draft could go live without a click; edit it on Rigora's Content screen.`;
+  const id = own.global ? own.slug : String(input.id);
+  const doc = await readRecord(root, collections, "local", { collection: own.slug, id }, secret, http);
+  if (!("_status" in doc)) return `${own.slug} has no drafts, so a save would go live; that needs a click on Rigora's Content screen.`;
+  // Rich text holds photos and blocks the AI never sees, so it may only fill an empty one (readRecord gives Markdown);
+  // text longer than formatDoc shows is never edited from a cut copy.
+  const blank = (v: unknown) => v == null || (typeof v === "string" ? !v.trim() : isLexical(v) && !toMarkdown(v).markdown.trim());
+  const full = Object.keys(input.values).filter((k) => own.fields.find((f) => f.name === k)?.type === "richText" && !blank(doc[k]));
+  if (full.length) return `${full.join(", ")}: rich text can only be filled here while it is empty; edit it on Rigora's Content screen.`;
+  const long = Object.keys(input.values).filter((k) => typeof doc[k] === "string" && (doc[k] as string).length > TEXT_MAX);
+  if (long.length) return `${long.join(", ")}: longer than ${TEXT_MAX} characters; edit it on Rigora's Content screen.`;
+  const saved = await saveRecord(root, collections, "local", { collection: own.slug, id, base: input.base, values: input.values, asDraft: true }, secret, http);
+  const changed = Object.keys(input.values).filter((k) => JSON.stringify(saved[k]) !== JSON.stringify(doc[k]));
+  return changed.length
+    ? `Saved a draft of ${own.slug} ${line(id, 64)} (${changed.join(", ")}), updatedAt ${String(saved.updatedAt ?? "")}. Going live needs Publiceren on Rigora's Content screen.`
+    : `Nothing changed in ${own.slug} ${line(id, 64)}.`;
 }

@@ -59,8 +59,17 @@ export interface Field {
   max?: number;
   minLength?: number; // text, textarea
   maxLength?: number;
-  minRows?: number; // array, or a relationship/upload with hasMany
+  minRows?: number; // array, blocks, or a relationship/upload with hasMany
   maxRows?: number;
+  blocks?: BlockType[]; // a blocks field: the block types the index could read (plan 0061)
+  blockRefs?: string[]; // block constants imported from another file, until the index finds them
+}
+
+// One block type of a Payload blocks field: a row's blockType is its slug.
+export interface BlockType {
+  slug: string;
+  label?: string; // labels.singular, else label
+  fields?: Field[];
 }
 
 export interface Collection {
@@ -84,6 +93,7 @@ export interface IndexedFile {
   named: Record<string, string[]>; // per import specifier the names it takes: "default", "*" for a namespace
   byExport: Record<string, { fetches: string[]; collectionRefs: string[] }>; // data per exported function, when it has any
   uses: Record<string, PreviewProps>; // per JSX tag name, the first use with only literal props (plan 0018)
+  blockTypes?: Record<string, BlockType>; // `const Hero: Block = { … }` per variable name (plan 0061)
 }
 
 // Structure of a project (plan 0003). Components are referred to by `${file}#${name}`.

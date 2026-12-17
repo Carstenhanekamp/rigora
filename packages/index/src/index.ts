@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import ignore, { type Ignore } from "ignore";
 import { parseFile, routeOf } from "./parse.ts";
 import { buildComponents } from "./components.ts";
-import { buildStructure } from "./structure.ts";
+import { allCollections, buildStructure } from "./structure.ts";
 import { payloadIssues } from "./payloadChecks.ts";
 
 export { parseFile, routeOf };
@@ -18,7 +18,7 @@ export { payloadIssues } from "./payloadChecks.ts";
 export { diffTables, parsePrisma, payloadTables, payloadTablesOf } from "./datamodel.ts";
 
 // Bump when parseFile's output changes, so old cache rows are thrown away.
-const SCHEMA = 14;
+const SCHEMA = 15;
 const sourceFile = /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/;
 const skipDirs = new Set(["node_modules", "dist", "build", "out", "coverage", "target"]);
 // Hidden folders (.git, .next, .claude/worktrees, ...) and the folders above are never app source.
@@ -232,8 +232,9 @@ export class ProjectIndex {
   }
 
   get collections(): Collection[] {
-    return [...this.files.values()].flatMap((f) => f.collections).sort((a, b) => a.slug.localeCompare(b.slug));
+    return allCollections([...this.files.values()]);
   }
+
 
   structure(): Structure {
     return buildStructure([...this.files.values()], this.tsconfig());

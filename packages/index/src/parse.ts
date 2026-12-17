@@ -1,4 +1,4 @@
-import type { Collection, Component, Field, IndexedFile, PreviewProps, Route } from "@rigora/protocol";
+import type { BlockType, Collection, Component, Field, IndexedFile, PreviewProps, Route } from "@rigora/protocol";
 import { Node, Project, SyntaxKind, type JsxOpeningElement, type ObjectLiteralExpression, type ParameterDeclaration, type SourceFile, type TypeNode } from "ts-morph";
 
 // Syntax only: no type checker, no other files. One in-memory project is reused per process.
@@ -20,6 +20,7 @@ export function parseFile(path: string, text: string): IndexedFile {
       named: namedImportsOf(sf),
       byExport: byExportOf(sf, exports),
       uses: usesOf(sf),
+      ...blockTypesOf(sf),
     };
   } finally {
     project.removeSourceFile(sf);
@@ -241,6 +242,18 @@ export function fieldsOf(items: Node[]): Field[] {
     };
     const own = type === "group" || type === "array" ? fieldsOf(inner(f)) : [];
     if (own.length) field.fields = own;
+    if (type === "blocks") {
+      const blocks: BlockType[] = [];
+      const refs: string[] = [];
+      for (const b of arrayProp(f, "blocks")) {
+        const obj = Node.isObjectLiteralExpression(b) ? b : Node.isIdentifier(b) ? objectOf(b.getSourceFile().getVariableDeclaration(b.getText())?.getInitializer()) : undefined;
+        const one = obj && blockOf(obj);
+        if (one) blocks.push(one);
+        else if (Node.isIdentifier(b)) refs.push(b.getText());
+      }
+      if (blocks.length) field.blocks = blocks;
+      if (refs.length) field.blockRefs = refs;
+    }
     return [Object.fromEntries(Object.entries(field).filter(([, v]) => v !== undefined)) as Field];
   });
 }
@@ -295,6 +308,34 @@ function labelOf(obj: ObjectLiteralExpression): string | undefined {
   if (literal(init)) return literal(init)!.trim() || undefined;
   if (!Node.isObjectLiteralExpression(init)) return undefined;
   return (stringProp(init, "nl") ?? stringProp(init, "en") ?? init.getProperties().map((x) => (Node.isPropertyAssignment(x) ? literal(x.getInitializer()) : undefined)).find(Boolean))?.trim() || undefined;
+}
+
+// A block type: slug, labels.singular (else label) and its fields.
+function blockOf(obj: ObjectLiteralExpression): BlockType | undefined {
+  const slug = stringProp(obj, "slug");
+  if (!slug) return undefined;
+  const labels = obj.getProperty("labels");
+  const labelsObj = Node.isPropertyAssignment(labels) ? labels.getInitializerIfKind(SyntaxKind.ObjectLiteralExpression) : undefined;
+  const singular = labelsObj?.getProperty("singular");
+  const label = (Node.isPropertyAssignment(singular) ? literal(singular.getInitializer())?.trim() : undefined) || labelOf(obj);
+  const fields = fieldsOf(arrayProp(obj, "fields"));
+  return { slug, ...(label ? { label } : {}), ...(fields.length ? { fields } : {}) };
+}
+
+const objectOf = (n: Node | undefined): ObjectLiteralExpression | undefined =>
+  Node.isObjectLiteralExpression(n) ? n : Node.isSatisfiesExpression(n) || Node.isAsExpression(n) ? objectOf(n.getExpression()) : undefined;
+
+// `export const Hero: Block = { … }` (or `satisfies Block`), for blocks fields in other files.
+function blockTypesOf(sf: SourceFile): { blockTypes?: Record<string, BlockType> } {
+  const out: Record<string, BlockType> = {};
+  for (const d of sf.getVariableDeclarations()) {
+    const init = d.getInitializer();
+    const typed = d.getTypeNode()?.getText() === "Block" || (Node.isSatisfiesExpression(init) && init.getTypeNode()?.getText() === "Block");
+    const obj = typed ? objectOf(init) : undefined;
+    const one = obj && blockOf(obj);
+    if (one) out[d.getName()] = one;
+  }
+  return Object.keys(out).length ? { blockTypes: out } : {};
 }
 
 export function arrayProp(obj: ObjectLiteralExpression, key: string): Node[] {

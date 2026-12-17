@@ -1,4 +1,4 @@
-import type { Collection, Component, ComponentInfo, IndexedFile, IndexSummary, PreviewStatus, Route, Structure } from "@rigora/protocol";
+import type { Collection, Component, ComponentInfo, IndexedFile, IndexSummary, Issue, PreviewStatus, Route, Structure } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -9,10 +9,12 @@ import ignore, { type Ignore } from "ignore";
 import { parseFile, routeOf } from "./parse.ts";
 import { buildComponents } from "./components.ts";
 import { buildStructure } from "./structure.ts";
+import { payloadIssues } from "./payloadChecks.ts";
 
 export { parseFile, routeOf };
 export { buildStructure, matchesRoute, resolveImport } from "./structure.ts";
 export { buildComponents } from "./components.ts";
+export { payloadIssues } from "./payloadChecks.ts";
 export { diffTables, parsePrisma, payloadTables, payloadTablesOf } from "./datamodel.ts";
 
 // Bump when parseFile's output changes, so old cache rows are thrown away.
@@ -220,6 +222,13 @@ export class ProjectIndex {
 
   get components(): Component[] {
     return [...this.files.values()].flatMap((f) => f.components).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  // Plan 0063: Payload's rules on the files with a collection or buildConfig, read again on every call (a few files).
+  // The list is taken before the first await, so a caller may close the index right after calling.
+  payloadIssues(): Promise<Issue[]> {
+    const paths = [...this.files.values()].filter((f) => f.collections.length || f.named.payload?.includes("buildConfig")).map((f) => f.path);
+    return Promise.all(paths.map((p) => readFile(join(this.root, ...p.split("/")), "utf8").then((text) => payloadIssues(p, text), () => []))).then((l) => l.flat());
   }
 
   get collections(): Collection[] {

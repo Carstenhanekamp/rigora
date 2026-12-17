@@ -31,3 +31,5 @@ Counts and sample rows come from the project's own Payload REST API with the Con
 ## MCP
 
 `rigora_get_db_schema` gives one line per table; with `table` its fields and rules; with `compare` the differences with that branch. It reads the code only; row counts per collection are in `rigora_content`.
+
+Problems in the Payload config (open write access, a secret in the code, uploads without alt text, content without drafts) are listed on the Issues page, with a link back here. See [Issues](issues.md#payload).

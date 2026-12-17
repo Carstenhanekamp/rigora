@@ -3,7 +3,7 @@ import type { BlogChoice, BlogMedia, Collection, Content, ContentCollection, Con
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { altEditable, headingsOf, line, mediaChoices, mediaDoc } from "./blog.ts";
-import { columnsOf, editable, fieldLabel, humanize, titleField, UPLOAD_MAX } from "./contentFields.ts";
+import { columnsOf, editable, fieldLabel, humanize, pathLabel, titleField, UPLOAD_MAX } from "./contentFields.ts";
 import { payloadCollections, placeOf, type ContentWhere } from "./payloadPlaces.ts";
 
 // Content (plan 0034): the records of every Payload collection in the index, read and saved through Payload's REST
@@ -29,10 +29,10 @@ export async function describe(root: string, c: Collection): Promise<Omit<Conten
   const end = from.search(/\bfields\s*:/);
   const head = end < 0 ? from : from.slice(0, end);
   const str = (key: string) => new RegExp(`\\b${key}\\s*:\\s*["'\`]([^"'\`\\n]+)["'\`]`).exec(head)?.[1];
-  const label = str("plural") ?? humanize(c.slug);
+  const label = str("plural") ?? (c.global ? str("label") : undefined) ?? humanize(c.slug);
   const fields = c.fields.filter((f) => !f.hidden); // Payload's API does not return them
   const title = titleField(fields, str("useAsTitle"));
-  return { slug: c.slug, file: c.file, label, singular: str("singular") ?? label, title, columns: columnsOf(fields, title), fields };
+  return { slug: c.slug, file: c.file, label, singular: str("singular") ?? label, title, columns: columnsOf(fields, title), fields, ...(c.global ? { global: true } : {}), ...(c.drafts ? { drafts: true } : {}) };
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -67,7 +67,8 @@ export async function readContent(root: string, collections: Collection[], where
     const counts = await Promise.all(p.list.map((c) => p.api.of(c.slug).count().catch((e) => (e instanceof PayloadError && e.kind !== "offline" ? undefined : Promise.reject(e)))));
     if (!secret && counts.every((n) => n === undefined)) return { state: "login", url: p.url };
     const described = await Promise.all(p.list.map((c) => describe(root, c)));
-    return { state: "ready", url: p.url, signedIn: !!secret, collections: described.map((c, i) => ({ ...c, count: counts[i] })) };
+    const globals = await Promise.all(collections.filter((c) => c.global).map((c) => describe(root, c))); // one document each: no count
+    return { state: "ready", url: p.url, signedIn: !!secret, collections: [...described.map((c, i) => ({ ...c, count: counts[i] })), ...globals] };
   } catch (error) {
     if (!(error instanceof PayloadError) || error.kind === "api") throw error;
     if (error.kind === "offline") return { state: "offline", url: p.url };
@@ -75,11 +76,22 @@ export async function readContent(root: string, collections: Collection[], where
   }
 }
 
+// A collection's records, or a global as a collection of one document (plan 0059), behind the same calls.
 async function collectionOf(root: string, collections: Collection[], where: ContentWhere, slug: string, secret?: PayloadSecret, http?: Http) {
   const p = await connect(root, collections, where, secret, http);
-  const c = p?.list.find((x) => x.slug === slug);
+  const c = p?.list.find((x) => x.slug === slug) ?? collections.find((x) => x.global && x.slug === slug);
   if (!p || !c) throw new Error(`Geen collectie ${slug}`);
-  return { p, c: await describe(root, c), api: p.api.of(slug) };
+  if (!c.global) return { p, c: await describe(root, c), api: p.api.of(slug) };
+  const g = p.api.global(slug);
+  const get = async (): Promise<PayloadDoc> => ({ ...(await g.get()), id: slug }); // the screen names a global by its slug
+  const api = {
+    get,
+    update: async (_id: string, data: Record<string, unknown>, draft: boolean, unpublish?: boolean): Promise<PayloadDoc> => ({ ...(await g.update(data, draft, unpublish)), id: slug }),
+    create: async (): Promise<PayloadDoc> => Promise.reject(new Error(`${slug} is een global: die bestaat al`)),
+    drafts: async () => "_status" in (await get()),
+    page: async () => Promise.reject(new Error(`${slug} is een global: die heeft geen lijst`)),
+  };
+  return { p, c: await describe(root, c), api };
 }
 
 // One page of 50, newest first, with only the shown fields. search: the title field contains the words.
@@ -90,10 +102,11 @@ export async function readRecords(root: string, collections: Collection[], where
   const r = await api.page({
     page: Math.max(1, Math.floor(Number(q.page) || 1)),
     limit: Math.min(PAGE_SIZE, q.limit ?? PAGE_SIZE),
-    select: [...shown.map((f) => f.name).filter((n) => n !== "id"), "updatedAt"],
+    select: [...shown.map((f) => f.name).filter((n) => n !== "id"), "updatedAt", "_status"], // _status: only a collection with drafts has it
     search: text && c.title !== "id" ? { field: c.title, text } : undefined,
   });
-  return { docs: (r.docs ?? []).map((d) => pick(d, shown)), total: Number(r.totalDocs ?? 0), page: Number(r.page ?? 1), pages: Number(r.totalPages ?? 1) };
+  const docs = r.docs ?? [];
+  return { docs: docs.map((d) => pick(d, shown)), total: Number(r.totalDocs ?? 0), page: Number(r.page ?? 1), pages: Number(r.totalPages ?? 1), ...(docs.some((d) => "_status" in d) ? { drafts: true } : {}) };
 }
 
 // Database (plan 0041): the newest five rows for the table's detail, with the Content screen's fields and login.
@@ -172,15 +185,39 @@ export function cleanValue(f: Field, v: unknown, original?: unknown, headings?: 
   }
 }
 
+// Payload's English messages for a refused field, in the screen's words.
+const DUTCH: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
+  [/^this field is required\.?$/i, "verplicht"],
+  [/^value must be unique\.?$/i, "bestaat al; kies een andere"],
+  [/invalid selection/i, "ongeldige keuze"],
+  [/valid email/i, "geen geldig e-mailadres"],
+  [/at least (\d+) row/i, (m) => `minstens ${m[1]} rijen`],
+  [/no more than (\d+) row/i, (m) => `hoogstens ${m[1]} rijen`],
+  [/less than the min.*? of (-?[\d.]+)/i, (m) => `minstens ${m[1]}`],
+  [/greater than the max.*? of (-?[\d.]+)/i, (m) => `hoogstens ${m[1]}`],
+];
+const dutch = (message: string) => {
+  for (const [re, to] of DUTCH) {
+    const m = re.exec(message.trim());
+    if (m) return typeof to === "string" ? to : to(m);
+  }
+  return message;
+};
+const refused = (fields: Field[]) => (error: unknown): never => {
+  if (error instanceof PayloadError && error.fields) throw new Error(`Payload weigerde: ${error.fields.map((e) => `${pathLabel(fields, e.path)}: ${dutch(e.message)}`).join(" · ")}`);
+  throw error;
+};
+
 // Saves on the user's click: only editable fields, only what changed. base: the record's updatedAt when the edit
 // started; when it changed since (someone saved in Payload's admin), nothing is written. A record that is a draft
 // stays a draft; a published one is saved live, as Payload's admin does. Without id: a new record (a draft when the
-// collection has drafts). Rigora never deletes records.
+// collection has drafts). publish (plan 0059, a click on Publiceren or Offline halen): the record becomes the
+// published version, or a draft that is no longer live. Rigora never deletes records.
 export async function saveRecord(
   root: string,
   collections: Collection[],
   where: ContentWhere,
-  change: { collection: string; id?: string; values: Record<string, unknown>; base?: string },
+  change: { collection: string; id?: string; values: Record<string, unknown>; base?: string; publish?: "publish" | "unpublish" },
   secret?: PayloadSecret,
   http?: Http,
 ): Promise<ContentDoc> {
@@ -189,16 +226,28 @@ export async function saveRecord(
   const values = Object.entries(change.values ?? {});
   for (const [k] of values) if (!fields.has(k)) throw new Error(`${fieldLabel(c.fields.find((f) => f.name === k) ?? { name: k })} kan hier niet worden bewerkt; open het record in Payload`);
   const doc = change.id ? await api.get(change.id) : undefined;
-  if (doc && !doc.updatedAt) throw new Error("Dit record heeft geen wijzigingstijd (timestamps staat uit), dus Rigora kan niet zien of iemand anders het wijzigde. Bewerk het in Payload.");
+  // A global that was never saved answers with its defaults and no updatedAt; Payload creates it on the first save.
+  if (doc && !doc.updatedAt && !(c.global && change.base === undefined)) throw new Error("Dit record heeft geen wijzigingstijd (timestamps staat uit), dus Rigora kan niet zien of iemand anders het wijzigde. Bewerk het in Payload.");
   if (doc && doc.updatedAt !== change.base) throw new Error("Dit record is intussen gewijzigd. Kopieer je wijziging, kies Herstellen en voeg hem opnieuw toe.");
   const headings = await headingsOf(root, c);
   const data: Record<string, unknown> = {};
   for (const [k, v] of values) data[k] = cleanValue(fields.get(k)!, v, doc?.[k], headings);
-  if (!change.id || !doc) return pick(await api.create(data, await api.drafts()), c.fields);
+  const fail = refused(c.fields);
+  if (!change.id || !doc) {
+    const drafts = await api.drafts();
+    if (change.publish && !drafts) throw new Error(`${c.singular} heeft geen concepten: opslaan zet hem al meteen live.`);
+    return pick(await (change.publish === "publish" ? api.create({ ...data, _status: "published" }, false) : api.create(data, drafts)).catch(fail), c.fields);
+  }
   for (const k of Object.keys(data)) if (JSON.stringify(data[k]) === JSON.stringify(doc[k] ?? null)) delete data[k];
+  if (change.publish) {
+    if (!("_status" in doc)) throw new Error(`${c.singular} heeft geen concepten: opslaan zet hem al meteen live.`);
+    // Offline halen as Payload's admin does it: only the status, so an unsaved change is not sent with it.
+    if (change.publish === "unpublish") return pick(await api.update(change.id, { _status: "draft" }, false, true).catch(fail), c.fields);
+    return pick(await api.update(change.id, { ...data, _status: "published" }, false).catch(fail), c.fields);
+  }
   if (!Object.keys(data).length) return pick(doc, c.fields);
   const draft = doc._status === "draft";
-  return pick(await api.update(change.id, draft ? { ...data, _status: "draft" } : data, draft), c.fields);
+  return pick(await api.update(change.id, draft ? { ...data, _status: "draft" } : data, draft).catch(fail), c.fields);
 }
 
 // The collections the project's upload (or relationship) fields point to, also inside groups and rows.
@@ -270,12 +319,17 @@ export function formatContent(c: Content): string {
   if (c.state === "login") return `Payload on ${c.url} shows nothing without a login; sign in once on Rigora's Content or Blog screen.`;
   const width = Math.max(0, ...c.collections.map((x) => x.slug.length)) + 2;
   return [
-    `${c.collections.length} collections in Payload on ${c.url}${c.signedIn ? "" : " (without a login: only what Payload shows anyone)"}. Pass collection for its records.`,
-    ...c.collections.map((x) => `${x.slug.padEnd(width)}${(x.count === undefined ? "no access" : String(x.count)).padEnd(10)} ${x.file}`),
+    `${c.collections.filter((x) => !x.global).length} collections${c.collections.some((x) => x.global) ? ` and ${c.collections.filter((x) => x.global).length} globals` : ""} in Payload on ${c.url}${c.signedIn ? "" : " (without a login: only what Payload shows anyone)"}. Pass collection for its records.`,
+    ...c.collections.map((x) => `${x.slug.padEnd(width)}${(x.global ? "global" : x.count === undefined ? "no access" : String(x.count)).padEnd(10)} ${x.file}`),
   ].join("\n");
 }
 
 const short = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "object" ? (Array.isArray(v) ? `[${v.length}]` : "{…}") : line(v, 80));
+
+// A global: its one document, one line per field.
+export function formatGlobal(c: ContentCollection, d: ContentDoc): string {
+  return [`${c.slug} (global)${d._status === "draft" ? ", a draft that is not live" : ""}, updated ${String(d.updatedAt ?? "").slice(0, 10) || "never"}.`, ...c.fields.filter((f) => f.name in d).map((f) => `${f.name}: ${short(d[f.name])}`)].join("\n");
+}
 
 export function formatRecords(c: ContentCollection, p: ContentPage, search?: string): string {
   if (!p.total) return search ? `No ${c.slug} records match "${line(search, 80)}".` : `${c.slug} has no records yet.`;

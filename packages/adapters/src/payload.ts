@@ -14,10 +14,12 @@ export type PayloadDoc = Record<string, unknown> & { id: string | number; update
 export class PayloadError extends Error {
   kind: "offline" | "auth" | "api";
   status?: number;
-  constructor(message: string, kind: PayloadError["kind"], status?: number) {
+  fields?: { path: string; message: string }[]; // a ValidationError: what Payload refused, per field path
+  constructor(message: string, kind: PayloadError["kind"], status?: number, fields?: PayloadError["fields"]) {
     super(message);
     this.kind = kind;
     this.status = status;
+    if (fields?.length) this.fields = fields;
   }
 }
 
@@ -51,6 +53,11 @@ const SESSION_MS = 5 * 60_000;
 export const publicHost = (host: string) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host) && !/^[\d.]+$/.test(host) && !/(^|\.)(localhost|local|internal|lan|home|arpa)$/i.test(host);
 const IMAGE_MAX = 3 * 1024 * 1024;
 const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/json" };
+// Payload's ValidationError: errors[0].data.errors, each with the field's path and message.
+const fieldErrors = (body: any): { path: string; message: string }[] =>
+  (Array.isArray(body?.errors?.[0]?.data?.errors) ? body.errors[0].data.errors : [])
+    .filter((e: any) => typeof e?.path === "string" && typeof e?.message === "string")
+    .map((e: any) => ({ path: e.path, message: e.message }));
 const firstError = (body: any) => (Array.isArray(body?.errors) ? body.errors.map((e: any) => e?.message).filter(Boolean)[0] : undefined) as string | undefined;
 
 // Which of these collections the Payload behind `get` (a visitor's GET on /api) does not have. Payload 3 leaves a
@@ -129,7 +136,7 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     }
     const body: any = await r.json().catch(() => undefined);
     if (r.status === 401 || r.status === 403) throw new PayloadError(firstError(body) ?? "Payload vraagt om in te loggen", "auth");
-    if (!r.ok || body === undefined) throw new PayloadError(firstError(body) ?? `Payload gaf ${r.status} op /api${path.split("?")[0]}`, "api", r.status);
+    if (!r.ok || body === undefined) throw new PayloadError(firstError(body) ?? `Payload gaf ${r.status} op /api${path.split("?")[0]}`, "api", r.status, fieldErrors(body));
     return body;
   };
   // Any of the project's collections, with the same login (the Content screen).
@@ -163,9 +170,10 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
       // draft: a new document that is not live (a collection with drafts); without, it is saved as is.
       create: async (data: Record<string, unknown>, draft = true): Promise<PayloadDoc> =>
         (await request(`/${c}?depth=0&draft=${draft}`, { method: "POST", body: JSON.stringify(draft ? { ...data, _status: "draft" } : data) })).doc,
-      // draft: saves a new draft version and leaves the published one as it is.
-      update: async (id: string, data: Record<string, unknown>, draft: boolean): Promise<PayloadDoc> =>
-        (await request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=${draft}`, { method: "PATCH", body: JSON.stringify(data) })).doc,
+      // draft: saves a new draft version and leaves the published one as it is. unpublish: Payload's Unpublish (only
+      // the status changes, so the document is not validated again).
+      update: async (id: string, data: Record<string, unknown>, draft: boolean, unpublish?: boolean): Promise<PayloadDoc> =>
+        (await request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=${draft}${unpublish ? "&unpublishAllLocales=true" : ""}`, { method: "PATCH", body: JSON.stringify(data) })).doc,
       // A new file in an upload collection: Payload's multipart form, the other fields as `_payload`.
       upload: async (file: Blob, name: string, data: Record<string, unknown>): Promise<PayloadDoc> => {
         const form = new FormData();
@@ -177,8 +185,16 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
       remove: async (id: string): Promise<void> => void (await request(`/${c}/${encodeURIComponent(id)}?depth=0`, { method: "DELETE" })),
     };
   };
-  // A Payload global at depth 0; draft false: its published version; locale "all": every locale.
-  const global = (slug: string, draft = true, locale?: string): Promise<PayloadDoc> => request(`/globals/${encodeURIComponent(slug)}?depth=0&draft=${draft}${locale ? `&locale=${encodeURIComponent(locale)}` : ""}`);
+  // A global (plan 0059): one document; Payload 3 updates it with a POST and answers { result }. get(false): its
+  // published version; locale "all": every locale (the Media usage scan).
+  const global = (slug: string) => {
+    const g = encodeURIComponent(slug);
+    return {
+      get: (draft = true, locale?: string): Promise<PayloadDoc> => request(`/globals/${g}?depth=0&draft=${draft}${locale ? `&locale=${encodeURIComponent(locale)}` : ""}`),
+      update: async (data: Record<string, unknown>, draft: boolean, unpublish?: boolean): Promise<PayloadDoc> =>
+        (await request(`/globals/${g}?depth=0&draft=${draft}${unpublish ? "&unpublishAllLocales=true" : ""}`, { method: "POST", body: JSON.stringify(data) })).result,
+    };
+  };
   const c = encodeURIComponent(collection);
   const own = of(collection);
   return {

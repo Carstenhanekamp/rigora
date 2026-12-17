@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { activeTools, readMcpConfig } from "./tools.ts";
 import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
-import { formatContent, formatRecords, readContent, readRecords } from "./content.ts";
+import { formatContent, formatGlobal, formatRecords, readContent, readRecord, readRecords } from "./content.ts";
 import { formatMedia, readMediaSummary } from "./media.ts";
 import { blogDraftAnswer, blogSecret, line, formatBlog, formatPost, formatTemplates, readBlog, readPost, readTemplates } from "./blog.ts";
 import { formatHosting, readHosting } from "./hosting.ts";
@@ -463,7 +463,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_content",
     {
       description:
-        "Records of the project's own Payload CMS, read through its running local dev server. Without collection: one line per collection with its record count. With collection (slug): 50 records per page, newest first, one short line each (id, title and up to three fields). With media: the photos of an upload collection (collection, else the first): counts of unused files, files without alt text and large files, then 50 per page (id, file name, size, how often used). Read only. Uses the login from Rigora's Content or Blog screen when there is one, else shows what Payload shows anyone.",
+        "Records of the project's own Payload CMS, read through its running local dev server. Without collection: one line per collection with its record count. With collection (slug): 50 records per page, newest first (a global: its one document), one short line each (id, title and up to three fields). With media: the photos of an upload collection (collection, else the first): counts of unused files, files without alt text and large files, then 50 per page (id, file name, size, how often used). Read only. Uses the login from Rigora's Content or Blog screen when there is one, else shows what Payload shows anyone.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         collection: z.string().optional().describe('Collection slug, for example "customers"'),
@@ -483,6 +483,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         if (!collection || content.state !== "ready") return text(formatContent(content));
         const c = content.collections.find((x) => x.slug === collection);
         if (!c) return text(`No collection ${collection}. Known: ${content.collections.map((x) => x.slug).join(", ")}.`);
+        if (c.global) return text(formatGlobal(c, await readRecord(project.path, collections, "local", { collection, id: collection }, secret)));
         return text(formatRecords(c, await readRecords(project.path, collections, "local", { collection, page, search }, secret), search));
       } catch (error) {
         return failure(new Error(line((error as Error).message, 400))); // Payload's error text is untrusted

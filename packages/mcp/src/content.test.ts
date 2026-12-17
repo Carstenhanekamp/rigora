@@ -90,18 +90,20 @@ it("asks for a login, then lists the collections with counts, labels and title f
   expect(content.collections.map((c) => [c.slug, c.label, c.singular, c.title, c.count, c.columns.map((f) => f.name)])).toEqual([
     ["customers", "Klanten", "Klant", "email", 312, ["name", "invoices", "kind"]],
     ["pages", "Pages", "Pages", "title", 8, []],
+    ["settings", "Settings", "Settings", "id", undefined, []], // a global: one document, no count (plan 0059)
   ]);
   expect(formatContent(content).split("\n")).toEqual([
-    "2 collections in Payload on http://localhost:3005. Pass collection for its records.",
+    "2 collections and 1 globals in Payload on http://localhost:3005. Pass collection for its records.",
     "customers  312        src/collections/Customers.ts",
     "pages      8          src/collections/Pages.ts",
+    "settings   global     src/globals/Settings.ts",
   ]);
 });
 
 it("counts without a login only for MCP, and marks collections it cannot read", async () => {
   const content = await readContent(project(), collections, "local", undefined, fakePayload().http, true);
   if (content.state !== "ready") throw new Error(content.state);
-  expect(content.collections.map((c) => c.count)).toEqual([undefined, 8]);
+  expect(content.collections.map((c) => c.count)).toEqual([undefined, 8, undefined]);
   expect(formatContent(content)).toContain("customers  no access");
 });
 
@@ -124,14 +126,14 @@ it("reads one page of 50 with only the shown fields, and searches the title fiel
   const root = project();
   const { http, calls } = fakePayload();
   const page = await readRecords(root, collections, "local", { collection: "customers", page: 2, search: " bakker " }, secret, http);
-  expect(page).toEqual({ docs: [{ id: 7, updatedAt: "2026-12-01T10:00:00.000Z", _status: "published", email: "info@bakkerij.example", name: "Bakkerij", invoices: 14 }], total: 312, page: 2, pages: 7 });
+  expect(page).toEqual({ docs: [{ id: 7, updatedAt: "2026-12-01T10:00:00.000Z", _status: "published", email: "info@bakkerij.example", name: "Bakkerij", invoices: 14 }], total: 312, page: 2, pages: 7, drafts: true });
   const q = new URL(calls.at(-1)!.url).searchParams;
   expect(Object.fromEntries(q)).toMatchObject({ limit: "50", page: "2", depth: "0", sort: "-updatedAt", "select[email]": "true", "select[name]": "true", "where[email][like]": "bakker" });
   const lines = formatRecords((await readContent(root, collections, "local", secret, http) as any).collections[0], page, "bakker").split("\n");
   expect(lines).toEqual(['customers: 312 records matching "bakker", 51–51 (page 2 of 7), newest first. Fields: id, email, name, invoices, kind, updatedAt.', "7 · info@bakkerij.example · Bakkerij · 14 ·  · 2026-12-01", "Next: page 3."]);
   // A whole record: only the fields from the index, never others Payload sends (here a hash).
   expect(await readRecord(root, collections, "local", { collection: "customers", id: "7" }, secret, http)).not.toHaveProperty("hash");
-  await expect(readRecords(root, collections, "local", { collection: "settings" }, secret, http)).rejects.toThrow("Geen collectie settings");
+  await expect(readRecords(root, collections, "local", { collection: "settings" }, secret, http)).rejects.toThrow("settings is een global: die heeft geen lijst");
 });
 
 it("reads five sample rows without hidden fields, never of an auth collection, only at the login's address", async () => {
@@ -144,7 +146,7 @@ it("reads five sample rows without hidden fields, never of an auth collection, o
   expect(sample.total).toBe(312);
   const q = new URL(calls.at(-1)!.url).searchParams;
   expect(q.get("limit")).toBe("5");
-  expect([...q.keys()].filter((k) => k.startsWith("select["))).toEqual(["select[email]", "select[name]", "select[invoices]", "select[kind]", "select[updatedAt]"]);
+  expect([...q.keys()].filter((k) => k.startsWith("select["))).toEqual(["select[email]", "select[name]", "select[invoices]", "select[kind]", "select[updatedAt]", "select[_status]"]);
   const before = calls.length;
   await expect(readSample(root, own, "local", "users", secret, http)).rejects.toThrow("login-collectie");
   await expect(readSample(root, [{ slug: "users", file: "u.ts", fields: [] }], "local", "users", secret, http)).rejects.toThrow("login-collectie");

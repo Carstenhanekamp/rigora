@@ -75,3 +75,56 @@ export function cellText(f: Field | undefined, v: unknown): string {
   if (typeof v === "object") return f?.type === "richText" ? "Opgemaakte tekst" : "Samengesteld veld";
   return String(v);
 }
+
+// "gallery.1.image" → "Gallery 2 › Image", with the labels of the collection file.
+export function pathLabel(fields: Field[], path: string): string {
+  const out: string[] = [];
+  let level: Field[] | undefined = fields;
+  for (const part of path.split(".")) {
+    if (/^\d+$/.test(part)) {
+      out[out.length - 1] += ` ${Number(part) + 1}`;
+      continue;
+    }
+    const f: Field | undefined = level?.find((x) => x.name === part);
+    out.push(f ? fieldLabel(f) : humanize(part));
+    level = f?.fields;
+  }
+  return out.join(" › ");
+}
+// What Payload would refuse on Opslaan (plan 0059), checked before the save so the form says it at the field.
+// Only the editable fields: the rest cannot be fixed here. Payload checks again, and its answer stays the last word.
+// shortcut: no custom validate functions, unique values or conditions; Payload's answer covers those.
+const empty = (v: unknown) => v == null || v === "" || (Array.isArray(v) && !v.length);
+export function problems(fields: Field[], values: Record<string, unknown>, at = ""): { path: string; message: string }[] {
+  const out: { path: string; message: string }[] = [];
+  for (const f of fields) {
+    // A top-level field missing from values was not shown (no read access): Payload keeps it as it is.
+    if (!editable(f) || (!at && !(f.name in values))) continue;
+    const v = values[f.name];
+    const path = at + f.name;
+    const add = (message: string) => out.push({ path, message });
+    const rows = Array.isArray(v) ? v.length : 0;
+    if (f.type === "group") {
+      out.push(...problems(f.fields ?? [], (v && typeof v === "object" ? v : {}) as Record<string, unknown>, `${path}.`));
+      continue;
+    }
+    if (f.required && !f.filled && f.type !== "checkbox" && empty(v)) {
+      add(f.type === "array" ? "minstens 1 rij" : "verplicht");
+      continue;
+    }
+    if (empty(v)) continue;
+    if (f.minRows !== undefined && rows < f.minRows) add(`minstens ${f.minRows} ${f.type === "array" ? "rijen" : "keuzes"}`);
+    if (f.maxRows !== undefined && rows > f.maxRows) add(`hoogstens ${f.maxRows} ${f.type === "array" ? "rijen" : "keuzes"}`);
+    if (typeof v === "string" && f.minLength !== undefined && v.length < f.minLength) add(`minstens ${f.minLength} tekens`);
+    if (typeof v === "string" && f.maxLength !== undefined && v.length > f.maxLength) add(`hoogstens ${f.maxLength} tekens (nu ${v.length})`);
+    if (f.type === "email" && typeof v === "string" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) add("geen geldig e-mailadres");
+    if (f.type === "number") {
+      const n = Number(String(v).replace(",", ".")); // as cleanValue reads "1,5"
+      if (Number.isNaN(n)) add("geen getal");
+      else if (f.min !== undefined && n < f.min) add(`minstens ${f.min}`);
+      else if (f.max !== undefined && n > f.max) add(`hoogstens ${f.max}`);
+    }
+    if (f.type === "array" && Array.isArray(v)) v.forEach((row, i) => out.push(...problems(f.fields ?? [], (row && typeof row === "object" ? row : {}) as Record<string, unknown>, `${path}.${i}.`)));
+  }
+  return out;
+}

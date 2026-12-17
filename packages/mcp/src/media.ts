@@ -81,7 +81,7 @@ function lexical(node: unknown, media: string, add: (id: unknown) => void): void
 }
 
 // The one place a global is read (Payload's API for globals may change shape).
-const globalDoc = (p: Payload, slug: string, draft: boolean) => p.api.global(slug, draft, "all");
+const globalDoc = (p: Payload, slug: string, draft: boolean) => p.api.global(slug).get(draft, "all");
 
 // Reads every record and global of the project (published version, then draft; every locale; also in the trash) up
 // to `max` records, and notes which use which file of `media`. complete is false when not all could be read: then

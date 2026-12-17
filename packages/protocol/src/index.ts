@@ -45,6 +45,7 @@ export interface Route {
 export interface Field {
   name: string;
   type: string;
+  label?: string; // Payload's label for the field, as a string in the collection file
   relationTo?: string[]; // relationship, upload, or a Prisma model
   options?: string[]; // select, radio, or a Prisma enum
   required?: boolean;

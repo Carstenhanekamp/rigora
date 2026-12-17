@@ -2,15 +2,15 @@ import type { Field } from "@rigora/protocol";
 
 // Field rules of the Content screen (plan 0034). No Node imports: the screen uses these while the user types.
 
-// Field types the form edits (plan 0057): the simple ones, rich text (as Markdown), an upload to one collection, and
-// a group or array whose fields the index knows. Relationships, blocks, json and polymorphic uploads are shown read
-// only, to edit in Payload's admin.
+// Field types the form edits (plans 0057, 0058): the simple ones, rich text (as Markdown), an upload or relationship to
+// one collection, and a group or array whose fields the index knows. Blocks, json and fields that point to more than
+// one collection are shown read only, to edit in Payload's admin.
 const EDITABLE = ["text", "textarea", "number", "checkbox", "select", "date", "email", "richText"];
 // shortcut: a select with hasMany is read only; add a multi-select when a project needs it.
 // Fields that are read only or hidden in the collection config are never edited here either.
 export function editable(f: Field): boolean {
   if (f.readOnly || f.hidden) return false;
-  if (f.type === "upload") return f.relationTo?.length === 1;
+  if (f.type === "upload" || f.type === "relationship") return f.relationTo?.length === 1;
   if (f.type === "group" || f.type === "array") return !!f.fields?.some(editable);
   return EDITABLE.includes(f.type) && !f.list;
 }
@@ -30,6 +30,9 @@ export function humanize(name: string): string {
     .trim();
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
+
+// A field as the form names it: Payload's label, else its name as words.
+export const fieldLabel = (f: { name: string; label?: string }) => f.label ?? humanize(f.name);
 
 // The field shown as a record's name: admin.useAsTitle, else title or name, else the first text field, else the id.
 export function titleField(fields: Field[], useAsTitle?: string): string {

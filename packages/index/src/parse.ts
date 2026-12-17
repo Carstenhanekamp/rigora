@@ -203,7 +203,8 @@ function fieldsOf(items: Node[]): Field[] {
     if (type === "tabs") return arrayProp(f, "tabs").filter(Node.isObjectLiteralExpression).flatMap((t): Field[] => {
         const name = stringProp(t, "name");
         const fields = fieldsOf(inner(t));
-        return name ? [{ name, type: "group", ...(fields.length ? { fields } : {}) }] : fields;
+        const label = labelOf(t);
+        return name ? [{ name, type: "group", ...(label ? { label } : {}), ...(fields.length ? { fields } : {}) }] : fields;
       });
     const name = stringProp(f, "name");
     if (!name) return [];
@@ -220,6 +221,7 @@ function fieldsOf(items: Node[]): Field[] {
     const field: Field = {
       name,
       type,
+      label: labelOf(f),
       relationTo: strings("relationTo"),
       options: optionsOf(f.getProperty("options")),
       required: flag("required"),
@@ -254,6 +256,16 @@ function optionsOf(prop: Node | undefined): string[] | undefined {
   };
   const list = read(Node.isPropertyAssignment(prop) ? prop.getInitializer() : undefined, 0);
   return list?.length ? list : undefined;
+}
+
+// A field's label as the admin shows it: a string, or of a translated label the Dutch one, else English, else the first.
+// shortcut: a label from a function or a constant is not read; the field's name shows then.
+function labelOf(obj: ObjectLiteralExpression): string | undefined {
+  const p = obj.getProperty("label");
+  const init = Node.isPropertyAssignment(p) ? p.getInitializer() : undefined;
+  if (literal(init)) return literal(init)!.trim() || undefined;
+  if (!Node.isObjectLiteralExpression(init)) return undefined;
+  return (stringProp(init, "nl") ?? stringProp(init, "en") ?? init.getProperties().map((x) => (Node.isPropertyAssignment(x) ? literal(x.getInitializer()) : undefined)).find(Boolean))?.trim() || undefined;
 }
 
 function arrayProp(obj: ObjectLiteralExpression, key: string): Node[] {

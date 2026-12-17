@@ -1,9 +1,9 @@
-import { cellText, dateInput, editable, fieldLabel, fromDateInput, gallery, humanize, UPLOAD_MAX } from "@rigora/mcp/content-fields";
-import type { BlogChoice, BlogMedia, BlogRef, Content, ContentCollection, ContentDoc, ContentPage, ContentTarget, Field, IndexStatus, Project } from "@rigora/protocol";
-import { Button, ErrorLine, Panel, PanelSkeleton, PanelState, Switch, TopBar } from "@rigora/ui";
+import { cellText, dateInput, editable, fieldLabel, fromDateInput, gallery, humanize, pathLabel, problems, UPLOAD_MAX } from "@rigora/mcp/content-fields";
+import type { BlogChoice, BlogMedia, BlogRef, Content, ContentCollection, ContentDoc, ContentPage, ContentTarget, Field, IndexStatus, Project, Structure, StructureRoute } from "@rigora/protocol";
+import { Badge, Button, ErrorLine, Panel, PanelSkeleton, PanelState, Switch, TopBar } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Login, MediaPicker, type Secret } from "./Blog.tsx";
+import { Login, MediaPicker, postPath, type Secret } from "./Blog.tsx";
 import { keyName, placeOf, remember, storedLogin, type Target, targetLabel, trusted } from "./payloadPlace.ts";
 import { PlaceSwitch, TrustPlace } from "./PlaceSwitch.tsx";
 import { call } from "./sidecar.ts";
@@ -40,6 +40,8 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   const [record, setRecord] = useState<Load<ContentDoc>>({ state: "loading" });
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
+  const [checked, setChecked] = useState(""); // the record whose problems show at the fields, after a click on Opslaan
+  const [routes, setRoutes] = useState<StructureRoute[]>([]);
   const [, rerender] = useState(0);
   const tickets = useRef({ content: 0, list: 0, record: 0 });
   const ready = index?.state === "ready";
@@ -77,6 +79,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   useEffect(() => {
     if (ready) start();
     else if (index?.state === "error") setLoad({ state: "error", message: index.message });
+    if (ready) call<Structure | null>("structure.get").then((s) => setRoutes(s?.routes ?? []), () => setRoutes([]));
   }, [ready, index?.state]);
 
   const content = load.state === "ready" ? load.value : undefined;
@@ -90,7 +93,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   }, [query]);
 
   const fetchList = () => {
-    if (!col || !login) return;
+    if (!col || !login || col.global) return;
     const mine = ++tickets.current.list;
     setList({ state: "loading" });
     call<ContentPage>("content.list", { ...where(), collection: col.slug, page, search }).then(
@@ -101,7 +104,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   useEffect(fetchList, [col?.slug, page, search, login, target]);
 
   const rows = list.state === "ready" ? list.value.docs : [];
-  const shown = selected ?? (rows[0] ? String(rows[0].id) : undefined);
+  const shown = col?.global ? col.slug : (selected ?? (rows[0] ? String(rows[0].id) : undefined)); // a global is its own one record
   const key = col && shown ? [project.path, target, col.slug, shown].join("\0") : "";
   const draft = edits.get(key);
   const changes = draft?.values ?? {};
@@ -130,15 +133,19 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
     rerender((n) => n + 1);
   };
 
-  // Only on a click; a draft record stays a draft, a published one is saved live.
-  const save = async () => {
-    if (!col || !doc || busy || !dirty) return;
+  const merged = col ? Object.fromEntries(col.fields.map((f) => [f.name, value(f)])) : {};
+  const issues = col && doc ? problems(col.fields, merged) : [];
+  // Only on a click; a draft record stays a draft, a published one is saved live. publish (plan 0059): Publiceren
+  // makes the record live with what is typed; Offline halen only takes it off the site.
+  const save = async (publish?: "publish" | "unpublish") => {
+    if (!col || !doc || busy || (!dirty && !publish)) return;
+    if (publish !== "unpublish" && issues.length) return (setChecked(key), setFailed(`Nog niet opgeslagen: ${issues.length === 1 ? "1 veld klopt" : `${issues.length} velden kloppen`} niet.`));
     setBusy(true);
     setFailed(undefined);
     const mine = tickets.current.record; // another record or place on screen when the answer comes: only the stored edit changes
     try {
-      const isNew = shown === "new";
-      const saved = await call<ContentDoc>("content.save", { ...where(), collection: col.slug, ...(isNew ? {} : { id: shown, base: draft?.base }), values: changes });
+      const isNew = shown === "new"; // base: nothing typed (a publish only) is checked against the version on screen
+      const saved = await call<ContentDoc>("content.save", { ...where(), collection: col.slug, ...(isNew ? {} : { id: shown, base: draft ? draft.base : doc.updatedAt }), values: publish === "unpublish" ? {} : changes, ...(publish ? { publish } : {}) });
       // What was typed during the save stays, from the saved version on.
       const now = edits.get(key)?.values ?? {};
       const typed = Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(changes[k])));
@@ -174,20 +181,46 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
     if (current) await invoke("secret_delete", { name: await keyName(project, current) }).catch((e) => setKeychain(String(e)));
     fetchContent(current!);
   };
-  const open = (id?: string) => current && col && invoke("open_url", { url: `${current.url}/admin/collections/${encodeURIComponent(col.slug)}/${id ? encodeURIComponent(id) : "create"}` }).catch((e) => setFailed(String(e)));
+  const open = (id?: string) =>
+    current &&
+    col &&
+    invoke("open_url", { url: `${current.url}/admin/${col.global ? `globals/${encodeURIComponent(col.slug)}` : `collections/${encodeURIComponent(col.slug)}/${id ? encodeURIComponent(id) : "create"}`}` }).catch((e) => setFailed(String(e)));
 
   const openLarge = (id: string) => (setSelected(id), setLarge(true));
 
   const signedIn = content?.state === "ready" && content.signedIn;
   const on = target === "local" ? "" : ` op ${targetLabel[target].toLowerCase()}`; // a save on a hosted Payload says where
-  const name = !col || !shown ? "" : shown === "new" ? `${col.singular} toevoegen` : (col.title === "id" ? shown : cellText(undefined, value({ name: col.title, type: "text" }))) || "Zonder naam";
+  const name = !col || !shown ? "" : col.global ? col.label : shown === "new" ? `${col.singular} toevoegen` : (col.title === "id" ? shown : cellText(undefined, value({ name: col.title, type: "text" }))) || "Zonder naam";
   const problem = failed ?? keychain;
+  // Drafts: the record has a _status, or (a new one) the collection's rows have one.
+  const drafts = !!doc && ("_status" in doc || (shown === "new" && list.state === "ready" && !!list.value.drafts));
+  const status = doc?._status === "published" ? "Gepubliceerd" : doc?._status === "draft" ? "Concept" : undefined;
+  // Bekijk op site: the page route of the collection with one [param] at the end, filled with the record's slug.
+  const slugOf = typeof doc?.slug === "string" && doc.slug ? doc.slug : undefined;
+  const hasPage = !!col && !col.global && !!postPath(routes, col.slug, "x");
+  const sitePage = col && hasPage ? postPath(routes, col.slug, slugOf) : undefined;
   const actions = (
     <>
-      <Button variant="primary" isDisabled={!dirty || busy} onPress={save}>
-        Opslaan{on}
+      <Button variant="primary" isDisabled={!dirty || busy} onPress={() => save()}>
+        {drafts && doc?._status !== "published" ? "Concept opslaan" : "Opslaan"}
+        {on}
       </Button>
+      {drafts && doc?._status !== "published" && (
+        <Button isDisabled={busy} onPress={() => save("publish")}>
+          Publiceren{on}
+        </Button>
+      )}
+      {drafts && doc?._status === "published" && (
+        <Button variant="ghost" isDisabled={busy || dirty} onPress={() => save("unpublish")}>
+          Offline halen{on}
+        </Button>
+      )}
       {dirty && shown !== "new" && <Button onPress={restore}>Herstellen</Button>}
+      {hasPage && shown !== "new" && (
+        <Button isDisabled={!sitePage} onPress={() => current && sitePage && invoke("open_url", { url: `${current.url}${sitePage}` }).catch((e) => setFailed(String(e)))}>
+          Bekijk op site
+        </Button>
+      )}
       <Button onPress={() => open(shown === "new" ? undefined : shown)}>Open in Payload</Button>
     </>
   );
@@ -200,7 +233,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
             Afmelden
           </Button>
         )}
-        {signedIn && col && (
+        {signedIn && col && !col.global && (
           <Button variant="primary" onPress={() => openLarge("new")}>
             {col.singular} toevoegen{on}
           </Button>
@@ -259,22 +292,31 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
       ) : (
         <div className="flex min-h-0 flex-1 items-start gap-3">
           <nav aria-label="Collections" className="flex w-[200px] shrink-0 flex-col gap-0.5">
-            <div className="px-2.5 pb-1.5 text-(length:--text-sm) text-fg-2">Collections</div>
-            {collections.map((c) => (
-              <button
-                key={c.slug}
-                type="button"
-                aria-current={c.slug === col?.slug ? "true" : undefined}
-                onClick={() => (setSlug(c.slug), setSelected(undefined), setLarge(false), setPage(1), setQuery(""), setSearch(""))}
-                className={`flex items-center justify-between rounded-(--radius-sm) px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${c.slug === col?.slug ? "bg-surface-hover font-medium" : "hover:bg-surface"}`}
-              >
-                <span className="min-w-0 truncate">{c.label}</span>
-                <span className="text-(length:--text-sm) text-fg-2 tabular-nums">{count(c.count)}</span>
-              </button>
-            ))}
+            {(["Collections", "Globals"] as const).map((group) => {
+              const items = collections.filter((c) => !!c.global === (group === "Globals"));
+              return (
+                items.length > 0 && (
+                  <div key={group} className="flex flex-col gap-0.5 pb-3">
+                    <div className="px-2.5 pb-1.5 text-(length:--text-sm) text-fg-2">{group}</div>
+                    {items.map((c) => (
+                      <button
+                        key={c.slug}
+                        type="button"
+                        aria-current={c.slug === col?.slug ? "true" : undefined}
+                        onClick={() => (setSlug(c.slug), setSelected(undefined), setLarge(false), setPage(1), setQuery(""), setSearch(""))}
+                        className={`flex items-center justify-between rounded-(--radius-sm) px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${c.slug === col?.slug ? "bg-surface-hover font-medium" : "hover:bg-surface"}`}
+                      >
+                        <span className="min-w-0 truncate">{c.label}</span>
+                        {!c.global && <span className="text-(length:--text-sm) text-fg-2 tabular-nums">{count(c.count)}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )
+              );
+            })}
           </nav>
 
-          {col && !(large && shown) && (
+          {col && !col.global && !(large && shown) && (
             <section aria-label={col.label} className={`${card} flex min-w-0 flex-1 flex-col overflow-hidden`}>
               <div className="flex items-center justify-between gap-2 px-3.5 pt-3 pb-1.5">
                 <h2 className="m-0 text-(length:--text-ui) font-semibold">{col.label}</h2>
@@ -313,7 +355,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                     <table className="w-full min-w-[520px] border-collapse text-left">
                       <thead>
                         <tr className="text-(length:--text-sm) text-fg-2">
-                          <th scope="col" className="px-3.5 py-2 font-medium">
+                          <th scope="col" className="w-2/5 px-3.5 py-2 font-medium">
                             {col.title === "id" ? "ID" : fieldLabel(col.fields.find((f) => f.name === col.title) ?? { name: col.title })}
                           </th>
                           {col.columns.map((f) => (
@@ -321,6 +363,11 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                               {fieldLabel(f)}
                             </th>
                           ))}
+                          {list.state === "ready" && list.value.drafts && (
+                            <th scope="col" className="px-3.5 py-2 font-medium">
+                              Status
+                            </th>
+                          )}
                           <th scope="col" className="px-3.5 py-2 font-medium">
                             Gewijzigd
                           </th>
@@ -343,6 +390,9 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                                   {cellText(f, d[f.name])}
                                 </td>
                               ))}
+                              {list.state === "ready" && list.value.drafts && (
+                                <td className="px-3.5 py-2 whitespace-nowrap">{d._status === "published" ? <Badge tone="live">Gepubliceerd</Badge> : d._status === "draft" ? <Badge>Concept</Badge> : null}</td>
+                              )}
                               <td className="px-3.5 py-2 whitespace-nowrap text-fg-2 tabular-nums">{day(d.updatedAt)}</td>
                             </tr>
                           );
@@ -368,14 +418,23 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
             </section>
           )}
 
-          {col && shown && (large || shown === "new" || rows.length > 0) && (
-            <section aria-label={`${col.singular} bewerken`} className={`${card} flex flex-col ${large ? "min-w-0 flex-1" : "w-[300px] shrink-0 gap-3 p-4"}`}>
-              {large ? (
+          {col && shown && (large || col.global || shown === "new" || rows.length > 0) && (
+            <section aria-label={`${col.singular} bewerken`} className={`${card} flex flex-col ${large || col.global ? "min-w-0 flex-1" : "w-[300px] shrink-0 gap-3 p-4"}`}>
+              {large || col.global ? (
                 <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-t-(--radius-md) border-b border-line bg-bg px-3.5 py-2.5">
-                  <Button autoFocus variant="ghost" onPress={() => (setLarge(false), shown === "new" && !dirty && setSelected(undefined))}>
-                    ‹ {col.label}
-                  </Button>
-                  <h2 className="m-0 min-w-40 flex-1 truncate text-(length:--text-md) font-semibold tracking-tight">{name}</h2>
+                  {!col.global && (
+                    <Button autoFocus variant="ghost" onPress={() => (setLarge(false), shown === "new" && !dirty && setSelected(undefined))}>
+                      ‹ {col.label}
+                    </Button>
+                  )}
+                  <h2 className={`m-0 min-w-40 flex-1 truncate text-(length:--text-md) font-semibold tracking-tight ${col.global ? "pl-1" : ""}`}>
+                    {name}
+                    {status && (
+                      <span className="ml-2 align-middle">
+                        <Badge tone={status === "Gepubliceerd" ? "live" : "neutral"}>{status}</Badge>
+                      </span>
+                    )}
+                  </h2>
                   {doc && actions}
                   {doc && problem && <ErrorLine className="w-full">{problem}</ErrorLine>}
                 </div>
@@ -388,6 +447,11 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                     </Button>
                   </div>
                   <h2 className="m-0 mt-0.5 truncate text-(length:--text-md) font-semibold tracking-tight">{name}</h2>
+                  {status && (
+                    <div className="mt-1">
+                      <Badge tone={status === "Gepubliceerd" ? "live" : "neutral"}>{status}</Badge>
+                    </div>
+                  )}
                 </div>
               )}
               {record.state === "loading" ? (
@@ -398,17 +462,25 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
                 </PanelState>
               ) : (
                 <>
-                  <div className={large ? "@container p-5" : undefined}>
-                    <div className={large ? "mx-auto grid max-w-[960px] gap-x-5 gap-y-4 @2xl:grid-cols-2" : "flex flex-col gap-3"}>
-                      {col.fields.map((f) => (
-                        <div key={f.name} className={large && (wide.includes(f.type) || (f.type === "upload" && f.list) || f.name === col.title) ? "@2xl:col-span-2" : undefined}>
-                          <FieldInput field={f} value={value(f)} old={doc?.[f.name]} rows={large ? 6 : 3} media={{ access: where(), on }} onChange={(v) => edit(f.name, v)} />
-                        </div>
-                      ))}
+                  <div className={large || col.global ? "@container p-5" : undefined}>
+                    <div className={large || col.global ? "mx-auto grid max-w-[960px] gap-x-5 gap-y-4 @2xl:grid-cols-2" : "flex flex-col gap-3"}>
+                      {col.fields.map((f) => {
+                        const own = checked === key ? issues.filter((p) => p.path === f.name || p.path.startsWith(`${f.name}.`)) : [];
+                        return (
+                          <div key={f.name} className={(large || col.global) && (wide.includes(f.type) || (f.type === "upload" && f.list) || f.name === col.title) ? "@2xl:col-span-2" : undefined}>
+                            <FieldInput field={f} value={value(f)} old={doc?.[f.name]} rows={large || col.global ? 6 : 3} media={{ access: where(), on }} onChange={(v) => edit(f.name, v)} />
+                            {own.map((p) => (
+                              <p key={p.path} className="m-0 mt-1 text-(length:--text-sm) text-error-fg">
+                                {p.path === f.name ? p.message : `${pathLabel(col.fields, p.path)}: ${p.message}`}
+                              </p>
+                            ))}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
-                  {!large && problem && <ErrorLine>{problem}</ErrorLine>}
-                  {!large && <div className="flex flex-wrap gap-2">{actions}</div>}
+                  {!large && !col.global && problem && <ErrorLine>{problem}</ErrorLine>}
+                  {!large && !col.global && <div className="flex flex-wrap gap-2">{actions}</div>}
                 </>
               )}
             </section>
@@ -425,7 +497,7 @@ type Media = { access: object & { url?: string }; on: string }; // the place and
 
 // One field of the form (plan 0057): simple types, rich text as Markdown, photos, galleries, groups and lists.
 // Relationships, blocks, json and uploads to more than one collection are shown read only and edited in Payload.
-// shortcut: no localized values, conditions or field validation here; Payload's own validation answers on Opslaan.
+// shortcut: no localized values or conditions here; problems() checks the simple limits, Payload the rest on Opslaan.
 function FieldInput({ field: f, value, old, rows, media, onChange }: { field: Field; value: unknown; old: unknown; rows: number; media: Media; onChange: (v: unknown) => void }) {
   const name = fieldLabel(f);
   const text = typeof value === "string" || typeof value === "number" ? String(value) : "";

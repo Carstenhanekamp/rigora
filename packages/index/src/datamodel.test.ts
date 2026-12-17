@@ -65,7 +65,8 @@ export const Invoices: CollectionConfig = {
     { name: "status", type: "select", options: ["concept", { label: "Open", value: "open" }] },
     { type: "tabs", tabs: [{ label: "Extra", fields: [{ name: "note", type: "textarea" }] }, { name: "meta", fields: [] }] },
     { name: "story", type: "group", label: "Het verhaal", fields: [{ type: "row", fields: [{ name: "heading", type: "text", label: { en: "Heading", nl: "Kop" } }] }, { name: "body", type: "richText", label: false }] },
-    { name: "gallery", type: "array", fields: [{ name: "image", type: "upload", relationTo: "media", required: true }] },
+    { name: "gallery", type: "array", maxRows: 4, fields: [{ name: "image", type: "upload", relationTo: "media", required: true }] },
+    { name: "slug", type: "text", required: true, hooks: { beforeValidate: [] }, maxLength: 60 },
     { type: "tabs", tabs: [{ name: "seo", fields: [{ name: "title", type: "text" }] }] },
   ],
 };`,
@@ -79,7 +80,8 @@ export const Invoices: CollectionConfig = {
       { name: "note", type: "textarea" },
       { name: "meta", type: "group" },
       { name: "story", type: "group", label: "Het verhaal", fields: [{ name: "heading", type: "text", label: "Kop" }, { name: "body", type: "richText" }] },
-      { name: "gallery", type: "array", fields: [{ name: "image", type: "upload", relationTo: ["media"], required: true }] },
+      { name: "gallery", type: "array", maxRows: 4, fields: [{ name: "image", type: "upload", relationTo: ["media"], required: true }] },
+      { name: "slug", type: "text", required: true, filled: true, maxLength: 60 },
       { name: "seo", type: "group", fields: [{ name: "title", type: "text" }] },
     ]);
   });

@@ -1,5 +1,5 @@
 import { PayloadError, type Http, type PayloadDoc, type PayloadSecret } from "@rigora/adapters";
-import type { BlogMedia, Collection, Field, MediaFile, MediaPage, MediaUse } from "@rigora/protocol";
+import type { BlogMedia, Collection, Field, MediaFile, MediaPage, MediaUsage, MediaUse } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { altEditable, line, mediaDoc, mediaFrom, saveAltOn, type MediaApi } from "./blog.ts";
 import { connect, describe, targets } from "./content.ts";
@@ -41,79 +41,96 @@ const SIMPLE = new Set(["text", "textarea", "number", "checkbox", "select", "dat
 // Keys Payload adds itself; their values are never links.
 const SYSTEM = new Set(["id", "createdAt", "updatedAt", "_status", "blockType", "blockName", "globalType", "loginAttempts", "lockUntil", "sessions"]);
 
-// Calls add with every id of `media` a record (at depth 0) refers to. Fields the index knows are read by their type;
-// anything else (blocks, json, fields from a plugin or a helper function the index does not see) counts every id-like
-// value in it, so a photo is rather marked as used once too often than deleted while a page shows it.
-export function refs(fields: Field[] | undefined, doc: unknown, media: string, add: (id: unknown) => void): void {
-  if (!fields || !isObject(doc)) return loose(doc, media, add);
+// Calls add with every id of `media` a record (at depth 0, every locale) refers to. Fields the index knows are read by
+// their type; anything else (blocks, json, fields from a plugin or a helper function the index does not see) counts
+// every id-like value in it, so a photo is rather marked as used once too often than deleted while a page shows it.
+// strict (the upload collections' own documents, whose numbers are sizes): only known link and rich text fields.
+// A localized field comes as an object per locale ({ en: 5, nl: 6 }); every locale counts.
+export function refs(fields: Field[] | undefined, doc: unknown, media: string, add: (id: unknown) => void, strict = false): void {
+  if (!fields || !isObject(doc)) return strict ? undefined : loose(doc, media, add);
   const known = new Map(fields.map((f) => [f.name, f]));
   for (const [k, v] of Object.entries(doc)) {
     const f = known.get(k);
     if (SYSTEM.has(k) || v == null || (f && SIMPLE.has(f.type))) continue;
-    if (!f) loose(v, media, add);
-    else if ((f.type === "upload" || f.type === "relationship") && f.relationTo?.length === 1) {
-      if (f.relationTo[0] === media) for (const x of Array.isArray(v) ? v : [v]) add(idOf(x));
-    } else if (f.type === "group" && f.fields) refs(f.fields, v, media, add);
-    else if (f.type === "array" && f.fields && Array.isArray(v)) for (const row of v) refs(f.fields, row, media, add);
-    else loose(v, media, add); // rich text, blocks, json, links to more than one collection
+    if (!f) {
+      if (!strict) loose(v, media, add);
+      else if (typeof v === "object") refs(fields, v, media, add, strict); // a group per locale, or nested data
+    } else if (f.type === "upload" || f.type === "relationship") {
+      // A literal id only for a field that may point here (or whose relationTo the index could not read). An object
+      // is { relationTo, value } (relationTo as an array, also of one) or a value per locale.
+      const here = !f.relationTo?.length || f.relationTo.includes(media);
+      for (const x of Array.isArray(v) ? v : [v]) (typeof x === "object" ? loose(x, media, add) : here && add(x));
+    } else if (f.type === "group" && f.fields) refs(f.fields, v, media, add, strict);
+    else if (f.type === "array" && f.fields) for (const rows of Array.isArray(v) ? [v] : isObject(v) ? Object.values(v) : []) for (const row of Array.isArray(rows) ? rows : []) refs(f.fields, row, media, add, strict);
+    else if (!strict || f.type === "richText") loose(v, media, add); // rich text, blocks, json, links to more than one collection
   }
 }
 function loose(v: unknown, media: string, add: (id: unknown) => void): void {
   if (Array.isArray(v)) return v.forEach((x) => loose(x, media, add));
   if (!isObject(v)) return add(v);
   if (isObject(v.root)) return lexical(v.root, media, add);
-  if (typeof v.relationTo === "string" && "value" in v) return void (v.relationTo === media && add(idOf(v.value))); // { relationTo, value }
+  if (typeof v.relationTo === "string" && "value" in v) return void (v.relationTo === media && (isObject(v.value) ? add(v.value.id) : add(v.value))); // { relationTo, value }
   for (const [k, x] of Object.entries(v)) if (!SYSTEM.has(k)) loose(x, media, add);
 }
-// Lexical: upload nodes ({ type: "upload", relationTo, value }), and the fields of blocks and links in the text.
+// Lexical: upload nodes ({ type: "upload", relationTo, value }), and the fields of uploads, blocks and links in the text.
 function lexical(node: unknown, media: string, add: (id: unknown) => void): void {
   if (!isObject(node)) return;
-  if ((node.type === "upload" || node.type === "relationship") && typeof node.relationTo === "string") return void (node.relationTo === media && add(idOf(node.value)));
+  if ((node.type === "upload" || node.type === "relationship") && node.relationTo === media) add(idOf(node.value));
   if (isObject(node.fields)) loose(node.fields, media, add);
   if (Array.isArray(node.children)) for (const c of node.children) lexical(c, media, add);
 }
 
-// Reads every record (draft and published version) and global of the project, up to `max`, and notes which use
-// which file of `media`. complete is false when not all could be read: then "not used" is not certain.
-// shortcut: older versions in a record's history are not read; restoring one may bring back a deleted photo's link.
+// The one place a global is read (Payload's API for globals may change shape).
+const globalDoc = (p: Payload, slug: string, draft: boolean) => p.api.global(slug, draft, "all");
+
+// Reads every record and global of the project (published version, then draft; every locale; also in the trash) up
+// to `max` records, and notes which use which file of `media`. complete is false when not all could be read: then
+// "not used" is not certain.
+// shortcut: older versions in a record's history, hidden fields and records the login may not read are not seen;
+// restoring an old version may bring back a link to a deleted photo.
+// Not `select`: it would leave out the fields the index does not know, which are read loosely here.
 export async function scanUsage(root: string, p: Payload, collections: Collection[], media: string, max = SCAN_MAX): Promise<Scan> {
   const used: Uses = new Map();
-  let checked = 0;
+  const seen = new Set<string>(); // records read, counted once over both versions
   let complete = true;
   const unread = (e: unknown) => (e instanceof PayloadError && e.kind !== "offline" ? ((complete = false), undefined) : Promise.reject(e));
   const uploads = new Set(collections.flatMap((c) => targets(c.fields)));
   for (const c of collections) {
-    if (uploads.has(c.slug)) continue; // file documents: their numbers are sizes, not links
+    const strict = uploads.has(c.slug); // file documents: their numbers are sizes, not links
     const title = c.global ? "id" : (await describe(root, c)).title;
-    const note = (d: PayloadDoc) =>
-      refs(c.fields, d, media, (v) => {
-        if (!((typeof v === "number" && Number.isSafeInteger(v)) || (typeof v === "string" && /^[\w-]{1,64}$/.test(v)))) return;
-        const uses = used.get(String(v)) ?? new Map<string, MediaUse>();
-        used.set(String(v), uses);
-        uses.set(`${c.slug}\0${String(d.id ?? "")}`, c.global ? { collection: c.slug, title: humanize(c.slug) } : { collection: c.slug, id: d.id, title: line(title !== "id" && d[title] ? d[title] : `#${d.id}`, 80) });
-      });
-    // The draft, and when the record has drafts also the published version: both can show a photo.
-    for (const draft of [true, false]) {
-      let drafts = false;
+    const note = (d: PayloadDoc) => {
+      const key = `${c.slug}\0${String(d.id ?? "")}`;
+      seen.add(key);
+      refs(
+        c.fields,
+        d,
+        media,
+        (v) => {
+          if (!((typeof v === "number" && Number.isSafeInteger(v)) || (typeof v === "string" && /^[\w-]{1,64}$/.test(v)))) return;
+          const uses = used.get(String(v)) ?? new Map<string, MediaUse>();
+          used.set(String(v), uses);
+          const t = isObject(d[title]) ? Object.values(d[title] as object)[0] : d[title]; // a localized title: its first locale
+          uses.set(key, c.global ? { collection: c.slug, title: humanize(c.slug) } : { collection: c.slug, id: d.id, title: line(title !== "id" && t && typeof t !== "object" ? t : `#${d.id}`, 80) });
+        },
+        strict,
+      );
+    };
+    // The published version, then the draft: both can show a photo, also when drafts were switched on later.
+    for (const draft of [false, true]) {
       if (c.global) {
-        if (checked >= max) complete = false;
-        const d = checked < max ? await p.api.global(c.slug, draft).catch(unread) : undefined;
-        if (d) (checked++, note(d), (drafts = "_status" in d));
-      } else
-        for (let page = 1; ; page++) {
-          if (checked >= max) {
-            complete = false;
-            break;
-          }
-          const r = await p.api.of(c.slug).page({ page, limit: SCAN_PAGE, select: [], draft }).catch(unread);
-          for (const d of r?.docs ?? []) (note(d), (drafts ||= "_status" in d));
-          checked += r?.docs?.length ?? 0;
-          if (!r?.docs?.length || page >= Number(r.totalPages ?? 1)) break;
-        }
-      if (!drafts) break;
+        const d = await globalDoc(p, c.slug, draft).catch(unread);
+        if (d) note(d);
+        continue;
+      }
+      for (let page = 1; ; page++) {
+        const r = await p.api.of(c.slug).page({ page, limit: SCAN_PAGE, select: [], draft, sort: "id", locale: "all", trash: true }).catch(unread);
+        for (const d of r?.docs ?? []) note(d);
+        if (!r?.docs?.length || page >= Number(r.totalPages ?? 1)) break;
+        if (seen.size >= max) return { used, complete: false, checked: seen.size };
+      }
     }
   }
-  return { used, complete, checked };
+  return { used, complete, checked: seen.size };
 }
 
 // A usage check per place, login and media collection is kept a minute, so paging and searching do not read every
@@ -130,27 +147,28 @@ function usage(root: string, p: Payload, collections: Collection[], media: strin
   return scan;
 }
 
-const fileOf = (b: BlogMedia, scan: Scan): MediaFile => ({ ...b, large: isLarge(b), uses: [...(scan.used.get(String(b.id))?.values() ?? [])].slice(0, 50) });
-
-// One page of files, newest first, or those whose file name contains the words; each with its thumbnail and uses.
-// fresh: check the usage again instead of the one of the last minute.
-export async function readLibrary(
-  root: string,
-  collections: Collection[],
-  where: ContentWhere,
-  q: { collection?: string; page?: number; search?: string; fresh?: boolean },
-  secret?: PayloadSecret,
-  http?: Http,
-): Promise<MediaPage> {
-  const { p, slugs, slug, m } = await library(root, collections, where, q.collection, secret, http);
-  if (!m || !slug) return { collections: [], collection: "", alt: false, docs: [], total: 0, page: 1, pages: 1, complete: true, checked: 0 };
+// One page of files, newest first, or those whose file name contains the words; each with its thumbnail. The usage
+// comes from readUsage, so the grid shows before every record is read.
+export async function readLibrary(root: string, collections: Collection[], where: ContentWhere, q: { collection?: string; page?: number; search?: string }, secret?: PayloadSecret, http?: Http): Promise<MediaPage> {
+  const { slugs, slug, m } = await library(root, collections, where, q.collection, secret, http);
+  if (!m || !slug) return { collections: [], collection: "", alt: false, docs: [], total: 0, page: 1, pages: 1 };
   const text = q.search?.trim().slice(0, 100);
-  const [r, scan] = await Promise.all([
-    m.docs.page({ page: Math.max(1, Math.floor(Number(q.page) || 1)), limit: MEDIA_PAGE, select: [], search: text ? { field: "filename", text } : undefined, sort: "-createdAt" }),
-    usage(root, p, collections, slug, !!q.fresh, secret, http),
-  ]);
-  const docs = await Promise.all((r.docs ?? []).map(async (d) => fileOf(await mediaFrom(m, d), scan)));
-  return { collections: slugs, collection: slug, alt: m.alt, docs, total: Number(r.totalDocs ?? 0), page: Number(r.page ?? 1), pages: Number(r.totalPages ?? 1), complete: scan.complete, checked: scan.checked };
+  const r = await m.docs.page({ page: Math.max(1, Math.floor(Number(q.page) || 1)), limit: MEDIA_PAGE, select: [], search: text ? { field: "filename", text } : undefined, sort: "-createdAt" });
+  const docs = await Promise.all(
+    (r.docs ?? []).map(async (d): Promise<MediaFile> => {
+      const b = await mediaFrom(m, d);
+      return { ...b, large: isLarge(b) };
+    }),
+  );
+  return { collections: slugs, collection: slug, alt: m.alt, docs, total: Number(r.totalDocs ?? 0), page: Number(r.page ?? 1), pages: Number(r.totalPages ?? 1) };
+}
+
+// Where these files are used, from the check of the last minute; fresh: check again (Vernieuwen).
+export async function readUsage(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; ids: unknown; fresh?: boolean }, secret?: PayloadSecret, http?: Http): Promise<MediaUsage> {
+  const { p, slug } = await one(root, collections, where, q.collection, secret, http);
+  const scan = await usage(root, p, collections, slug, !!q.fresh, secret, http);
+  const ids = (Array.isArray(q.ids) ? q.ids : []).slice(0, 100).map(String);
+  return { uses: Object.fromEntries(ids.map((id) => [id, [...(scan.used.get(id)?.values() ?? [])].slice(0, 50)])), complete: scan.complete, checked: scan.checked };
 }
 
 // The detail: a larger preview of one file.
@@ -160,7 +178,7 @@ export async function readMediaFile(root: string, collections: Collection[], whe
 
 // Alt-tekst opslaan: on the file itself, with its own updatedAt check (as the Blog's featured image).
 export async function saveMediaAlt(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; id: string; alt: unknown; base: unknown }, secret?: PayloadSecret, http?: Http): Promise<BlogMedia> {
-  return saveAltOn((await one(root, collections, where, q.collection, secret, http)).m, q.id, { alt: q.alt, base: q.base }, true);
+  return saveAltOn((await one(root, collections, where, q.collection, secret, http)).m, q.id, { alt: q.alt, base: q.base }, true, "de foto");
 }
 
 // Verwijderen, only after the user confirmed it (decision 0090): the usage is checked again right before, without the

@@ -179,7 +179,7 @@ it("reads the featured image with its thumbnail only from the same Payload", asy
 it("saves the alt text on the media doc with its own conflict check", async () => {
   const root = project();
   const { http, calls } = fakePayload();
-  await expect(saveAlt(root, collections, "5", { alt: "Team", base: "2026-01-01T00:00:00.000Z" }, secret, http)).rejects.toThrow("intussen gewijzigd");
+  await expect(saveAlt(root, collections, "5", { alt: "Team", base: "2026-01-01T00:00:00.000Z" }, secret, http)).rejects.toThrow("open de post opnieuw");
   expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   const saved = await saveAlt(root, collections, "5", { alt: "Ons team op kantoor", base: "2026-12-01T10:00:00.000Z" }, secret, http);
   expect(calls.find((c) => c.method === "PATCH")).toMatchObject({ url: "http://localhost:3005/api/media/5?depth=0&draft=false", body: { alt: "Ons team op kantoor" } });

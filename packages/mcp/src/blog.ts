@@ -258,12 +258,13 @@ export const saveAlt = async (root: string, collections: Collection[], id: strin
   saveAltOn(await media(root, collections, secret, http, where), id, change);
 
 // The alt text on any media collection (the Blog's featured image, the media library).
-export async function saveAltOn(m: MediaApi, id: string, change: { alt: unknown; base: unknown }, big = false): Promise<BlogMedia> {
+// reopen: what to open again after someone else's change ("de post" on Blog, "de foto" on Media).
+export async function saveAltOn(m: MediaApi, id: string, change: { alt: unknown; base: unknown }, big = false, reopen = "de post"): Promise<BlogMedia> {
   if (!m.alt) throw new Error("De media-collectie heeft geen bewerkbaar alt-veld; bewerk het in Payload");
   if (typeof change.alt !== "string" || change.alt.length > 1000) throw new Error("Alt-tekst: geen geldige waarde");
   const d = await m.docs.get(id);
   if (!d.updatedAt) throw new Error("Deze foto heeft geen wijzigingstijd, dus Rigora kan niet zien of iemand anders hem wijzigde. Bewerk hem in Payload.");
-  if (d.updatedAt !== change.base) throw new Error("Deze foto is intussen gewijzigd. Kopieer je alt-tekst en open de foto opnieuw.");
+  if (d.updatedAt !== change.base) throw new Error(`Deze foto is intussen gewijzigd. Kopieer je alt-tekst en open ${reopen} opnieuw.`);
   if (d.alt !== change.alt) await m.docs.update(id, { alt: change.alt }, false);
   return mediaDoc(m, id, big);
 }

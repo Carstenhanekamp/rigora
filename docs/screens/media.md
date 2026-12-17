@@ -5,6 +5,7 @@ The photos of the project's own Payload: every file of its upload collections, w
 ## The screen
 
 - **Foto's**: 24 per page, newest first, with the thumbnail, the file name and the size in pixels. Search looks in the file name. With more than one upload collection (collections an upload field of the project points to), a switch picks one.
+- The grid shows first; *Niet gebruikt* and *Gebruikt in* follow when Rigora has read the records. **Vernieuwen** reads them again.
 - **Niet gebruikt**: no record or global of the project refers to the photo. **Groot**: the file is over 1 MB or wider than 3000 px; such a photo makes pages slow.
 - **Niet alles nagekeken** (top of the grid): Rigora could not read every record, because there are more than 2,000 or because your account may not read a collection. *Niet gebruikt* is then not certain, and *Verwijderen* is not offered.
 - **Detail**: a larger preview, the size in pixels and bytes, the **Alt-tekst** (when the collection has an `alt` text field; *Alt-tekst opslaan* saves it on the photo at once, and not when someone changed the photo in Payload in the meantime), **Gebruikt in** (the records by their title field, with their collection; a global by its name) and *Open in Payload*.
@@ -13,11 +14,12 @@ The photos of the project's own Payload: every file of its upload collections, w
 
 ## How Rigora finds where a photo is used
 
-For every collection and global it reads the records at depth 0, the draft and, for collections with drafts, the published version, 100 at a time and at most 2,000 per check. Upload fields the index knows (also in groups and lists) count by their value; rich text counts its upload nodes. Blocks, json fields, and fields the index does not see (from a plugin such as the SEO plugin's `meta.image`, or from a helper function) count every id-like value in them, so a photo is rather marked as used once too often than deleted while a page shows it. A check is kept for a minute while you page and search; opening the screen or switching place checks again.
+For every collection and global it reads the records at depth 0: the published version and then the draft (also when drafts were switched on later), every locale, and records in the trash, 100 at a time and at most 2,000 records per check (a record counts once for both versions). Upload fields the index knows (also in groups and lists, and links to more than one collection) count by their value; rich text counts its upload nodes and the fields of uploads and blocks in it. Blocks, json fields, and fields the index does not see (from a plugin such as the SEO plugin's `meta.image`, or from a helper function) count every id-like value in them, so a photo is rather marked as used once too often than deleted while a page shows it. The upload collections themselves (a video's poster photo) count only their link and rich text fields, since their numbers are sizes. A check is kept for a minute while you open the screen, page and search; *Vernieuwen* checks again, and *Verwijderen* always does.
 
 ## Not yet
 
-- Older versions in a record's history are not read; restoring one in Payload can bring back a link to a deleted photo.
+- Rigora does not see: older versions in a record's history (restoring one in Payload can bring back a link to a deleted photo), fields that are `hidden` in Payload (the API leaves them out), and records your login may not read because of an access rule per record (Payload leaves them out without saying so).
+- A link to the photo made in the seconds between the last check and the delete is not seen.
 - Cropping, focal point, replacing the file of a photo, and other fields of the media collection than `alt`: in Payload.
 - More than 2,000 records: *Niet gebruikt* is then not certain and *Verwijderen* is off.
 - Clicking a record under *Gebruikt in* does not open it yet.

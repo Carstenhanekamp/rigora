@@ -1,5 +1,5 @@
 import { UPLOAD_MAX } from "@rigora/mcp/content-fields";
-import type { BlogMedia, Content, ContentTarget, IndexStatus, MediaFile, MediaPage as Library, Project } from "@rigora/protocol";
+import type { BlogMedia, Content, ContentTarget, IndexStatus, MediaFile, MediaPage as Library, MediaUsage, MediaUse, Project } from "@rigora/protocol";
 import { Badge, Button, Dialog, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
@@ -34,8 +34,9 @@ export function MediaPage({ project, index }: { project: Project; index?: IndexS
   const [file, setFile] = useState<File>(); // a new photo, waiting for its alt text
   const [removing, setRemoving] = useState<MediaFile>();
   const chooser = useRef<HTMLInputElement>(null);
+  const [usage, setUsage] = useState<MediaUsage>(); // comes after the grid: it reads every record
+  const [usageError, setUsageError] = useState<string>();
   const tickets = useRef({ content: 0, list: 0 });
-  const fresh = useRef(true); // the first list of a place checks the usage again
   const [, rerender] = useState(0);
   const ready = index?.state === "ready";
   const current = targets?.find((t) => t.id === target);
@@ -80,15 +81,22 @@ export function MediaPage({ project, index }: { project: Project; index?: IndexS
     return () => clearTimeout(t);
   }, [query]);
 
-  const fetchList = (again = false) => {
+  // fresh (Vernieuwen): check the usage again instead of the check of the last minute.
+  const fetchList = (fresh = false) => {
     if (!signedIn || !login) return;
     const mine = ++tickets.current.list;
     setList({ state: "loading" });
-    call<Library>("media.list", { ...where(), collection: slug, page, search, fresh: again || fresh.current }).then(
+    setUsage(undefined);
+    setUsageError(undefined);
+    call<Library>("media.list", { ...where(), collection: slug, page, search }).then(
       (p) => {
         if (mine !== tickets.current.list) return;
-        fresh.current = false;
         setList({ state: "ready", value: p });
+        if (!p.collection || !p.docs.length) return;
+        call<MediaUsage>("media.usage", { ...where(), collection: p.collection, ids: p.docs.map((d) => d.id), fresh }).then(
+          (u) => mine === tickets.current.list && setUsage(u),
+          (e) => mine === tickets.current.list && setUsageError((e as Error).message),
+        );
       },
       (e) => mine === tickets.current.list && setList({ state: "error", message: (e as Error).message }),
     );
@@ -110,7 +118,6 @@ export function MediaPage({ project, index }: { project: Project; index?: IndexS
     setPage(1);
     setQuery("");
     setSearch("");
-    fresh.current = true;
     fetchContent(next);
   };
   const signOut = async () => {
@@ -192,13 +199,16 @@ export function MediaPage({ project, index }: { project: Project; index?: IndexS
           <section aria-label="Foto's" className={`${card} flex min-w-0 flex-1 flex-col overflow-hidden`}>
             <div className="flex flex-wrap items-center gap-2 px-3.5 pt-3 pb-1.5">
               <h2 className="m-0 mr-auto text-(length:--text-ui) font-semibold">Foto's</h2>
-              {lib && !lib.complete && (
-                <span title={`Rigora las ${lib.checked.toLocaleString("nl-NL")} records; daarbuiten is "Niet gebruikt" niet zeker.`}>
+              {usage && !usage.complete && (
+                <span title={`Rigora las ${usage.checked.toLocaleString("nl-NL")} records; daarbuiten is "Niet gebruikt" niet zeker.`}>
                   <Badge tone="warning">Niet alles nagekeken</Badge>
                 </span>
               )}
+              <Button variant="ghost" isDisabled={list.state === "loading" || (!!docs.length && !usage && !usageError)} onPress={() => fetchList(true)}>
+                Vernieuwen
+              </Button>
               {lib && lib.collections.length > 1 && (
-                <Segmented label="Collectie" value={lib.collection} onChange={(s) => (setSlug(s), setSelected(undefined), setPage(1), setQuery(""))} options={lib.collections.map((c) => ({ id: c, label: c }))} />
+                <Segmented label="Collectie" value={lib.collection} onChange={(s) => (setSlug(s), setSelected(undefined), setPage(1), setQuery(""), setSearch(""))} options={lib.collections.map((c) => ({ id: c, label: c }))} />
               )}
               <label className="flex h-(--size-input) items-center gap-1.5 rounded-(--radius-sm) border border-line px-2 text-fg-2 focus-within:ring-2 focus-within:ring-accent-4">
                 <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
@@ -239,7 +249,7 @@ export function MediaPage({ project, index }: { project: Project; index?: IndexS
                           <span className={`mt-1.5 block truncate text-(length:--text-sm) ${active ? "font-semibold" : "font-medium"}`}>{d.filename ?? `#${d.id}`}</span>
                           <span className="flex items-center gap-1.5 text-(length:--text-sm) text-fg-2 tabular-nums">
                             <span className="mr-auto truncate">{d.width && d.height ? `${d.width} × ${d.height}` : size(d.filesize)}</span>
-                            {!d.uses.length && <Badge>Niet gebruikt</Badge>}
+                            {usage?.uses[String(d.id)]?.length === 0 && <Badge>Niet gebruikt</Badge>}
                             {d.large && <Badge tone="warning">Groot</Badge>}
                           </span>
                         </button>
@@ -268,6 +278,9 @@ export function MediaPage({ project, index }: { project: Project; index?: IndexS
               key={`${lib.collection}\0${String(shown.id)}`}
               doc={shown}
               lib={lib}
+              uses={usage?.uses[String(shown.id)]}
+              complete={!!usage?.complete}
+              usageError={usageError}
               access={where()}
               on={on}
               onSaved={patch}
@@ -316,7 +329,8 @@ function Thumb({ doc, big }: { doc: BlogMedia; big?: boolean }) {
 }
 
 // One photo: a larger preview, its alt text, where it is used, and Verwijderen when nothing uses it.
-function Detail({ doc, lib, access, on, onSaved, onRemove, onOpen }: { doc: MediaFile; lib: Library; access: object; on: string; onSaved: (d: BlogMedia) => void; onRemove: () => void; onOpen: () => void }) {
+// uses: undefined while the usage is being checked.
+function Detail({ doc, lib, uses, complete, usageError, access, on, onSaved, onRemove, onOpen }: { doc: MediaFile; lib: Library; uses?: MediaUse[]; complete: boolean; usageError?: string; access: object; on: string; onSaved: (d: BlogMedia) => void; onRemove: () => void; onOpen: () => void }) {
   const [big, setBig] = useState<BlogMedia>();
   const [alt, setAlt] = useState(doc.alt ?? "");
   const [base, setBase] = useState(doc.updatedAt); // the alt text's edit starts from this version
@@ -345,7 +359,7 @@ function Detail({ doc, lib, access, on, onSaved, onRemove, onOpen }: { doc: Medi
       setBusy(false);
     }
   };
-  const unused = !doc.uses.length;
+  const unused = uses?.length === 0;
   return (
     <aside aria-label="Foto" className={`${card} flex w-[300px] shrink-0 flex-col gap-3 p-4`}>
       <Thumb doc={big ?? doc} big />
@@ -373,11 +387,15 @@ function Detail({ doc, lib, access, on, onSaved, onRemove, onOpen }: { doc: Medi
       )}
       <div>
         <span className={label}>Gebruikt in</span>
-        {unused ? (
-          <div className="text-(length:--text-sm) text-fg-2">{lib.complete ? "Geen record" : "Geen record gevonden; niet alles nagekeken"}</div>
+        {usageError ? (
+          <ErrorLine>{usageError}</ErrorLine>
+        ) : !uses ? (
+          <PanelSkeleton rows={2} slow="Rigora leest alle records…" />
+        ) : unused ? (
+          <div className="text-(length:--text-sm) text-fg-2">{complete ? "Geen record" : "Geen record gevonden; niet alles nagekeken"}</div>
         ) : (
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
-            {doc.uses.map((u) => (
+            {uses.map((u) => (
               <li key={`${u.collection}\0${String(u.id ?? "")}`} className="flex items-baseline justify-between gap-2 text-(length:--text-ui)">
                 <span className="min-w-0 truncate">{u.title}</span>
                 <span className="shrink-0 text-(length:--text-sm) text-fg-2">{u.collection}</span>
@@ -389,7 +407,7 @@ function Detail({ doc, lib, access, on, onSaved, onRemove, onOpen }: { doc: Medi
       {problem && <ErrorLine>{problem}</ErrorLine>}
       <div className="flex flex-wrap gap-2">
         <Button onPress={onOpen}>Open in Payload</Button>
-        {unused && lib.complete && (
+        {unused && complete && (
           <Button variant="ghost" onPress={onRemove}>
             Verwijderen
           </Button>

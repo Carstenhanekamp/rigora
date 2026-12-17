@@ -618,11 +618,9 @@ export interface MediaUse {
   title: string;
 }
 export interface MediaFile extends BlogMedia {
-  uses: MediaUse[]; // the first 50
   large: boolean; // over 1 MB or wider than 3000 px
 }
-// A page of one upload collection, newest first. complete: false when Rigora did not read every record (too many,
-// or one it may not read), so "not used" is not certain.
+// A page of one upload collection, newest first. The usage comes separately (MediaUsage), so the grid shows first.
 export interface MediaPage {
   collections: string[]; // the upload collections of the project
   collection: string;
@@ -631,8 +629,13 @@ export interface MediaPage {
   total: number;
   page: number;
   pages: number;
+}
+// Where files are used. complete: false when Rigora did not read every record (too many, or one it may not read),
+// so "not used" is not certain.
+export interface MediaUsage {
+  uses: Record<string, MediaUse[]>; // per asked file id: the first 50
   complete: boolean;
-  checked: number; // records and globals read for the usage
+  checked: number; // records and globals read
 }
 
 // A template for a new post (plan 0024): built in, or `.rigora/templates/blog/<name>.md` in the project.

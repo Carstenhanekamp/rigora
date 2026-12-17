@@ -748,7 +748,7 @@ export { AUDITS, formatSecurity, leaksOutdated, onScan, placeOf, readSecurity, r
 export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { contentTargets, findLive, linkLive } from "./payloadPlaces.ts";
 export { listMediaOf, readChoicesOf, readContent, readMediaOf, readRecord, readRecords, readSample, saveRecord, uploadMedia } from "./content.ts";
-export { deleteMedia, readLibrary, readMediaFile, saveMediaAlt } from "./media.ts";
+export { deleteMedia, readLibrary, readMediaFile, readUsage, saveMediaAlt } from "./media.ts";
 export { createDraft, formatBlog, formatPost, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "./blog.ts";
 export { applyStaging, deployToStaging, planStaging, type StagingChoice, type StagingPlan, type StagingStep } from "./staging.ts";
 export { folderOf, readSteps, renderSkill, saveSteps, templateSteps } from "./skills.ts";

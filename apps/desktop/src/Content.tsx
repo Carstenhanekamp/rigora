@@ -139,7 +139,9 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   // makes the record live with what is typed; Offline halen only takes it off the site.
   const save = async (publish?: "publish" | "unpublish") => {
     if (!col || !doc || busy || (!dirty && !publish)) return;
-    if (publish !== "unpublish" && issues.length) return (setChecked(key), setFailed(`Nog niet opgeslagen: ${issues.length === 1 ? "1 veld klopt" : `${issues.length} velden kloppen`} niet.`));
+    // A draft is not validated by Payload (unless drafts.validate), so only a save that goes live is checked here.
+    const asDraft = !publish && drafts && doc._status !== "published";
+    if (!asDraft && publish !== "unpublish" && issues.length) return (setChecked(key), setFailed(`Nog niet opgeslagen: ${issues.length === 1 ? "1 veld klopt" : `${issues.length} velden kloppen`} niet.`));
     setBusy(true);
     setFailed(undefined);
     const mine = tickets.current.record; // another record or place on screen when the answer comes: only the stored edit changes

@@ -1,4 +1,4 @@
-import type { Collection, IndexedFile, Structure, StructureComponent, StructureRoute } from "@rigora/protocol";
+import type { BlockType, Collection, Field, IndexedFile, Structure, StructureComponent, StructureRoute } from "@rigora/protocol";
 import { posix } from "node:path";
 import { ts } from "ts-morph";
 import { routeOf } from "./parse.ts";
@@ -114,8 +114,29 @@ export function buildStructure(list: IndexedFile[], tsconfigText?: string): Stru
       return f.components.map((c) => ({ ...c, client: f.client, usedIn: unique(usedIn.get(`${c.file}#${c.name}`) ?? []), apis, collections }));
     })
     .sort((a, b) => a.name.localeCompare(b.name));
-  const collections: Collection[] = list.flatMap((f) => f.collections).sort((a, b) => a.slug.localeCompare(b.slug));
-  return { routes: structureRoutes, components, collections };
+  return { routes: structureRoutes, components, collections: allCollections(list) };
+}
+
+// Every collection of the project, its blocks fields filled with Block constants from other files (plan 0061).
+export function allCollections(list: IndexedFile[]): Collection[] {
+  const types = new Map<string, BlockType>();
+  for (const f of list) for (const [name, b] of Object.entries(f.blockTypes ?? {})) if (!types.has(name)) types.set(name, b);
+  return list
+    .flatMap((f) => f.collections)
+    .map((c) => ({ ...c, fields: withBlocks(c.fields, types, 0) }))
+    .sort((a, b) => a.slug.localeCompare(b.slug));
+}
+
+// shortcut: a block constant is found by its variable name across the project; two with the same name take the first.
+function withBlocks(fields: Field[], types: Map<string, BlockType>, depth: number): Field[] {
+  if (depth > 4) return fields;
+  return fields.map((f) => {
+    const found = (f.blockRefs ?? []).flatMap((r) => (types.has(r) ? [types.get(r)!] : []));
+    const blocks = [...(f.blocks ?? []), ...found].map((b) => (b.fields ? { ...b, fields: withBlocks(b.fields, types, depth + 1) } : b));
+    const out: Field = { ...f, ...(f.fields ? { fields: withBlocks(f.fields, types, depth + 1) } : {}), ...(blocks.length ? { blocks } : {}) };
+    delete out.blockRefs;
+    return out;
+  });
 }
 
 const unique = <T,>(items: T[]) => [...new Set(items)];

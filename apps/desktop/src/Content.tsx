@@ -429,9 +429,9 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
 
           {col && !col.global && !(large && shown) && (
             <section aria-label={col.label} className={`${card} flex min-w-0 flex-1 flex-col overflow-hidden`}>
-              <div className="flex items-center justify-between gap-2 px-3.5 pt-3 pb-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 pt-3 pb-1.5">
                 <h2 className="m-0 text-(length:--text-ui) font-semibold">{col.label}</h2>
-                <div className="ml-auto flex items-center gap-2">
+                <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                 {(col.drafts || equals._status || (list.state === "ready" && list.value.drafts)) && (
                   <select aria-label="Status" value={equals._status ?? ""} onChange={(e) => filter("_status", e.target.value)} className={small}>
                     <option value="">Elke status</option>

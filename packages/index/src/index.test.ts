@@ -31,6 +31,7 @@ export const Pages: CollectionConfig = { slug: "pages", fields: [{ name: "layout
     const index = new ProjectIndex(root, temp());
     await index.update();
     index.close();
+    expect(index.structure().collections).toEqual(index.collections); // the screens read structure()
     expect(index.collections[0].fields).toEqual([
       {
         name: "layout",

@@ -1,4 +1,4 @@
-import type { BlockType, Collection, Component, ComponentInfo, Field, IndexedFile, IndexSummary, PreviewStatus, Route, Structure } from "@rigora/protocol";
+import type { Collection, Component, ComponentInfo, IndexedFile, IndexSummary, PreviewStatus, Route, Structure } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import ignore, { type Ignore } from "ignore";
 import { parseFile, routeOf } from "./parse.ts";
 import { buildComponents } from "./components.ts";
-import { buildStructure } from "./structure.ts";
+import { allCollections, buildStructure } from "./structure.ts";
 
 export { parseFile, routeOf };
 export { buildStructure, matchesRoute, resolveImport } from "./structure.ts";
@@ -222,15 +222,10 @@ export class ProjectIndex {
     return [...this.files.values()].flatMap((f) => f.components).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  // Block constants from other files fill the blocks fields that name them (plan 0061).
   get collections(): Collection[] {
-    const types = new Map<string, BlockType>();
-    for (const f of this.files.values()) for (const [name, b] of Object.entries(f.blockTypes ?? {})) if (!types.has(name)) types.set(name, b);
-    return [...this.files.values()]
-      .flatMap((f) => f.collections)
-      .map((c) => ({ ...c, fields: withBlocks(c.fields, types, 0) }))
-      .sort((a, b) => a.slug.localeCompare(b.slug));
+    return allCollections([...this.files.values()]);
   }
+
 
   structure(): Structure {
     return buildStructure([...this.files.values()], this.tsconfig());
@@ -277,16 +272,4 @@ export class ProjectIndex {
     for (const w of this.watchers.values()) w.close();
     this.db.close();
   }
-}
-
-// shortcut: a block constant is found by its variable name across the project; two with the same name take the first.
-function withBlocks(fields: Field[], types: Map<string, BlockType>, depth: number): Field[] {
-  if (depth > 4) return fields;
-  return fields.map((f) => {
-    const found = (f.blockRefs ?? []).flatMap((r) => (types.has(r) ? [types.get(r)!] : []));
-    const blocks = [...(f.blocks ?? []), ...found].map((b) => (b.fields ? { ...b, fields: withBlocks(b.fields, types, depth + 1) } : b));
-    const out: Field = { ...f, ...(f.fields ? { fields: withBlocks(f.fields, types, depth + 1) } : {}), ...(blocks.length ? { blocks } : {}) };
-    delete out.blockRefs;
-    return out;
-  });
 }

@@ -10,6 +10,7 @@ export interface PayloadSecret {
   apiKey?: string;
 }
 export type PayloadDoc = Record<string, unknown> & { id: string | number; updatedAt?: string };
+export type PayloadVersion = { id: string | number; updatedAt?: string; latest?: boolean; autosave?: boolean; version?: PayloadDoc };
 
 export class PayloadError extends Error {
   kind: "offline" | "auth" | "api";
@@ -145,12 +146,14 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     return {
       count: async (): Promise<number> => Number((await request(`/${c}?limit=1&depth=0`)).totalDocs ?? 0),
       // One page, newest first; select (Payload 3) keeps the rows to the shown fields, older versions send whole documents.
-      // ids: only these documents.
-      page: async (q: { page: number; limit: number; select: string[]; search?: { field: string; text: string }; ids?: (string | number)[] }): Promise<{ docs: PayloadDoc[]; totalDocs: number; totalPages: number; page: number }> => {
-        const p = new URLSearchParams({ limit: String(q.limit), page: String(q.page), depth: "0", draft: "true", sort: "-updatedAt" });
+      // ids: only these documents. draft false: the published versions; sort: another order than -updatedAt;
+      // equals: only documents whose field has this value; a key ending in "!" means not this value (plan 0060).
+      page: async (q: { page: number; limit: number; select: string[]; search?: { field: string; text: string }; ids?: (string | number)[]; draft?: boolean; sort?: string; equals?: Record<string, string> }): Promise<{ docs: PayloadDoc[]; totalDocs: number; totalPages: number; page: number }> => {
+        const p = new URLSearchParams({ limit: String(q.limit), page: String(q.page), depth: "0", draft: String(q.draft ?? true), sort: q.sort ?? "-updatedAt" });
         for (const f of q.select) p.set(`select[${f}]`, "true");
         if (q.search?.text) p.set(`where[${q.search.field}][like]`, q.search.text);
         if (q.ids) p.set("where[id][in]", q.ids.join(","));
+        for (const [f, v] of Object.entries(q.equals ?? {})) p.set(f.endsWith("!") ? `where[${f.slice(0, -1)}][not_equals]` : `where[${f}][equals]`, v);
         return request(`/${c}?${p}`);
       },
       // Whether a save can be a draft: Payload then has a `_status` field here. For an account that may do everything
@@ -178,8 +181,23 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
         form.append("_payload", JSON.stringify(data));
         return (await request(`/${c}?depth=0`, { method: "POST", body: form, signal: AbortSignal.timeout(120_000) })).doc;
       },
+      // Payload's own Duplicate (plan 0060): its beforeDuplicate hooks make unique values unique; a draft with drafts.
+      duplicate: async (id: string, drafts: boolean): Promise<PayloadDoc> =>
+        (await request(`/${c}/${encodeURIComponent(id)}/duplicate?depth=0`, { method: "POST", body: JSON.stringify(drafts ? { _status: "draft" } : {}) })).doc,
+      // Only on a confirmed click (decisions 0084 and 0090).
+      remove: async (id: string): Promise<void> => void (await request(`/${c}/${encodeURIComponent(id)}?depth=0`, { method: "DELETE" })),
+      ...versionsAt(`/${c}`, (limit, id) => `where[parent][equals]=${encodeURIComponent(id ?? "")}&sort=-updatedAt&limit=${limit}`),
     };
   };
+  // The versions of a document (plan 0060), newest first, and restoring one: as a draft (draft true) or live.
+  // Payload answers a collection's restore with the document itself, a global's with { doc }.
+  const versionsAt = (at: string, query: (limit: number, id?: string) => string) => ({
+    versions: async (id: string | undefined, limit: number): Promise<PayloadVersion[]> => ((await request(`${at}/versions?depth=0&${query(limit, id)}`)).docs ?? []) as PayloadVersion[],
+    restore: async (version: string, draft: boolean): Promise<PayloadDoc> => {
+      const r = await request(`${at}/versions/${encodeURIComponent(version)}?depth=0&draft=${draft}`, { method: "POST" });
+      return r.doc ?? r;
+    },
+  });
   // A global (plan 0059): one document; Payload 3 updates it with a POST and answers { result }. get(false): its
   // published version.
   const global = (slug: string) => {
@@ -188,6 +206,7 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
       get: (draft = true): Promise<PayloadDoc> => request(`/globals/${g}?depth=0&draft=${draft}`),
       update: async (data: Record<string, unknown>, draft: boolean, unpublish?: boolean): Promise<PayloadDoc> =>
         (await request(`/globals/${g}?depth=0&draft=${draft}${unpublish ? "&unpublishAllLocales=true" : ""}`, { method: "POST", body: JSON.stringify(data) })).result,
+      ...versionsAt(`/globals/${g}`, (limit) => `sort=-updatedAt&limit=${limit}`),
     };
   };
   const c = encodeURIComponent(collection);

@@ -604,6 +604,7 @@ export interface ContentCollection {
   count?: number; // undefined: Payload did not answer (no read access)
   global?: boolean; // a Payload global: one document, no list (plan 0059)
   drafts?: boolean; // versions.drafts in the file: saves can be drafts
+  auth?: boolean; // its records are accounts: never deleted from Rigora
 }
 
 export type Content =
@@ -613,6 +614,15 @@ export type Content =
   | { state: "ready"; url: string; signedIn: boolean; collections: ContentCollection[] };
 
 export type ContentDoc = Record<string, unknown> & { id: string | number; updatedAt?: string; _status?: string };
+
+// One saved version of a record or global (plan 0060), newest first.
+export interface ContentVersion {
+  id: string;
+  updatedAt: string;
+  status?: "draft" | "published";
+  latest?: boolean; // the version the record has now
+  autosave?: boolean;
+}
 
 export interface ContentPage {
   docs: ContentDoc[];

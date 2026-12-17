@@ -126,8 +126,11 @@ export function cleanValue(f: Field, v: unknown, original?: unknown, headings?: 
   const bad = () => new Error(`${humanize(f.name)}: geen geldige waarde`);
   switch (f.type) {
     case "richText": {
+      if (original != null && !isLexical(original)) {
+        if (JSON.stringify(v) === JSON.stringify(original)) return original; // Slate in a group or row, sent back as it was
+        throw new Error(`${humanize(f.name)} is geen Lexical-tekst; bewerk hem in Payload`);
+      }
       if (typeof v !== "string" || v.length > 500_000) throw bad();
-      if (original != null && !isLexical(original)) throw new Error(`${humanize(f.name)} is geen Lexical-tekst; bewerk hem in Payload`);
       if (original != null && toMarkdown(original).markdown === v) return original; // unchanged: exactly as it was
       return v.trim() ? fromMarkdown(v, original, headings) : null;
     }

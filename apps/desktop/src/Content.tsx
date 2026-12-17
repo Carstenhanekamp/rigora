@@ -468,7 +468,7 @@ function FieldInput({ field: f, value, old, rows, media, onChange }: { field: Fi
     return (
       <PhotoGrid name={name} count={ids.length} onAdd={() => onChange([...ids, null])}>
         {ids.map((id, i) => (
-          <Photo key={i} collection={slug} id={id} media={media} onChange={(v) => onChange(v === null ? ids.filter((_, k) => k !== i) : ids.map((x, k) => (k === i ? v : x)))} />
+          <Photo key={`${String(id)}:${i}`} collection={slug} id={id} media={media} onChange={(v) => onChange(v === null ? ids.filter((_, k) => k !== i) : ids.map((x, k) => (k === i ? v : x)))} />
         ))}
       </PhotoGrid>
     );
@@ -517,9 +517,9 @@ function Rows({ field: f, value, old, rows, media, onChange }: { field: Field; v
   if (gallery(f)) {
     const image = f.fields![0];
     return (
-      <PhotoGrid name={name} count={value.length} onAdd={() => onChange([...value, { [image.name]: null }])}>
+      <PhotoGrid name={name} count={value.length} onAdd={() => onChange([...value, { _key: crypto.randomUUID(), [image.name]: null }])}>
         {value.map((r, i) => (
-          <Photo key={String(obj(r).id ?? `new-${i}`)} collection={image.relationTo![0]} id={(obj(r)[image.name] ?? null) as BlogRef | null} media={media} onChange={(v) => (v === null ? remove(i) : set(i, { ...obj(r), [image.name]: v }))}>
+          <Photo key={rowKey(r, i)} collection={image.relationTo![0]} id={(obj(r)[image.name] ?? null) as BlogRef | null} media={media} onChange={(v) => (v === null ? remove(i) : set(i, { ...obj(r), [image.name]: v }))}>
             <RowMoves index={i} count={value.length} onMove={move} />
           </Photo>
         ))}
@@ -531,7 +531,7 @@ function Rows({ field: f, value, old, rows, media, onChange }: { field: Field; v
       <legend className="mb-1.5 p-0 text-(length:--text-sm) font-medium text-fg-1">{name}</legend>
       <div className="flex flex-col gap-2">
         {value.map((r, i) => (
-          <div key={String(obj(r).id ?? `new-${i}`)} className="rounded-(--radius-sm) border border-line p-3">
+          <div key={rowKey(r, i)} className="rounded-(--radius-sm) border border-line p-3">
             <div className="mb-2 flex items-center justify-between gap-2 text-(length:--text-sm) text-fg-2">
               <span className="tabular-nums">{`${i + 1}.`}</span>
               <div className="flex gap-1">
@@ -549,12 +549,18 @@ function Rows({ field: f, value, old, rows, media, onChange }: { field: Field; v
           </div>
         ))}
         <div>
-          <Button onPress={() => onChange([...value, {}])}>Rij toevoegen</Button>
+          <Button onPress={() => onChange([...value, { _key: crypto.randomUUID() }])}>Rij toevoegen</Button>
         </div>
       </div>
     </fieldset>
   );
 }
+
+// A new row has no id until Payload saves it: a key of the screen's own, which the save leaves out (only known fields go).
+const rowKey = (r: unknown, i: number) => {
+  const o = (r && typeof r === "object" ? r : {}) as { id?: unknown; _key?: unknown };
+  return String(o.id ?? o._key ?? `new-${i}`);
+};
 
 const RowMoves = ({ index, count, onMove }: { index: number; count: number; onMove: (i: number, by: number) => void }) => (
   <>
@@ -590,6 +596,11 @@ function Photo({ name, collection, id, media, onChange, children }: { name?: str
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const chooser = useRef<HTMLInputElement>(null);
+  // An upload ends later: it goes into the form as it is then, not as it was when the upload started.
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  const mounted = useRef(true);
+  useEffect(() => () => void (mounted.current = false), []);
   useEffect(() => {
     if (id === null) return setDoc(undefined);
     setDoc({ id });
@@ -621,8 +632,9 @@ function Photo({ name, collection, id, media, onChange, children }: { name?: str
       });
       const made = await call<BlogMedia>("content.upload", { ...media.access, collection, name: file.name, type: file.type, data, alt });
       photos.set([media.access.url, collection, made.id].join("\0"), Promise.resolve(made));
+      if (!mounted.current) return; // the tile was removed meanwhile; the photo stays in Payload's media
       setFile(undefined);
-      onChange(made.id);
+      latest.current(made.id);
     } catch (e) {
       setProblem((e as Error).message);
     } finally {

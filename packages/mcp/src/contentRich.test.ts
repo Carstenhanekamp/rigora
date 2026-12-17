@@ -105,6 +105,7 @@ it("saves a gallery's rows by their id, new rows without one", () => {
   expect(() => cleanValue(f, "r1", before)).toThrow("geen geldige waarde");
   expect(cleanValue({ name: "x", type: "upload", relationTo: ["media"], list: true }, [5, "6a"])).toEqual([5, "6a"]);
   expect(() => cleanValue({ name: "x", type: "richText" }, "Nieuw", [{ children: [] }])).toThrow("geen Lexical");
+  expect(cleanValue({ name: "x", type: "richText" }, [{ children: [] }], [{ children: [] }])).toEqual([{ children: [] }]); // Slate in a group, untouched
   expect(cleanValue({ name: "x", type: "richText" }, "  ", body)).toBe(null);
 });
 

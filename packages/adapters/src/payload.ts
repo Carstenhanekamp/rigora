@@ -77,7 +77,7 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
   if (!local && !(opts.hosted && host && publicHost(host))) throw new PayloadError(`Not a local dev server: ${base}`, "api");
   const send = async (path: string, init: RequestInit) => {
     try {
-      return await http(`${base}/api${path}`, { ...init, redirect: "manual", signal: AbortSignal.timeout(10_000) });
+      return await http(`${base}/api${path}`, { ...init, redirect: "manual", signal: init.signal ?? AbortSignal.timeout(10_000) });
     } catch {
       throw new PayloadError(local ? `Geen dev-server op ${base}` : `${base} antwoordt niet`, "offline");
     }
@@ -120,7 +120,8 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     return headers;
   };
   const request = async (path: string, init: RequestInit = {}, retry = true): Promise<any> => {
-    const r = await send(path, { ...init, headers: { ...JSON_HEADERS, ...(await auth()) } });
+    // A file upload sets its own multipart Content-Type.
+    const r = await send(path, { ...init, headers: { ...(init.body instanceof FormData ? { Accept: "application/json" } : JSON_HEADERS), ...(await auth()) } });
     if (r.status === 401 && retry && secret?.email) {
       tokens.delete(key); // the JWT expired: log in again once
       sessions.delete(sessionKey);
@@ -160,6 +161,13 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
       // draft: saves a new draft version and leaves the published one as it is.
       update: async (id: string, data: Record<string, unknown>, draft: boolean): Promise<PayloadDoc> =>
         (await request(`/${c}/${encodeURIComponent(id)}?depth=0&draft=${draft}`, { method: "PATCH", body: JSON.stringify(data) })).doc,
+      // A new file in an upload collection: Payload's multipart form, the other fields as `_payload`.
+      upload: async (file: Blob, name: string, data: Record<string, unknown>): Promise<PayloadDoc> => {
+        const form = new FormData();
+        form.append("file", file, name);
+        form.append("_payload", JSON.stringify(data));
+        return (await request(`/${c}?depth=0`, { method: "POST", body: form, signal: AbortSignal.timeout(120_000) })).doc;
+      },
     };
   };
   const c = encodeURIComponent(collection);

@@ -3,7 +3,7 @@ import { addNote, buildIssues, fileOf, findApps, groupPackages, inboxKey, newMem
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, finishMove, markMoveStep, moveDns, planStaging, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove } from "@rigora/mcp";
 import { createDraft, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "@rigora/mcp";
-import { contentTargets, findLive, linkLive, readContent, readRecord, readRecords, readSample, saveRecord } from "@rigora/mcp";
+import { contentTargets, findLive, linkLive, listMediaOf, readContent, readMediaOf, readRecord, readRecords, readSample, saveRecord, uploadMedia } from "@rigora/mcp";
 import { aiUsed, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
@@ -356,6 +356,12 @@ const methods: Record<string, Handler> = {
       { collection: String(params?.collection ?? ""), id: typeof params?.id === "string" && params.id ? params.id : undefined, values: params?.values && typeof params.values === "object" ? params.values : {}, base: typeof params?.base === "string" ? params.base : undefined },
       secretOf(params?.secret),
     ),
+  // Photos for an upload field (plan 0057); an upload only from a click on Uploaden.
+  "content.media": async (params) => readMediaOf(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), id: String(params?.id ?? "") }, secretOf(params?.secret)),
+  "content.mediaList": async (params) =>
+    listMediaOf(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), search: typeof params?.search === "string" ? params.search : undefined }, secretOf(params?.secret)),
+  "content.upload": async (params) =>
+    uploadMedia(projectRoot(), blogCollections(), targetOf(params), { collection: String(params?.collection ?? ""), name: params?.name, type: params?.type, data: params?.data, alt: params?.alt }, secretOf(params?.secret)),
   "domains.get": async () => (root ? readDomains(root) : null),
   "domains.check": async () => refreshDomains(projectRoot()),
   "domains.add": async (params) => {

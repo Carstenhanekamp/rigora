@@ -124,7 +124,7 @@ async function connect(root: string, collections: Collection[], secret?: Payload
 
 // The heading levels the collection's Lexical editor allows (HeadingFeature's enabledHeadingSizes), when the file says.
 // shortcut: the first such list in the collection file; with two rich text fields that differ, the wrong one may count.
-async function headingsOf(root: string, c: Collection) {
+export async function headingsOf(root: string, c: { file: string }) {
   const text = await readFile(join(root, ...c.file.split("/")), "utf8").catch(() => "");
   const list = /enabledHeadingSizes\s*:\s*\[([^\]]*)\]/.exec(text)?.[1];
   return list ? [...list.matchAll(/h[1-6]/g)].map((m) => m[0]) : undefined;
@@ -212,18 +212,26 @@ export async function readChoices(root: string, collections: Collection[], secre
   return out;
 }
 
-// The featured image's media collection, and whether its alt text may be edited here.
-async function media(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http, where?: ContentWhere) {
+// Whether the media collection's alt text may be edited here.
+export const altEditable = (collections: Collection[], slug: string) =>
+  !!collections.find((c) => c.slug === slug)?.fields.some((f) => f.name === "alt" && (f.type === "text" || f.type === "textarea") && !f.readOnly && !f.hidden);
+
+// A media collection through a post's or record's login (the Blog's featured image, the Content screen's photos).
+export type MediaApi = { image: (url: string) => Promise<string | undefined>; docs: ReturnType<ReturnType<typeof payloadApi>["of"]>; alt: boolean };
+
+// The featured image's media collection.
+async function media(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<MediaApi> {
   const p = await api(root, collections, secret, http, where);
   const e = p.mapping.extras?.find((x) => x.role === "image");
   if (!e?.relationTo) throw new Error(`${p.c.slug} heeft geen uitgelichte foto`);
-  const alt = collections.find((c) => c.slug === e.relationTo)?.fields.some((f) => f.name === "alt" && (f.type === "text" || f.type === "textarea") && !f.readOnly && !f.hidden);
-  return { image: p.api.image, docs: p.api.of(e.relationTo), alt: !!alt };
+  return { image: p.api.image, docs: p.api.of(e.relationTo), alt: altEditable(collections, e.relationTo) };
 }
 const num = (v: unknown) => (typeof v === "number" ? v : undefined);
 
-export async function readMedia(root: string, collections: Collection[], id: string, secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<BlogMedia> {
-  const m = await media(root, collections, secret, http, where);
+export const readMedia = async (root: string, collections: Collection[], id: string, secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<BlogMedia> =>
+  mediaDoc(await media(root, collections, secret, http, where), id);
+
+export async function mediaDoc(m: MediaApi, id: string): Promise<BlogMedia> {
   const d = await m.docs.get(id);
   const sizes = d.sizes as Record<string, { url?: unknown } | undefined> | undefined;
   const src = [sizes?.thumbnail?.url, d.thumbnailURL, d.url].find((u): u is string => typeof u === "string" && u !== "");
@@ -231,8 +239,10 @@ export async function readMedia(root: string, collections: Collection[], id: str
 }
 
 // Vervangen: 20 media docs, newest first, or those whose file name contains the words. No uploads (plan 0042).
-export async function listMedia(root: string, collections: Collection[], search: string | undefined, secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<BlogChoice[]> {
-  const m = await media(root, collections, secret, http, where);
+export const listMedia = async (root: string, collections: Collection[], search: string | undefined, secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<BlogChoice[]> =>
+  mediaChoices(await media(root, collections, secret, http, where), search);
+
+export async function mediaChoices(m: MediaApi, search: string | undefined): Promise<BlogChoice[]> {
   const text = search?.trim().slice(0, 100);
   const r = await m.docs.page({ page: 1, limit: 20, select: ["filename"], search: text ? { field: "filename", text } : undefined });
   return (r.docs ?? []).map((d) => ({ value: d.id, label: line(str(d.filename) ?? `#${d.id}`, 80) }));
@@ -247,7 +257,7 @@ export async function saveAlt(root: string, collections: Collection[], id: strin
   if (!d.updatedAt) throw new Error("Deze foto heeft geen wijzigingstijd, dus Rigora kan niet zien of iemand anders hem wijzigde. Bewerk hem in Payload.");
   if (d.updatedAt !== change.base) throw new Error("Deze foto is intussen gewijzigd. Kopieer je alt-tekst en open de post opnieuw.");
   if (d.alt !== change.alt) await m.docs.update(id, { alt: change.alt }, false);
-  return readMedia(root, collections, id, secret, http, where);
+  return mediaDoc(m, id);
 }
 
 // For `rigora mcp`: the login the Blog screen put in the OS keychain (decision 0025). None on Windows (no reader).

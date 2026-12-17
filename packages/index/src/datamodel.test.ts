@@ -64,6 +64,9 @@ export const Invoices: CollectionConfig = {
     { type: "row", fields: [{ name: "customer", type: "relationship", relationTo: "customers" }, { name: "lines", type: "relationship", relationTo: ["products", "services"], hasMany: true }] },
     { name: "status", type: "select", options: ["concept", { label: "Open", value: "open" }] },
     { type: "tabs", tabs: [{ label: "Extra", fields: [{ name: "note", type: "textarea" }] }, { name: "meta", fields: [] }] },
+    { name: "story", type: "group", fields: [{ type: "row", fields: [{ name: "heading", type: "text" }] }, { name: "body", type: "richText" }] },
+    { name: "gallery", type: "array", fields: [{ name: "image", type: "upload", relationTo: "media", required: true }] },
+    { type: "tabs", tabs: [{ name: "seo", fields: [{ name: "title", type: "text" }] }] },
   ],
 };`,
       },
@@ -75,6 +78,9 @@ export const Invoices: CollectionConfig = {
       { name: "status", type: "select", options: ["concept", "open"] },
       { name: "note", type: "textarea" },
       { name: "meta", type: "group" },
+      { name: "story", type: "group", fields: [{ name: "heading", type: "text" }, { name: "body", type: "richText" }] },
+      { name: "gallery", type: "array", fields: [{ name: "image", type: "upload", relationTo: ["media"], required: true }] },
+      { name: "seo", type: "group", fields: [{ name: "title", type: "text" }] },
     ]);
   });
 

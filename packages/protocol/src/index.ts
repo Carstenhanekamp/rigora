@@ -52,6 +52,7 @@ export interface Field {
   list?: boolean; // hasMany, or a Prisma list
   readOnly?: boolean; // Payload admin.readOnly
   hidden?: boolean; // Payload hidden or admin.hidden
+  fields?: Field[]; // a Payload group, array or named tab: its own fields
 }
 
 export interface Collection {

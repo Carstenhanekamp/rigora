@@ -156,7 +156,7 @@ it("saves only changed, editable fields, and nothing after someone else saved", 
   const root = project();
   const { http, calls } = fakePayload();
   const base = "2026-12-01T10:00:00.000Z";
-  await expect(saveRecord(root, collections, "local", { collection: "customers", id: "7", values: { logo: 3 }, base }, secret, http)).rejects.toThrow("kan hier niet worden bewerkt");
+  await expect(saveRecord(root, collections, "local", { collection: "customers", id: "7", values: { hash: "x" }, base }, secret, http)).rejects.toThrow("kan hier niet worden bewerkt");
   await expect(saveRecord(root, collections, "local", { collection: "customers", id: "7", values: { notes: "x" }, base: "2026-11-01T00:00:00.000Z" }, secret, http)).rejects.toThrow("intussen gewijzigd");
   expect(calls.some((c) => c.method === "PATCH")).toBe(false);
 
@@ -187,7 +187,7 @@ it("picks title, columns and editable fields, and shows values in short lines", 
   expect(titleField(fields, "email")).toBe("email");
   expect(titleField([{ name: "body", type: "richText" }])).toBe("id");
   expect(columnsOf(fields, "name").map((f) => f.name)).toEqual(["email", "invoices", "kind"]);
-  expect(fields.filter(editable).map((f) => f.name)).toEqual(["name", "email", "invoices", "notes", "kind"]);
+  expect(fields.filter(editable).map((f) => f.name)).toEqual(["name", "email", "invoices", "notes", "kind", "logo"]);
   expect(editable({ name: "tags", type: "select", list: true })).toBe(false);
   expect(humanize("vatNumber")).toBe("Vat number");
   expect(humanize("first_name")).toBe("First name");

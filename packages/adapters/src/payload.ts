@@ -147,13 +147,13 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
       count: async (): Promise<number> => Number((await request(`/${c}?limit=1&depth=0`)).totalDocs ?? 0),
       // One page, newest first; select (Payload 3) keeps the rows to the shown fields, older versions send whole documents.
       // ids: only these documents. draft false: the published versions; sort: another order than -updatedAt;
-      // equals: only documents whose field has this value (plan 0060).
+      // equals: only documents whose field has this value; a key ending in "!" means not this value (plan 0060).
       page: async (q: { page: number; limit: number; select: string[]; search?: { field: string; text: string }; ids?: (string | number)[]; draft?: boolean; sort?: string; equals?: Record<string, string> }): Promise<{ docs: PayloadDoc[]; totalDocs: number; totalPages: number; page: number }> => {
         const p = new URLSearchParams({ limit: String(q.limit), page: String(q.page), depth: "0", draft: String(q.draft ?? true), sort: q.sort ?? "-updatedAt" });
         for (const f of q.select) p.set(`select[${f}]`, "true");
         if (q.search?.text) p.set(`where[${q.search.field}][like]`, q.search.text);
         if (q.ids) p.set("where[id][in]", q.ids.join(","));
-        for (const [f, v] of Object.entries(q.equals ?? {})) p.set(`where[${f}][equals]`, v);
+        for (const [f, v] of Object.entries(q.equals ?? {})) p.set(f.endsWith("!") ? `where[${f.slice(0, -1)}][not_equals]` : `where[${f}][equals]`, v);
         return request(`/${c}?${p}`);
       },
       // Whether a save can be a draft: Payload then has a `_status` field here. For an account that may do everything

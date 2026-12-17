@@ -91,7 +91,15 @@ async function collectionOf(root: string, collections: Collection[], where: Cont
     drafts: async () => "_status" in (await get()),
     page: async () => Promise.reject(new Error(`${slug} is een global: die heeft geen lijst`)),
     versions: (_id: string | undefined, limit: number) => g.versions(undefined, limit),
-    restore: async (version: string, draft: boolean): Promise<PayloadDoc> => ({ ...(await g.restore(version, draft)), id: slug }),
+    // Payload's restore of a global also overwrites the live document, even as a draft: with drafts, Rigora saves the
+    // old version as a new draft instead, so the site changes only on Publiceren.
+    restore: async (version: string, draft: boolean): Promise<PayloadDoc> => {
+      if (!draft) return { ...(await g.restore(version, false)), id: slug };
+      const old = (await g.versions(undefined, 20)).find((v) => String(v.id) === version)?.version;
+      if (!old) throw new Error("Die versie hoort niet bij dit record");
+      const { id: _id, createdAt: _c, updatedAt: _u, _status: _s, globalType: _g, ...data } = old;
+      return { ...(await g.update(data, true)), id: slug };
+    },
     duplicate: async (): Promise<PayloadDoc> => Promise.reject(new Error(`${slug} is een global: die heeft maar één document`)),
     remove: async (): Promise<void> => Promise.reject(new Error(`${slug} is een global: die kan niet weg`)),
   };
@@ -99,8 +107,8 @@ async function collectionOf(root: string, collections: Collection[], where: Cont
 }
 
 // One page of 50, newest first, with only the shown fields. search: the title field contains the words.
-// sort (plan 0060): a shown column or updatedAt, "-" first for descending. equals: a select or checkbox column, or
-// _status, with one of its values; anything else is not sent to Payload.
+// sort (plan 0060): a shown column or updatedAt, "-" first for descending. equals: a select column with one of its
+// options, a checkbox column ("false" also finds records where it was never set), or _status; nothing else is sent.
 export async function readRecords(
   root: string,
   collections: Collection[],
@@ -115,9 +123,11 @@ export async function readRecords(
   const by = q.sort?.replace(/^-/, "");
   const sort = by && (by === "updatedAt" || shown.some((f) => f.name === by)) ? q.sort : undefined;
   const equals = Object.fromEntries(
-    Object.entries(q.equals ?? {}).filter(([k, v]) =>
-      k === "_status" ? v === "draft" || v === "published" : c.columns.some((f) => f.name === k && (f.type === "checkbox" ? v === "true" || v === "false" : f.type === "select" && typeof v === "string" && v.length <= 100)),
-    ),
+    Object.entries(q.equals ?? {})
+      .filter(([k, v]) =>
+        k === "_status" ? v === "draft" || v === "published" : c.columns.some((f) => f.name === k && (f.type === "checkbox" ? v === "true" || v === "false" : f.type === "select" && !!f.options?.includes(v))),
+      )
+      .map(([k, v]) => (v === "false" ? [`${k}!`, "true"] : [k, v])),
   );
   const r = await api.page({
     page: Math.max(1, Math.floor(Number(q.page) || 1)),

@@ -52,6 +52,8 @@ it("sorts and filters only on shown columns and known values", async () => {
   expect(q.get("where[kind][equals]")).toBe("shop");
   expect(q.get("where[_status][equals]")).toBe("draft");
   expect(q.has("where[secret][equals]")).toBe(false);
+  await readRecords(root, collections, "local", { collection: "projects", equals: { kind: "other" } }, secret, http);
+  expect(calls.at(-1)!.url.searchParams.has("where[kind][equals]")).toBe(false); // not one of the options
   await readRecords(root, collections, "local", { collection: "projects", sort: "secret", equals: { _status: "gone" } }, secret, http);
   expect(calls.at(-1)!.url.searchParams.get("sort")).not.toBe("secret");
   expect(calls.at(-1)!.url.searchParams.has("where[_status][equals]")).toBe(false);
@@ -69,6 +71,24 @@ it("lists versions and restores one as a draft, only when the record is as shown
   expect(post.url.searchParams.get("draft")).toBe("true");
   await expect(restoreRecordVersion(root, collections, "local", { collection: "projects", id: "1", version: "v1", base: "2026-01-01" }, secret, http)).rejects.toThrow("intussen gewijzigd");
   await expect(restoreRecordVersion(root, collections, "local", { collection: "projects", id: "1", version: "v9", base: at }, secret, http)).rejects.toThrow("hoort niet bij");
+});
+
+it("restores a global with drafts as a new draft, not through Payload's restore (that overwrites the live one)", async () => {
+  const { root, http: base, calls } = setup();
+  const g: Collection[] = [...collections, { slug: "header", file: "src/globals/Header.ts", global: true, drafts: true, fields: [{ name: "tagline", type: "text" }] }];
+  const http: Http = async (url, init) => {
+    const u = new URL(url);
+    const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } });
+    if (u.pathname === "/api/globals/header/versions") return json({ docs: [{ id: "h1", updatedAt: "2026-11-01T10:00:00.000Z", version: { tagline: "Oud", _status: "published", globalType: "header", updatedAt: "x" } }] });
+    if (u.pathname === "/api/globals/header" && init?.method === "POST") return (calls.push({ method: "POST", url: u, body: JSON.parse(String(init.body)) }), json({ result: { tagline: "Oud", _status: "draft", updatedAt: at } }));
+    if (u.pathname === "/api/globals/header") return json({ tagline: "Nu", _status: "published", updatedAt: at });
+    return base(url, init);
+  };
+  await restoreRecordVersion(root, g, "local", { collection: "header", id: "header", version: "h1", base: at }, secret, http);
+  const post = calls.find((c) => c.method === "POST" && c.url.pathname === "/api/globals/header")!;
+  expect(post.url.searchParams.get("draft")).toBe("true");
+  expect(post.body).toEqual({ tagline: "Oud" });
+  expect(calls.some((c) => c.url.pathname.startsWith("/api/globals/header/versions/"))).toBe(false);
 });
 
 it("duplicates as a draft and deletes only what was shown, never an account", async () => {

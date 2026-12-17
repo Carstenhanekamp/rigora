@@ -37,7 +37,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   const [sort, setSort] = useState("-updatedAt"); // plan 0060: a column, "-" first for descending
   const [equals, setEquals] = useState<Record<string, string>>({}); // filters: a select or checkbox column, or _status
   const [versions, setVersions] = useState<Load<ContentVersion[]>>(); // the Versies dialog, when open
-  const [removing, setRemoving] = useState(false); // the Verwijderen dialog
+  const [removing, setRemoving] = useState<{ id: string; base?: string; name: string }>(); // the Verwijderen dialog: the record as it was opened
   const [list, setList] = useState<Load<ContentPage>>({ state: "loading" });
   const [selected, setSelected] = useState<string>(); // a record id, or "new"
   const [large, setLarge] = useState(false); // the form takes the table's place
@@ -47,7 +47,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
   const [checked, setChecked] = useState(""); // the record whose problems show at the fields, after a click on Opslaan
   const [routes, setRoutes] = useState<StructureRoute[]>([]);
   const [, rerender] = useState(0);
-  const tickets = useRef({ content: 0, list: 0, record: 0 });
+  const tickets = useRef({ content: 0, list: 0, record: 0, versions: 0 });
   const ready = index?.state === "ready";
   const current = targets?.find((t) => t.id === target);
   const where = () => ({ target, url: current?.url, secret: current && login?.url === current.url ? login.value : undefined });
@@ -194,25 +194,29 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
       counted(1);
       setSelected(String(copy.id));
       setLarge(true);
-      if (page === 1 && !search) fetchList();
-      else (setPage(1), setQuery(""));
+      // The copy is a draft and the newest: back to the unfiltered list so it is in it.
+      if (page === 1 && !search && !Object.keys(equals).length && sort === "-updatedAt") fetchList();
+      else (setPage(1), setQuery(""), setEquals({}), setSort("-updatedAt"));
     });
   const remove = () =>
     act(async () => {
-      await call("content.delete", { ...where(), collection: col!.slug, id: shown, base: doc!.updatedAt });
-      edits.delete(key);
+      if (!removing) return;
+      await call("content.delete", { ...where(), collection: col!.slug, id: removing.id, base: removing.base });
+      edits.delete([project.path, target, col!.slug, removing.id].join("\0"));
       counted(-1);
-      setRemoving(false);
-      setSelected(undefined);
-      setLarge(false);
+      setRemoving(undefined);
+      if (shown === removing.id) (setSelected(undefined), setLarge(false));
       fetchList();
-    }).finally(() => setRemoving(false));
+    });
+  const askRemove = () => (setFailed(undefined), setRemoving({ id: shown!, base: doc!.updatedAt, name }));
   const openVersions = () => {
     if (!col || !shown) return;
+    const mine = ++tickets.current.versions;
+    setFailed(undefined);
     setVersions({ state: "loading" });
     call<ContentVersion[]>("content.versions", { ...where(), collection: col.slug, id: shown }).then(
-      (v) => setVersions((s) => s && { state: "ready", value: v }),
-      (e) => setVersions((s) => s && { state: "error", message: (e as Error).message }),
+      (v) => mine === tickets.current.versions && setVersions((s) => s && { state: "ready", value: v }),
+      (e) => mine === tickets.current.versions && setVersions((s) => s && { state: "error", message: (e as Error).message }),
     );
   };
   const restoreVersion = (version: string) =>
@@ -292,15 +296,15 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
         </Button>
       )}
       <Button onPress={() => open(shown === "new" ? undefined : shown)}>Open in Payload</Button>
-      {shown !== "new" && doc && (
+      {shown !== "new" && doc && !col?.auth && (
         <MenuButton
           label="Meer acties"
           items={[
-            ...(!col?.global ? [{ id: "duplicate", text: "Dupliceren" }] : []),
-            { id: "versions", text: "Versies" },
+            ...(!col?.global && !col?.auth ? [{ id: "duplicate", text: "Dupliceren" }] : []),
+            ...(!col?.auth ? [{ id: "versions", text: "Versies" }] : []),
             ...(!col?.global && !col?.auth ? [{ id: "delete", text: "Verwijderen…", separated: true }] : []),
           ]}
-          onAction={(id) => (busy ? undefined : id === "duplicate" ? duplicate() : id === "versions" ? openVersions() : setRemoving(true))}
+          onAction={(id) => (busy ? undefined : id === "duplicate" ? duplicate() : id === "versions" ? openVersions() : askRemove())}
         >
           Meer
         </MenuButton>
@@ -404,7 +408,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
               <div className="flex items-center justify-between gap-2 px-3.5 pt-3 pb-1.5">
                 <h2 className="m-0 text-(length:--text-ui) font-semibold">{col.label}</h2>
                 <div className="ml-auto flex items-center gap-2">
-                {(col.drafts || (list.state === "ready" && list.value.drafts)) && (
+                {(col.drafts || equals._status || (list.state === "ready" && list.value.drafts)) && (
                   <select aria-label="Status" value={equals._status ?? ""} onChange={(e) => filter("_status", e.target.value)} className={small}>
                     <option value="">Elke status</option>
                     <option value="published">Gepubliceerd</option>
@@ -581,13 +585,13 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
           )}
         </div>
       )}
-      <Dialog title={`${col?.singular ?? "Record"} verwijderen`} isOpen={removing} isBusy={busy} onClose={() => setRemoving(false)}>
+      <Dialog title={`${col?.singular ?? "Record"} verwijderen`} isOpen={!!removing} isBusy={busy} onClose={() => setRemoving(undefined)}>
         <p className="mt-2 mb-0 text-fg-2">
-          <span className="font-medium text-fg">{name}</span> verdwijnt uit Payload{on}. Dit kun je niet ongedaan maken.
+          <span className="font-medium text-fg">{removing?.name}</span> verdwijnt uit Payload{on}. Dit kun je niet ongedaan maken.
         </p>
         {failed && removing && <ErrorLine>{failed}</ErrorLine>}
         <div className="mt-4 flex justify-end gap-2">
-          <Button isDisabled={busy} onPress={() => setRemoving(false)}>
+          <Button isDisabled={busy} onPress={() => setRemoving(undefined)}>
             Annuleren
           </Button>
           <Button variant="primary" isDisabled={busy} onPress={remove}>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decode, scanHtml } from "./html.ts";
 import { isAllowed, parseRobots } from "./robots.ts";
-import { buildReport, isFaqPath, keywordRules, pageRules, score, type Crawl, type Fetched } from "./rules.ts";
+import { buildReport, isFaqPath, keywordRules, pageRules, retitled, score, type Crawl, type Fetched } from "./rules.ts";
 
 const URL_ = "https://voorbeeld.nl/blog/eerste-post";
 // A page that passes every rule; each test below breaks one thing.
@@ -174,4 +174,10 @@ it("a focus keyword matches word by word, without case or accents", () => {
   expect(states("menu")).toEqual(["ok", "ok"]);
   expect(states("menukaart")).toEqual(["warning", "warning"]);
   expect(keywordRules({}, "x").map((r) => r.state)).toEqual(["warning", "warning"]);
+});
+
+it("gives a report crawled with Dutch titles the English ones", () => {
+  const issue = { rule: "status", category: "technical" as const, severity: "error" as const, paths: ["/a"] };
+  const r = retitled({ issues: [{ ...issue, title: "Pagina geeft een foutcode" }, { ...issue, rule: "kw-x", title: "Eigen" }] } as never);
+  expect(r.issues.map((i) => i.title)).toEqual(["Page returns an error code", "Eigen"]);
 });

@@ -131,6 +131,9 @@ export function withKeywords(r: FindabilityReport, keywords: Record<string, stri
   return { ...r, pages, ...(scored.length ? { health: mean(scored.map((p) => p.seo!)) } : {}) };
 }
 
+// Issue titles from the current list: a report crawled before plan 0064 still holds the Dutch ones.
+export const retitled = (r: FindabilityReport): FindabilityReport => ({ ...r, issues: r.issues.map((i) => (TITLES[i.rule] ? { ...i, title: TITLES[i.rule] } : i)) });
+
 const pathOf = (url: string) => new URL(url).pathname.replace(/(.)\/$/, "$1");
 const mean = (list: number[]) => (list.length ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : undefined);
 

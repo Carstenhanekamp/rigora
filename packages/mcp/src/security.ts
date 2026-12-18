@@ -14,8 +14,14 @@ const SOURCES: SecuritySource[] = ["semgrep", "gitleaks", "osv", "security-revie
 export const AUDITS: SecuritySource[] = ["security-review", "cloudflare-audit", "aikido"];
 export const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
 
+// A run saved before plan 0064 holds the scanners' Dutch texts; they read as the English ones now written.
+const english = (f: Finding): Finding => ({
+  ...f,
+  title: f.title.replace(/ in Git-geschiedenis$/, " in Git history").replace(/^Bekend lek in /, "Known vulnerability in "),
+  ...(f.fix ? { fix: f.fix.replace(/^Werk (.+) bij naar (.+) of nieuwer\.$/, "Update $1 to $2 or newer.").replace(/^Trek de sleutel in bij de dienst en maak een nieuwe; de oude blijft in de Git-geschiedenis staan\.$/, "Revoke the key at the service and make a new one; the old one stays in the Git history.") } : {}),
+});
 const readRuns = async (root: string): Promise<SourceRun[]> =>
-  (await Promise.all(SOURCES.map((s) => readFile(cacheFile(root, s), "utf8").then((t) => JSON.parse(t) as SourceRun, () => undefined)))).filter((r) => !!r);
+  (await Promise.all(SOURCES.map((s) => readFile(cacheFile(root, s), "utf8").then((t) => ((r: SourceRun) => ({ ...r, findings: r.findings.map(english), resolved: (r.resolved ?? []).map(english) }))(JSON.parse(t)), () => undefined)))).filter((r) => !!r);
 
 // A file inside a folder with its own .git (a worktree of an AI tool, a nested repo) is not this project's: a lockfile copy there
 // would repeat every finding once per worktree.

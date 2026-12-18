@@ -1,5 +1,5 @@
 import { AI_PROVIDERS, askAi, BING_DAYS, BING_KEY, bingStats, crawlSite, domainOf, judgeAnswer, liveWeb, type Web } from "@rigora/adapters";
-import { buildReport, withKeywords, type SourceOf } from "@rigora/checks";
+import { buildReport, retitled, withKeywords, type SourceOf } from "@rigora/checks";
 import { readConfig, updateConfig, writeJson } from "@rigora/core";
 import { cacheDir, matchesRoute } from "@rigora/index";
 import type { AiAnswer, AiProvider, AiTestRun, BingStats, FindabilityOverview, FindabilityReport, FindIssue, StructureRoute } from "@rigora/protocol";
@@ -21,7 +21,7 @@ const readJson = (file: string) => readFile(file, "utf8").then((t) => JSON.parse
 const readCache = (root: string, site: string) =>
   readJson(cacheFile(root, site))
     .catch(() => readJson(oldCacheFile(root)))
-    .then((r) => (r.site === site ? r : undefined), () => undefined);
+    .then((r) => (r.site === site ? retitled(r) : undefined), () => undefined);
 
 const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
 // An http(s) URL as its origin, or undefined.

@@ -105,3 +105,12 @@ it("wants a new scan for leaks only after a scan, and only when a lockfile chang
   expect(await leaksOutdated(root, "/bin/osv", Date.now() + 10_000)).toBe(false); // failed just now
   expect(await leaksOutdated(root, "/bin/osv", Date.now() + 11 * 60_000)).toBe(true);
 });
+
+it("reads a run saved with the Dutch texts as English", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rigora-sec-nl-"));
+  const file = (await import("node:crypto")).createHash("sha256").update(root).digest("hex").slice(0, 16);
+  const old = { key: "osv:x", source: "osv", severity: "high", title: "Bekend lek in next", file: "package.json", fix: "Werk next bij naar 15.2.3 of nieuwer." };
+  writeFileSync(join(process.env.RIGORA_CACHE_DIR!, `security-${file}-osv.json`), JSON.stringify({ source: "osv", ranAt: 1, findings: [old], resolved: [] }));
+  const [run] = (await readSecurity(root)).runs;
+  expect(run.findings[0]).toMatchObject({ title: "Known vulnerability in next", fix: "Update next to 15.2.3 or newer." });
+});

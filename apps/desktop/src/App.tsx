@@ -13,6 +13,7 @@ import { openFile, openUrl } from "./editor.ts";
 import { parseMenu } from "./menu.ts";
 import { isMac, matchShortcut, shortcutLabel, type ShortcutId } from "./shortcuts.ts";
 import { runningText, useRunning } from "./running.ts";
+import { snapshotOf, useTraySync } from "./tray.ts";
 import { call, on } from "./sidecar.ts";
 import { keysOf } from "@rigora/mcp/task-prompt";
 import { progress, tellRunOptions, useTasks } from "./Tasks.tsx";
@@ -412,6 +413,8 @@ export function App() {
           .filter((t) => t.state === "run" || t.state === "check")
           .map((t) => ({ id: t.id, label: t.title, detail: t.state === "check" ? "checking" : progress(t), page: "issues" })),
       ];
+  // The same list in the macOS menu bar (plan 0066).
+  useTraySync(snapshotOf(project?.name, project && tasks.load.state === "ready" ? tasks.load.tasks : [], project ? activity.map((a) => ({ label: a.label, detail: runningText(a.since, now) })) : [], now));
 
   // Shortcuts work everywhere in the window; Naar Claude presses the current screen's own top-bar button, also one that only copies.
   const runShortcut = (id: ShortcutId) => {

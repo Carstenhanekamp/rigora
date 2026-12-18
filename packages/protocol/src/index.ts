@@ -246,7 +246,7 @@ export interface Activity {
 // check: Rigora runs the project's checks on the branch; draft: something is open, the user is next (plan 0048).
 export type ClaudeTaskState = "queue" | "run" | "check" | "draft" | "pr" | "done" | "failed" | "stopped";
 export interface TaskCheck {
-  name: string; // the script, e.g. "typecheck", or "tweede review"
+  name: string; // the script, e.g. "typecheck", or "second review"
   ok: boolean;
   before?: boolean; // it failed before the task too, so it does not hold the PR back
   place?: string; // file:line

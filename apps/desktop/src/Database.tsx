@@ -388,7 +388,7 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
                   <Button onPress={() => openFile(project.path, current.t.file).catch((e) => setFailed(String(e)))}>Open in editor</Button>
                   <Button
                     variant="primary"
-                    onPress={() => navigator.clipboard.writeText(promptFor(project.name, current.t)).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), () => setFailed("Copying failed."))}
+                    onPress={() => navigator.clipboard.writeText(promptFor(project.name, current.t)).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), () => setFailed("Copy failed."))}
                   >
                     {copied ? "Copied" : "Copy prompt"}
                   </Button>

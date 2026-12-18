@@ -226,7 +226,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
   const register = ((name: string, config: unknown, handler: (...args: unknown[]) => unknown) => {
     if (active && !active.has(name)) return;
     return (server.registerTool as Function).call(server, name, config, (...args: unknown[]) => {
-      recordCall(server.server.getClientVersion()?.name ?? "onbekend", name);
+      recordCall(server.server.getClientVersion()?.name ?? "unknown", name);
       return handler(...args);
     });
   }) as unknown as McpServer["registerTool"];

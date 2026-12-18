@@ -124,7 +124,7 @@ How you work:
 - Commit your work, push with \`git push -u origin ${branch}\` and open the pull request as a draft with \`gh pr create --draft\`. If the repository has no drafts, open a normal one. Do not merge and do not mark the PR ready yourself: Rigora does that after its own checks.
 - Use no lines that start with # in the PR text: Claude Code then refuses the command.
 - In the PR text, put per point of the task: solved, not solved (why) or left like this on purpose (why). Do not write that a check passes if you did not run it.
-- Must someone do something before this goes live (a migration, permissions on a folder, a new variable)? Put it in the PR text and also pass it in deploy with done.
+- Must someone do something before this goes live (a migration, permissions on a folder, a new variable)? Put it in the PR text and also put it in deploy when you call done.
 - If pushing or the PR does not work, report done with branch ${branch} without pr.`;
 };
 

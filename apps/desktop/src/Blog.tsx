@@ -205,7 +205,7 @@ export function BlogPage({ project, index, onContent }: { project: Project; inde
     } catch (error) {
       if (mine !== ticket.current) return;
       fail(error);
-      if (/intussen gewijzigd|has changed/.test((error as Error).message)) drop(current.id); // read again; Herstellen then starts from it
+      if (/intussen gewijzigd|has changed in the meantime/.test((error as Error).message)) drop(current.id); // read again; Herstellen then starts from it
     } finally {
       setBusy(false);
     }

@@ -13,7 +13,7 @@ export const promptData = (v: unknown, max = 120) => JSON.stringify(oneLine(v).s
 
 // The text the user copies: the task id and how to report, then the work itself.
 export const taskPrompt = (t: { id: string; prompt: string }) =>
-  `Rigora task ${t.id}.\n${t.prompt}\n\nReport your progress with the MCP tool rigora_task (task "${t.id}"): first start with your steps, after each step step, at the end done with the PR or failed with the reason. If rigora_task says the task was stopped, stop.`;
+  `Rigora task ${t.id}.\n${t.prompt}\n\nReport your progress with the MCP tool rigora_task (task "${t.id}"): first "start" with your steps, "step" after each step, and at the end "done" with the PR or failed with the reason. If rigora_task says the task was stopped, stop.`;
 
 // The branch Rigora makes for a task it starts itself; a task on it is checked by Rigora before it counts as ready (plan 0048).
 export const branchOf = (id: string) => `rigora/${id}`;

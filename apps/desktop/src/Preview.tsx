@@ -1,6 +1,6 @@
 import type { ComponentInfo, PreviewStatus } from "@rigora/protocol";
 import { Button } from "@rigora/ui";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { call } from "./sidecar.ts";
 
 // Plan 0018: the component as it really looks, bundled by the sidecar and rendered in a sandboxed iframe
@@ -91,6 +91,25 @@ function usePreview(c: ComponentInfo, active: boolean) {
   return { s, url, frame, retry: () => void build(c, true) };
 }
 
+// Which cards came into view and whether their preview is done (rendered or failed), for the count in the top bar.
+// Keyed by component object, so a new component list starts from zero.
+const progress = new WeakMap<ComponentInfo, "loading" | "done">();
+const watchers = new Set<() => void>();
+let version = 0;
+function mark(c: ComponentInfo, state?: "loading" | "done") {
+  if (state) progress.set(c, state);
+  else progress.delete(c);
+  version++;
+  watchers.forEach((w) => w());
+}
+const subscribe = (w: () => void) => (watchers.add(w), () => void watchers.delete(w));
+
+export function usePreviewProgress(list: ComponentInfo[]) {
+  useSyncExternalStore(subscribe, () => version);
+  const states = list.map((c) => progress.get(c));
+  return { done: states.filter((s) => s === "done").length, total: states.filter(Boolean).length };
+}
+
 // Cards out of view stay sketches; a card scrolled away drops its frame.
 function useVisible<T extends Element>() {
   const ref = useRef<T>(null);
@@ -114,7 +133,7 @@ function Frame({ url, ready, frame, label }: { url: string; ready: boolean; fram
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       tabIndex={-1}
-      className={`pointer-events-none absolute inset-0 size-full border-0 ${ready ? "" : "opacity-0"}`}
+      className={`pointer-events-none absolute inset-0 size-full border-0 motion-safe:transition-opacity motion-safe:duration-300 ${ready ? "" : "opacity-0"}`}
     />
   );
 }
@@ -123,9 +142,17 @@ function Frame({ url, ready, frame, label }: { url: string; ready: boolean; fram
 export function LivePreview({ component: c, children }: { component: ComponentInfo; children: ReactNode }) {
   const { ref, visible } = useVisible<HTMLSpanElement>();
   const { s, url, frame } = usePreview(c, visible);
+  const done = s.state === "ready" || s.state === "failed";
+  useEffect(() => {
+    if (s.state === "idle") return;
+    mark(c, done ? "done" : "loading");
+    return () => void (progress.get(c) === "loading" && mark(c)); // scrolled away before it finished: not counted
+  }, [c, s.state, done]);
+  // The sketch pulses while the render is on its way, then the two cross-fade.
+  const busy = s.state === "loading" || s.state === "frame";
   return (
     <span ref={ref} className="relative flex size-full items-center justify-center">
-      {s.state !== "ready" && children}
+      <span className={`flex size-full items-center justify-center motion-safe:transition-opacity motion-safe:duration-300 ${s.state === "ready" ? "opacity-0" : busy ? "motion-safe:animate-pulse" : ""}`}>{children}</span>
       {url && <Frame url={url} ready={s.state === "ready"} frame={frame} label={c.name} />}
     </span>
   );

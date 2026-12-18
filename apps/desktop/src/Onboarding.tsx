@@ -32,13 +32,9 @@ export function Onboarding({ start, state, index, onOpen, onDone }: { start: Ste
 
   return (
     <div className="flex h-full flex-col overflow-hidden p-3">
-      {/* Leaves room for the macOS traffic lights and drags the window, like the sidebar's top strip. */}
-      <header data-tauri-drag-region className="flex h-(--size-topbar) shrink-0 items-center gap-2.5 pl-[84px]">
-        <span aria-hidden="true" className="grid size-7 place-items-center rounded-lg bg-linear-to-b from-accent-6 to-black font-semibold text-white">
-          r
-        </span>
-        <span className="font-semibold">Rigora</span>
-        <Button variant="ghost" className="ml-auto" onPress={onDone}>
+      {/* Drags the window; empty on the left for the macOS traffic lights (decision 0098). */}
+      <header data-tauri-drag-region className="flex h-(--size-topbar) shrink-0 items-center justify-end">
+        <Button variant="ghost" onPress={onDone}>
           Skip
         </Button>
       </header>
@@ -127,7 +123,7 @@ function Choice({ title, text, on, disabled, icon, badge }: { title: string; tex
   );
 }
 
-// Decision 0061: only Lokaal works; Zelf gehost waits for the server sync, Cloud is not in this repo.
+// Decisions 0061 and 0098: only Local works; Self-hosted waits for the server sync, Cloud is named but lives in another repo.
 function StartStep() {
   return (
     <Card title="Welcome to Rigora" text="Choose how you work.">
@@ -156,6 +152,19 @@ function StartStep() {
                 <rect x="2.5" y="3" width="15" height="6" rx="1.5" />
                 <rect x="2.5" y="11" width="15" height="6" rx="1.5" />
                 <path d="M5.5 6h.5M5.5 14h.5" />
+              </svg>
+            }
+          />
+        </li>
+        <li>
+          <Choice
+            disabled
+            badge="Soon"
+            title="Cloud"
+            text="Rigora runs it for you. Nothing to host, also for teams."
+            icon={
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5.5 16a4 4 0 0 1-.5-7.97 5.5 5.5 0 0 1 10.6 1.47A3.25 3.25 0 0 1 15 16Z" />
               </svg>
             }
           />

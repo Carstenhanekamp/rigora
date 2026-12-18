@@ -20,15 +20,15 @@ it("asks each service once with the key where that service expects it", async ()
   expect(headers("anthropic")["x-api-key"]).toBe("sk-test");
 });
 
-it("answers a refused key, missing credit or a dead network in short Dutch, without the key", async () => {
+it("answers a refused key, missing credit or a dead network in short words, without the key", async () => {
   const answer = (r: Response | Error) => (async () => (r instanceof Error ? Promise.reject(r) : r)) as unknown as typeof fetch;
-  await expect(testKey("openai", "sk-bad", answer(json(401, { error: { message: "Incorrect API key provided: sk-bad" } })))).rejects.toThrow("OpenAI weigert deze sleutel: Incorrect API key provided: …");
-  await expect(testKey("gemini", "x", answer(json(400, { error: { message: "API key not valid. Please pass a valid API key." } })))).rejects.toThrow("Gemini weigert deze sleutel");
-  await expect(testKey("bing", "x", answer(json(400, { ErrorCode: 3, Message: "ERROR!!! InvalidApiKey" })))).rejects.toThrow("Bing Webmaster Tools weigert deze sleutel");
-  await expect(testKey("perplexity", "x", answer(json(402, {})))).rejects.toThrow("Perplexity: geen tegoed op dit account");
-  await expect(testKey("anthropic", "x", answer(json(429, {})))).rejects.toThrow("te veel verzoeken of geen tegoed");
-  await expect(testKey("pagespeed", "x", answer(json(500, {})))).rejects.toThrow("PageSpeed Insights gaf 500");
-  await expect(testKey("openai", "x", answer(new Error("fetch failed")))).rejects.toThrow("OpenAI is niet bereikbaar");
-  await expect(testKey("openai", "", answer(json(200, {})))).rejects.toThrow("geen geldige sleutel");
-  await expect(testKey("toString", "x", answer(json(200, {})))).rejects.toThrow("Onbekende dienst");
+  await expect(testKey("openai", "sk-bad", answer(json(401, { error: { message: "Incorrect API key provided: sk-bad" } })))).rejects.toThrow("OpenAI refuses this key: Incorrect API key provided: …");
+  await expect(testKey("gemini", "x", answer(json(400, { error: { message: "API key not valid. Please pass a valid API key." } })))).rejects.toThrow("Gemini refuses this key");
+  await expect(testKey("bing", "x", answer(json(400, { ErrorCode: 3, Message: "ERROR!!! InvalidApiKey" })))).rejects.toThrow("Bing Webmaster Tools refuses this key");
+  await expect(testKey("perplexity", "x", answer(json(402, {})))).rejects.toThrow("Perplexity: no credit on this account");
+  await expect(testKey("anthropic", "x", answer(json(429, {})))).rejects.toThrow("too many requests or no credit");
+  await expect(testKey("pagespeed", "x", answer(json(500, {})))).rejects.toThrow("PageSpeed Insights returned 500");
+  await expect(testKey("openai", "x", answer(new Error("fetch failed")))).rejects.toThrow("OpenAI is not reachable");
+  await expect(testKey("openai", "", answer(json(200, {})))).rejects.toThrow("not a valid key");
+  await expect(testKey("toString", "x", answer(json(200, {})))).rejects.toThrow("Unknown service");
 });

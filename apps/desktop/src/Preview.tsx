@@ -13,13 +13,13 @@ type State = { state: "idle" | "loading" } | { state: "frame" | "ready"; url: st
 const TIMEOUT = 8000;
 const mono = "font-(family-name:--font-mono)";
 const reasons: Record<Failure["code"], string> = {
-  screen: "Scherm",
-  async: "Async servercomponent",
-  private: "Niet geëxporteerd",
-  build: "Bouwen mislukt",
-  render: "Renderen mislukt",
-  timeout: "Renderen duurde te lang",
-  pending: "Renderen niet afgerond",
+  screen: "Screen",
+  async: "Async server component",
+  private: "Not exported",
+  build: "Build failed",
+  render: "Render failed",
+  timeout: "Render took too long",
+  pending: "Render did not finish",
 };
 
 // One build per component per index load: a new component list (after a save) asks again.
@@ -140,8 +140,8 @@ export function PreviewDetails({ component: c }: { component: ComponentInfo }) {
   return (
     <div className="border-t border-line pt-3">
       <div className="mb-2 flex items-baseline justify-between gap-2">
-        <span className="font-semibold">Voorbeeld</span>
-        {!failed && props.length > 0 && <span className="text-(length:--text-sm) text-fg-2">{c.example.from === "usage" ? "props uit gebruik" : "props uit type"}</span>}
+        <span className="font-semibold">Preview</span>
+        {!failed && props.length > 0 && <span className="text-(length:--text-sm) text-fg-2">{c.example.from === "usage" ? "props from usage" : "props from type"}</span>}
       </div>
       {failed ? (
         <div className="text-(length:--text-sm)">
@@ -149,7 +149,7 @@ export function PreviewDetails({ component: c }: { component: ComponentInfo }) {
           {failed.detail && <div className={`${mono} mt-1 break-words text-fg-2`}>{failed.detail}</div>}
           {failed.code === "pending" && (
             <div className="mt-2">
-              <Button onPress={retry}>Renderen</Button>
+              <Button onPress={retry}>Render</Button>
             </div>
           )}
         </div>
@@ -157,7 +157,7 @@ export function PreviewDetails({ component: c }: { component: ComponentInfo }) {
         <>
           <div className="relative h-40 overflow-hidden rounded-(--radius-sm) border border-line bg-surface">
             {s.state !== "ready" && <div className="absolute inset-0 animate-pulse bg-surface-hover" />}
-            {url && <Frame url={url} ready={s.state === "ready"} frame={frame} label={`Voorbeeld van ${c.name}`} />}
+            {url && <Frame url={url} ready={s.state === "ready"} frame={frame} label={`Preview of ${c.name}`} />}
           </div>
           {props.length > 0 && (
             <div className={`${mono} mt-2 text-(length:--text-sm) leading-[1.7] break-words whitespace-pre-line`}>

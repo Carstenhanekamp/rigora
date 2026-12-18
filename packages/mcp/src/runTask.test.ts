@@ -42,7 +42,7 @@ it("lets Claude push only its own branch and talk only to Rigora's MCP server", 
   const tools = allowedTools("rigora/tabc123");
   expect(tools).toContain("Bash(git push -u origin rigora/tabc123)");
   expect(tools.some((t) => /git push:\*|git reset|gh pr merge|Bash\(\*?\)$/.test(t))).toBe(false);
-  expect(runPrompt({ id: "tabc123", prompt: "Los het op." })).toMatch(/Rigora-taak tabc123[\s\S]*rigora_list_security_issues met als path[\s\S]*Merge niet/);
+  expect(runPrompt({ id: "tabc123", prompt: "Los het op." })).toMatch(/Rigora task tabc123[\s\S]*rigora_list_security_issues with the full path[\s\S]*Do not merge/);
   expect(runPrompt({ id: "tabc123", prompt: "Vul aan.", issues: ["content:projects:1"] })).not.toMatch(/rigora_list_security_issues/); // not in the design profile
 });
 
@@ -72,7 +72,7 @@ it("runs Claude in a worktree on rigora/<id>, keeps the branch and removes the f
   for (let i = 0; i < 4000 && !ended.length; i++) await new Promise((r) => setTimeout(r, 25));
   expect(ended).toEqual([`${task.id}:done`]); // once, for the notification (plan 0036)
   onTaskEnd(() => {});
-  expect(seen?.input).toContain(`Rigora-taak ${task.id}`);
+  expect(seen?.input).toContain(`Rigora task ${task.id}`);
   expect(await readTaskLog(root, task.id)).toContain("Bash: npm test");
   for (let i = 0; i < 4000 && existsSync(seen!.cwd); i++) await new Promise((r) => setTimeout(r, 25)); // cleanup runs just after done
   expect(existsSync(seen!.cwd)).toBe(false);
@@ -106,14 +106,14 @@ it("marks a run cut off by closing the app as failed when the project opens agai
   await reportTask(root, t.id, { start: true, branch: `rigora/${t.id}` }, "claude-code");
   await pickUpTasks(root, { bin: "" });
   const [after] = await readTasks(root);
-  expect([after.state, after.note]).toEqual(["failed", expect.stringMatching(/^Onderbroken/)]);
+  expect([after.state, after.note]).toEqual(["failed", expect.stringMatching(/^Interrupted/)]);
 });
 
-it("waits with a note while Claude Code is signed out, and Opnieuw goes on on the same branch", async () => {
+it("waits with a note while Claude Code is signed out, and Try again goes on on the same branch", async () => {
   const { root, git } = repo();
   const t = await addTask(root, "X", "Doe X.");
   expect(await startTask(root, t.id, { bin: "claude", signedIn: async () => false })).toBe(false);
-  expect((await readTasks(root))[0]).toMatchObject({ state: "queue", note: expect.stringMatching(/inlogt/) });
+  expect((await readTasks(root))[0]).toMatchObject({ state: "queue", note: expect.stringMatching(/sign in/) });
 
   const fail: Spawn = () => ({ done: Promise.resolve({ code: 1, output: "kapot" }), kill: () => {} });
   await startTask(root, t.id, { bin: "claude", spawn: fail, signedIn });
@@ -122,11 +122,11 @@ it("waits with a note while Claude Code is signed out, and Opnieuw goes on on th
   expect((await readTasks(root))[0]).toMatchObject({ state: "queue" });
   expect((await readTasks(root))[0].note).toBeUndefined();
   await startTask(root, t.id, { bin: "claude", spawn: fail, signedIn });
-  expect((await settled(root, t.id)).note).toBe("kapot"); // the kept folder and branch were reused, no "Geen worktree"
+  expect((await settled(root, t.id)).note).toBe("kapot"); // the kept folder and branch were reused, no "No worktree"
   expect(git("branch", "--list", `rigora/${t.id}`).toString()).toContain(t.id);
 });
 
-it("puts a run back in the queue when the login of Claude Code expired, without a Mislukt notice", async () => {
+it("puts a run back in the queue when the login of Claude Code expired, without a Failed notice", async () => {
   const { root } = repo();
   const t = await addTask(root, "X", "Doe X.");
   const ends: string[] = [];
@@ -136,7 +136,7 @@ it("puts a run back in the queue when the login of Claude Code expired, without 
   const expired: Spawn = () => ({ done: Promise.resolve({ code: 1, output: "Failed to authenticate: this login reached its time limit. Run `claude auth login`" }).finally(() => setTimeout(done, 200)), kill: () => {} });
   await startTask(root, t.id, { bin: "claude", spawn: expired, signedIn });
   await finished;
-  expect((await readTasks(root))[0]).toMatchObject({ state: "queue", note: expect.stringMatching(/inlogt/) });
+  expect((await readTasks(root))[0]).toMatchObject({ state: "queue", note: expect.stringMatching(/sign in/) });
   expect(ends).toEqual([]);
   onTaskEnd(() => {});
   expect(isSignedOut("Error: kapot")).toBe(false);
@@ -177,10 +177,10 @@ it("turns Claude's stream into short log lines", () => {
   expect(logLines(msg([{ type: "text", text: "Ik  kijk\neerst naar de lockfile." }]))).toEqual(["Ik kijk eerst naar de lockfile."]);
   expect(logLines(msg([{ type: "tool_use", name: "Bash", input: { command: "npm audit fix" } }]))).toEqual(["Bash: npm audit fix"]);
   expect(logLines(msg([{ type: "tool_use", name: "Edit", input: { file_path: "src/a.ts" } }]))).toEqual(["Edit: src/a.ts"]);
-  expect(logLines(msg([{ type: "tool_use", name: "mcp__rigora__rigora_task", input: { step: 2 } }]))).toEqual(["Stap 2"]);
+  expect(logLines(msg([{ type: "tool_use", name: "mcp__rigora__rigora_task", input: { step: 2 } }]))).toEqual(["Step 2"]);
   expect(logLines(JSON.stringify({ type: "user", message: {} }))).toEqual([]);
   expect(logLines(JSON.stringify({ type: "result", is_error: true, result: "Failed to authenticate" }))).toEqual(["Failed to authenticate"]);
-  expect(logLines(JSON.stringify({ type: "result", is_error: false, result: "x" }))).toEqual(["Klaar"]);
+  expect(logLines(JSON.stringify({ type: "result", is_error: false, result: "x" }))).toEqual(["Done"]);
   expect(logLines("gewone regel")).toEqual(["gewone regel"]);
   expect(logLines("  ")).toEqual([]);
 });
@@ -189,10 +189,10 @@ it("reads a log only for a real task id", async () => {
   expect(await readTaskLog("/p", "/../../../../etc/x")).toEqual([]);
 });
 
-it("does not read a sign-in error from Claude's own words, and never notes Klaar on a failed task", async () => {
+it("does not read a sign-in error from Claude's own words, and never notes Done on a failed task", async () => {
   const { root } = repo();
   const t = await addTask(root, "Login", "Fix de loginpagina.");
-  const run: Spawn = () => ({ done: Promise.resolve({ code: 1, output: "Ik zoek op not logged in\nKlaar\n", status: "Klaar\n" }), kill: () => {} });
+  const run: Spawn = () => ({ done: Promise.resolve({ code: 1, output: "Ik zoek op not logged in\nDone\n", status: "Done\n" }), kill: () => {} });
   await startTask(root, t.id, { bin: "claude", spawn: run, signedIn });
   expect(await settled(root, t.id)).toMatchObject({ state: "failed", note: "Ik zoek op not logged in" });
 });

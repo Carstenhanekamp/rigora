@@ -12,7 +12,7 @@ export async function readConfig(root: string): Promise<Record<string, unknown>>
     const json = JSON.parse(text);
     if (json && typeof json === "object" && !Array.isArray(json)) return json;
   } catch {}
-  throw new Error(`${file} kan niet worden gelezen; los het eerst op`);
+  throw new Error(`${file} cannot be read; fix it first`);
 }
 
 // One key changes; other settings stay as they are. Changes run one after another, so two quick clicks both land.

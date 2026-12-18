@@ -4,7 +4,7 @@ const SERVICE: &str = "rigora";
 
 fn entry(name: &str) -> Result<keyring::Entry, String> {
     if name.is_empty() || name.len() > 200 || name.chars().any(char::is_control) {
-        return Err("Ongeldige naam voor een geheim".into());
+        return Err("Invalid secret name".into());
     }
     keyring::Entry::new(SERVICE, name).map_err(|e| e.to_string())
 }

@@ -50,7 +50,7 @@ async function locked<T>(root: string, work: () => Promise<T>): Promise<T> {
     }
     const age = await stat(lock).then((st) => Date.now() - st.mtimeMs, () => 0);
     if (age > 10_000) await rm(lock, { force: true });
-    else if (i > 250) throw new Error("De takenlijst is bezet; probeer het opnieuw");
+    else if (i > 250) throw new Error("The task list is busy; try again");
     else await new Promise((r) => setTimeout(r, 20));
   }
   try {
@@ -73,10 +73,10 @@ const FINISHED = new Set<ClaudeTask["state"]>(["check", "draft", "pr", "done", "
 // id: made by the app (it copies the prompt before this call); a new one when left out.
 export const addTask = (root: string, title: string, prompt: string, issues: string[] = [], id = newTaskId()): Promise<ClaudeTask> =>
   serial(root, async () => {
-    if (typeof title !== "string" || !title.trim() || typeof prompt !== "string" || !prompt.trim()) throw new Error("Een taak heeft een titel en een opdracht");
-    if (!TASK_ID.test(id)) throw new Error(`Geen geldige taak-id: ${id}`);
+    if (typeof title !== "string" || !title.trim() || typeof prompt !== "string" || !prompt.trim()) throw new Error("A task has a title and a prompt");
+    if (!TASK_ID.test(id)) throw new Error(`Not a valid task id: ${id}`);
     const tasks = await readTasks(root);
-    if (tasks.some((t) => t.id === id)) throw new Error(`Taak ${id} bestaat al`);
+    if (tasks.some((t) => t.id === id)) throw new Error(`Task ${id} already exists`);
     const now = Date.now();
     const task: ClaudeTask = { id, title: oneLine(title).trim().slice(0, 200), prompt: prompt.trim(), issues, state: "queue", created: now, updated: now };
     await save(root, [...tasks, task]);
@@ -87,7 +87,7 @@ export const stopTask = (root: string, id: string): Promise<void> => serial(root
 async function stopOne(root: string, id: string): Promise<void> {
   const tasks = await readTasks(root);
   const task = tasks.find((t) => t.id === id);
-  if (!task) throw new Error(`Geen taak ${id}`);
+  if (!task) throw new Error(`No task ${id}`);
   // Weghalen: any other task, so the issues of one that did not get merged can go to Claude again.
   if (task.state !== "stopped") Object.assign(task, { state: "stopped", updated: Date.now() });
   await save(root, tasks);
@@ -98,8 +98,8 @@ export const retryTask = (root: string, id: string): Promise<ClaudeTask> =>
   serial(root, async () => {
     const tasks = await readTasks(root);
     const task = tasks.find((t) => t.id === id);
-    if (!task) throw new Error(`Geen taak ${id}`);
-    if (task.state !== "failed" && task.state !== "stopped") throw new Error("Alleen een mislukte of gestopte taak kan opnieuw");
+    if (!task) throw new Error(`No task ${id}`);
+    if (task.state !== "failed" && task.state !== "stopped") throw new Error("Only a failed or stopped task can run again");
     for (const k of ["note", "steps", "done", "pr", "checks", "branch", "own", "deploy"] as const) delete task[k];
     Object.assign(task, { state: "queue", updated: Date.now() });
     await save(root, tasks);
@@ -122,7 +122,7 @@ export const recheckTask = (root: string, id: string): Promise<ClaudeTask> =>
     const tasks = await readTasks(root);
     const task = tasks.find((t) => t.id === id);
     // Also a ready PR: the user may have pushed to it since.
-    if (!task || !(task.state === "draft" || (task.state === "pr" && isOurs(task)))) throw new Error("Alleen een pull request van Rigora kan opnieuw gecontroleerd worden");
+    if (!task || !(task.state === "draft" || (task.state === "pr" && isOurs(task)))) throw new Error("Only a pull request from Rigora can be checked again");
     for (const k of ["note", "checks"] as const) delete task[k];
     Object.assign(task, { state: "check", updated: Date.now() });
     await save(root, tasks);
@@ -160,7 +160,7 @@ export const reportTask = (root: string, id: string, report: TaskReport, client?
 async function reportOne(root: string, id: string, report: TaskReport, client?: string): Promise<{ task: ClaudeTask; closed?: "stopped" | "finished" }> {
   const tasks = await readTasks(root);
   const task = tasks.find((t) => t.id === id);
-  if (!task) throw new Error(`Geen taak ${id}. Zonder task geeft rigora_task de open taken.`);
+  if (!task) throw new Error(`No task ${id}. Without task, rigora_task gives the open tasks.`);
   if (task.state === "stopped") return { task, closed: "stopped" };
   if (FINISHED.has(task.state)) return { task, closed: "finished" };
   if (report.start || report.steps) {
@@ -190,7 +190,7 @@ export function formatTask(t: ClaudeTask): string {
 export function formatTasks(tasks: ClaudeTask[]): string {
   const open = tasks.filter((t) => OPEN.has(t.state)).sort((a, b) => (a.state === "run" ? 0 : 1) - (b.state === "run" ? 0 : 1) || a.created - b.created);
   const closed = tasks.filter((t) => !OPEN.has(t.state) && t.state !== "stopped").sort((a, b) => b.updated - a.updated).slice(0, 5);
-  if (!open.length && !closed.length) return "No tasks. The user sends one with Naar Claude in Rigora.";
+  if (!open.length && !closed.length) return "No tasks. The user sends one with Send to Claude in Rigora.";
   const next = open.find((t) => t.state === "queue");
   return [
     `${open.length} open task${open.length === 1 ? "" : "s"}${next ? `; next: ${next.id} (call rigora_task with task "${next.id}" for its prompt)` : ""}.`,

@@ -1,7 +1,7 @@
 {
   "id": "playwright",
   "name": "Playwright",
-  "category": "Testen",
+  "category": "Testing",
   "detect": {
     "packages": ["@playwright/test", "playwright"],
     "files": ["playwright.config.ts", "playwright.config.js", "playwright.config.mjs"]

@@ -41,14 +41,14 @@ describe("scanners", () => {
       { key: "semgrep:javascript.express.security.audit.xss:app/api/x/route.ts:1", source: "semgrep", rule: "javascript.express.security.audit.xss", title: "User input flows into HTML.", severity: "high", file: "app/api/x/route.ts", line: 31, detail: "User input flows into HTML. Escape it first." },
       expect.objectContaining({ severity: "low", file: "lib/session.ts", title: "Cookie without SameSite" }),
     ]);
-    expect(parseGitleaks(gitleaks)).toEqual([expect.objectContaining({ key: "gitleaks:stripe-access-token:.env.example:7a1c0e2:3", severity: "critical", commit: "7a1c0e2", title: "Stripe Access Token in Git-geschiedenis" })]);
+    expect(parseGitleaks(gitleaks)).toEqual([expect.objectContaining({ key: "gitleaks:stripe-access-token:.env.example:7a1c0e2:3", severity: "critical", commit: "7a1c0e2", title: "Stripe Access Token in Git history" })]);
     expect(parseGitleaks(gitleaks)[0]).not.toHaveProperty("secret");
     const found = parseOsv(osv, "/repo");
     expect(found).toHaveLength(2); // the CVE alias is not a second finding
-    expect(found[0]).toMatchObject({ key: "osv:GHSA-54xq:sharp:package-lock.json", rule: "GHSA-54xq", severity: "high", file: "package-lock.json", package: "sharp@0.32.0", fix: "Werk sharp bij naar 0.32.6 of nieuwer." }); // groupPackages reads the version from this sentence
+    expect(found[0]).toMatchObject({ key: "osv:GHSA-54xq:sharp:package-lock.json", rule: "GHSA-54xq", severity: "high", file: "package-lock.json", package: "sharp@0.32.0", fix: "Update sharp to 0.32.6 or newer." }); // groupPackages reads the version from this sentence
     expect(found[1]).toMatchObject({ severity: "low", package: "left@1.0.0" });
     const next = (version: string) => parseOsv(JSON.stringify({ results: [{ source: { path: "/repo/package-lock.json" }, packages: [{ package: { name: "next", version }, vulnerabilities: [{ id: "G", affected: [{ package: { name: "next" }, ranges: [{ type: "SEMVER", events: [{ introduced: "15.0.0" }, { fixed: "15.2.3" }] }, { type: "SEMVER", events: [{ introduced: "11.0.0" }, { fixed: "12.3.5" }] }] }] }] }] }] }), "/repo")[0].fix;
-    expect([next("15.1.0"), next("11.1.4")]).toEqual(["Werk next bij naar 15.2.3 of nieuwer.", "Werk next bij naar 12.3.5 of nieuwer."]);
+    expect([next("15.1.0"), next("11.1.4")]).toEqual(["Update next to 15.2.3 or newer.", "Update next to 12.3.5 or newer."]);
   });
 
   it("keys two copies of a package in one lockfile apart", () => {
@@ -69,12 +69,12 @@ describe("scanners", () => {
     expect(await runScanner("osv", "/repo", exec([{ code: 1, stdout: osv }]), "/bin/osv-scanner")).toHaveLength(2);
     expect(await runScanner("osv", "/repo", exec([{ code: 128 }]), "/bin/osv-scanner")).toEqual([]);
     // A real failure of v2 (no network) is not run again as v1.
-    await expect(runScanner("osv", "/repo", async () => ({ code: 127, stdout: "", stderr: "dial tcp: no route to host" }), "/bin/osv-scanner")).rejects.toThrow("OSV-Scanner stopte met code 127");
+    await expect(runScanner("osv", "/repo", async () => ({ code: 127, stdout: "", stderr: "dial tcp: no route to host" }), "/bin/osv-scanner")).rejects.toThrow("OSV-Scanner stopped with code 127");
     calls.length = 0;
     expect(await runScanner("osv", "/repo", exec([{ code: 2 }, { code: 0, stdout: "{}" }]), "/bin/osv-scanner")).toEqual([]);
     expect(calls[1]).toEqual(["-r", "--format", "json", "."]);
-    await expect(runScanner("semgrep", "/repo", exec([{ code: 2 }]), "/bin/semgrep")).rejects.toThrow("Semgrep stopte met code 2: unknown command");
-    await expect(runScanner("gitleaks", "/repo", exec([]), "")).rejects.toThrow("niet geïnstalleerd"); // "" and not undefined: the default would find an installed one
+    await expect(runScanner("semgrep", "/repo", exec([{ code: 2 }]), "/bin/semgrep")).rejects.toThrow("Semgrep stopped with code 2: unknown command");
+    await expect(runScanner("gitleaks", "/repo", exec([]), "")).rejects.toThrow("not installed"); // "" and not undefined: the default would find an installed one
   });
 });
 

@@ -300,14 +300,14 @@ function numbers(obj: ObjectLiteralExpression): Pick<Field, "min" | "max" | "min
   return out;
 }
 
-// A field's label as the admin shows it: a string, or of a translated label the Dutch one, else English, else the first.
+// A field's label as the admin shows it: a string, or of a translated label the English one, else Dutch, else the first.
 // shortcut: a label from a function or a constant is not read; the field's name shows then.
 function labelOf(obj: ObjectLiteralExpression): string | undefined {
   const p = obj.getProperty("label");
   const init = Node.isPropertyAssignment(p) ? p.getInitializer() : undefined;
   if (literal(init)) return literal(init)!.trim() || undefined;
   if (!Node.isObjectLiteralExpression(init)) return undefined;
-  return (stringProp(init, "nl") ?? stringProp(init, "en") ?? init.getProperties().map((x) => (Node.isPropertyAssignment(x) ? literal(x.getInitializer()) : undefined)).find(Boolean))?.trim() || undefined;
+  return (stringProp(init, "en") ?? stringProp(init, "nl") ?? init.getProperties().map((x) => (Node.isPropertyAssignment(x) ? literal(x.getInitializer()) : undefined)).find(Boolean))?.trim() || undefined;
 }
 
 // A block type: slug, labels.singular (else label) and its fields.

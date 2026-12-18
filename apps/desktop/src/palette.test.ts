@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { filterPalette, paletteItems, type PaletteItem } from "./palette.ts";
 
 const items: PaletteItem[] = [
-  { id: "issue:1", group: "Issues", label: "Afbeelding zonder alt-tekst", detail: "app/blog/page.tsx" },
-  { id: "screen:git", group: "Schermen", label: "Git en omgevingen" },
+  { id: "issue:1", group: "Issues", label: "Image without alt text", detail: "app/blog/page.tsx" },
+  { id: "screen:git", group: "Screens", label: "Git and environments" },
   { id: "route:/blog", group: "Routes", label: "/blog" },
-  { id: "c:Hero", group: "Componenten", label: "BlogHero", detail: "components/BlogHero.tsx" },
-  { id: "c:Card", group: "Componenten", label: "Card", detail: "components/blog/Card.tsx" },
-  { id: "screen:blog", group: "Schermen", label: "Blog" },
+  { id: "c:Hero", group: "Components", label: "BlogHero", detail: "components/BlogHero.tsx" },
+  { id: "c:Card", group: "Components", label: "Card", detail: "components/blog/Card.tsx" },
+  { id: "screen:blog", group: "Screens", label: "Blog" },
 ];
 
 const ids = (q: string, per?: number) => filterPalette(items, q, per).map((i) => i.id);
@@ -18,7 +18,7 @@ describe("filterPalette", () => {
   });
   it("needs every word, in label or detail", () => {
     expect(ids("card blog")).toEqual(["c:Card"]);
-    expect(ids("GIT omg")).toEqual(["screen:git"]);
+    expect(ids("GIT env")).toEqual(["screen:git"]);
     expect(ids("nothing")).toEqual([]);
   });
   it("shows the first items per group for an empty query", () => {
@@ -37,7 +37,7 @@ describe("paletteItems", () => {
       ],
       issues: [
         { key: "x", title: "Open", place: { url: "https://example.com" } },
-        { key: "y", title: "Weg", ignored: true, place: {} },
+        { key: "y", title: "Gone", ignored: true, place: {} },
       ],
     });
     expect(list.map((i) => [i.id, i.detail])).toEqual([

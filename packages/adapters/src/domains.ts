@@ -16,7 +16,7 @@ export interface Net {
 }
 
 const DAY = 86_400_000;
-export const NO_RECORD = "Geen A- of CNAME-record";
+export const NO_RECORD = "No A or CNAME record";
 
 // "No such record" is an empty list; anything else (offline, a timeout) is an error.
 const none = (e: any) => (e?.code === "ENODATA" || e?.code === "ENOTFOUND" ? [] : Promise.reject(e));
@@ -45,7 +45,7 @@ export function liveNet(): Net {
           socket.destroy();
           resolve({ validTo: Date.parse(c.valid_to), issuer: [c.issuer?.O].flat()[0], error });
         });
-        socket.on("timeout", () => (socket.destroy(), reject(new Error("Geen antwoord op poort 443"))));
+        socket.on("timeout", () => (socket.destroy(), reject(new Error("No answer on port 443"))));
         socket.on("error", reject);
       }),
     rdap: async (apex) => {
@@ -126,17 +126,17 @@ const DKIM_SELECTORS = ["google", "selector1", "selector2", "default", "k1", "k2
 
 const daysLeft = (at: number, now: number) => Math.floor((at - now) / DAY);
 const sslError: Record<string, string> = {
-  CERT_HAS_EXPIRED: "Certificaat verlopen",
-  ERR_TLS_CERT_ALTNAME_INVALID: "Certificaat hoort niet bij dit domein",
-  DEPTH_ZERO_SELF_SIGNED_CERT: "Zelfondertekend certificaat",
-  SELF_SIGNED_CERT_IN_CHAIN: "Zelfondertekend certificaat",
-  UNABLE_TO_VERIFY_LEAF_SIGNATURE: "Certificaatketen onvolledig",
+  CERT_HAS_EXPIRED: "Certificate expired",
+  ERR_TLS_CERT_ALTNAME_INVALID: "Certificate does not belong to this domain",
+  DEPTH_ZERO_SELF_SIGNED_CERT: "Self-signed certificate",
+  SELF_SIGNED_CERT_IN_CHAIN: "Self-signed certificate",
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE: "Certificate chain incomplete",
 };
 const message = (e: unknown) => {
   const code = (e as any)?.code;
-  if (code === "ECONNREFUSED") return "Verbinding geweigerd";
-  if (code === "ETIMEOUT" || code === "ETIMEDOUT") return "Geen antwoord";
-  if (code === "ESERVFAIL") return "DNS-server gaf een fout";
+  if (code === "ECONNREFUSED") return "Connection refused";
+  if (code === "ETIMEOUT" || code === "ETIMEDOUT") return "No answer";
+  if (code === "ESERVFAIL") return "DNS server returned an error";
   return (e as Error)?.message ?? String(e);
 };
 
@@ -165,10 +165,10 @@ export async function checkDomain(name: string, net: Net = liveNet(), now = Date
     if (result.dns.state !== "ok") return;
     try {
       const c = await net.cert(name);
-      if (!Number.isFinite(c.validTo)) return void (result.ssl = { state: "error", error: "Geen certificaat" });
+      if (!Number.isFinite(c.validTo)) return void (result.ssl = { state: "error", error: "No certificate" });
       const days = daysLeft(c.validTo, now);
       const state: CheckState = c.error || days < 0 ? "error" : days < 14 ? "warning" : "ok";
-      result.ssl = { state, expires: c.validTo, issuer: c.issuer, error: c.error ? (sslError[c.error] ?? c.error) : days < 0 ? "Certificaat verlopen" : undefined };
+      result.ssl = { state, expires: c.validTo, issuer: c.issuer, error: c.error ? (sslError[c.error] ?? c.error) : days < 0 ? "Certificate expired" : undefined };
     } catch (e) {
       result.ssl = { state: "error", error: message(e) };
     }
@@ -178,18 +178,18 @@ export async function checkDomain(name: string, net: Net = liveNet(), now = Date
     if (!isApex) return;
     try {
       const r = await net.rdap(apex);
-      if (!r) return void (result.registration = { state: "none", error: `Geen RDAP voor .${apex.split(".").pop()}` });
-      if (r.status === 404) return void (result.registration = { state: "error", error: "Niet geregistreerd" });
+      if (!r) return void (result.registration = { state: "none", error: `No RDAP for .${apex.split(".").pop()}` });
+      if (r.status === 404) return void (result.registration = { state: "error", error: "Not registered" });
       // A busy or broken registry says nothing about the domain: unknown, not an error.
-      if (!r.json) return void (result.registration = { state: "none", error: `Registry gaf geen antwoord (${r.status})` });
+      if (!r.json) return void (result.registration = { state: "none", error: `Registry gave no answer (${r.status})` });
       const at = r.json.events?.find((e: any) => e.eventAction === "expiration")?.eventDate;
       const expires = at ? Date.parse(at) : undefined;
       const card = r.json.entities?.find((e: any) => e.roles?.includes("registrar"))?.vcardArray?.[1];
       const registrar = card?.find((f: any[]) => f[0] === "fn")?.[3];
       const days = expires === undefined ? Infinity : daysLeft(expires, now);
-      result.registration = { state: days < 0 ? "error" : days < 30 ? "warning" : "ok", expires, registrar, error: days < 0 ? "Registratie verlopen" : undefined };
+      result.registration = { state: days < 0 ? "error" : days < 30 ? "warning" : "ok", expires, registrar, error: days < 0 ? "Registration expired" : undefined };
     } catch (e) {
-      result.registration = { state: "none", error: `Registry niet bereikbaar: ${message(e)}` };
+      result.registration = { state: "none", error: `Registry not reachable: ${message(e)}` };
     }
   };
 
@@ -207,9 +207,9 @@ export async function checkDomain(name: string, net: Net = liveNet(), now = Date
       const dmarc = dmarcTxt.some((t) => /^v=DMARC1\b/i.test(t));
       result.mail = { state: !spf || !dmarc ? "error" : dkim ? "ok" : "warning", spf, dkim, dmarc };
       const spfValue = spfFor(mx);
-      if (!spf && spfValue) result.fixes.push({ title: "SPF ontbreekt", record: { type: "TXT", name: "@", value: spfValue } });
+      if (!spf && spfValue) result.fixes.push({ title: "SPF missing", record: { type: "TXT", name: "@", value: spfValue } });
       // p=none first: reports come in and no mail is lost; tighten to quarantine once the reports are clean.
-      if (!dmarc) result.fixes.push({ title: "DMARC ontbreekt", record: { type: "TXT", name: "_dmarc", value: `v=DMARC1; p=none; rua=mailto:dmarc@${apex}` } });
+      if (!dmarc) result.fixes.push({ title: "DMARC missing", record: { type: "TXT", name: "_dmarc", value: `v=DMARC1; p=none; rua=mailto:dmarc@${apex}` } });
     } catch (e) {
       result.mail = { state: "error", error: message(e) };
     }

@@ -111,10 +111,10 @@ it("saves a gallery's rows by their id, new rows without one", () => {
     { id: "r2", image: 6 },
   ];
   expect(cleanValue(f, [{ id: "r2", image: 6 }, { image: 7 }, { id: "r1", image: 8 }], before)).toEqual([{ id: "r2", image: 6 }, { image: 7 }, { id: "r1", image: 8, caption: "blijft" }]);
-  expect(() => cleanValue(f, [{ image: { $ne: 1 } }], before)).toThrow("geen geldige waarde");
-  expect(() => cleanValue(f, "r1", before)).toThrow("geen geldige waarde");
+  expect(() => cleanValue(f, [{ image: { $ne: 1 } }], before)).toThrow("not a valid value");
+  expect(() => cleanValue(f, "r1", before)).toThrow("not a valid value");
   expect(cleanValue({ name: "x", type: "upload", relationTo: ["media"], list: true }, [5, "6a"])).toEqual([5, "6a"]);
-  expect(() => cleanValue({ name: "x", type: "richText" }, "Nieuw", [{ children: [] }])).toThrow("geen Lexical");
+  expect(() => cleanValue({ name: "x", type: "richText" }, "Nieuw", [{ children: [] }])).toThrow("not Lexical");
   expect(cleanValue({ name: "x", type: "richText" }, [{ children: [] }], [{ children: [] }])).toEqual([{ children: [] }]); // Slate in a group, untouched
   expect(cleanValue({ name: "x", type: "richText" }, "  ", body)).toBe(null);
 });
@@ -124,11 +124,11 @@ it("reads, lists and uploads photos only of a collection an upload field points 
   const one = await readMediaOf(root, collections, "local", { collection: "media", id: "5" }, secret, http);
   expect(one).toMatchObject({ id: 5, filename: "zaak.jpg", alt: "De zaak", thumb: "data:image/jpeg;base64,AQID" });
   expect(await listMediaOf(root, collections, "local", { collection: "media", search: "zaak" }, secret, http)).toEqual([{ value: 5, label: "zaak.jpg" }]);
-  await expect(readMediaOf(root, collections, "local", { collection: "projects", id: "1" }, secret, http)).rejects.toThrow("Geen media-collectie");
+  await expect(readMediaOf(root, collections, "local", { collection: "projects", id: "1" }, secret, http)).rejects.toThrow("No media collection");
 
   const file = { collection: "media", name: "../map/nieuw foto?.png", type: "image/png", data: Buffer.from([137, 80, 78, 71]).toString("base64") };
-  await expect(uploadMedia(root, collections, "local", { ...file, type: "image/svg+xml" }, secret, http)).rejects.toThrow("Alleen een foto");
-  await expect(uploadMedia(root, collections, "local", file, secret, http)).rejects.toThrow("alt-tekst");
+  await expect(uploadMedia(root, collections, "local", { ...file, type: "image/svg+xml" }, secret, http)).rejects.toThrow("Only a photo");
+  await expect(uploadMedia(root, collections, "local", file, secret, http)).rejects.toThrow("alt text");
   const made = await uploadMedia(root, collections, "local", { ...file, alt: "Nieuw" }, secret, http);
   expect(made).toMatchObject({ id: 9, filename: "nieuw.png" });
   const post = calls.find((c) => c.method === "POST" && c.url.includes("/api/media"))!;
@@ -144,8 +144,8 @@ it("links records of a collection a relationship points to, by their title", asy
     { value: 3, label: "Lindelaan" },
   ]);
   expect(await readChoicesOf(root, collections, "local", { collection: "projects", ids: [] }, secret, http)).toEqual([]);
-  await expect(readChoicesOf(root, collections, "local", { collection: "media" }, secret, http)).rejects.toThrow("Geen gekoppelde collectie");
+  await expect(readChoicesOf(root, collections, "local", { collection: "media" }, secret, http)).rejects.toThrow("No linked collection");
   const links = collections[0].fields[4];
   expect(cleanValue(links, [2, null, "3"])).toEqual([2, "3"]);
-  expect(() => cleanValue(links, [{ relationTo: "projects", value: 2 }])).toThrow("Zie ook: geen geldige waarde");
+  expect(() => cleanValue(links, [{ relationTo: "projects", value: 2 }])).toThrow("Zie ook: not a valid value");
 });

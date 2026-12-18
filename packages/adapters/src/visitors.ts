@@ -11,23 +11,15 @@ export const keyName = (url: string) => `rybbit:${url}`; // the keychain account
 
 // GET with the key; answers the parsed JSON or throws a message for the screen.
 export type RybbitGet = (url: string, key: string) => Promise<unknown>;
-// Dutch for the screen; rigora_visitors answers in English.
-export const RYBBIT_ERRORS: Record<string, string> = {
-  "Rybbit is niet bereikbaar": "Rybbit could not be reached",
-  "Rybbit antwoordt niet": "Rybbit did not answer in time",
-  "Rybbit stuurt door; de sleutel gaat alleen naar het opgegeven adres": "Rybbit redirected; the key only goes to the configured address",
-  "Rybbit weigert de API-sleutel": "Rybbit refused the API key",
-  "Site niet gevonden in Rybbit": "Site not found in Rybbit",
-};
 export const liveRybbit: RybbitGet = async (url, key) => {
   // No redirects: the key must only go to the address the user typed.
   const res = await fetch(url, { headers: { authorization: `Bearer ${key}` }, redirect: "manual", signal: AbortSignal.timeout(10_000) }).catch((e: Error) => {
-    throw new Error(e.name === "TimeoutError" || e.name === "AbortError" ? "Rybbit antwoordt niet" : "Rybbit is niet bereikbaar");
+    throw new Error(e.name === "TimeoutError" || e.name === "AbortError" ? "Rybbit did not answer in time" : "Rybbit could not be reached");
   });
-  if (res.status >= 300 && res.status < 400) throw new Error("Rybbit stuurt door; de sleutel gaat alleen naar het opgegeven adres");
-  if (res.status === 401 || res.status === 403) throw new Error("Rybbit weigert de API-sleutel");
-  if (res.status === 404) throw new Error("Site niet gevonden in Rybbit");
-  if (!res.ok) throw new Error(`Rybbit gaf fout ${res.status}`);
+  if (res.status >= 300 && res.status < 400) throw new Error("Rybbit redirected; the key only goes to the configured address");
+  if (res.status === 401 || res.status === 403) throw new Error("Rybbit refused the API key");
+  if (res.status === 404) throw new Error("Site not found in Rybbit");
+  if (!res.ok) throw new Error(`Rybbit answered with HTTP ${res.status}`);
   return res.json();
 };
 

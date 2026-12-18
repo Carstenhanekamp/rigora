@@ -39,22 +39,22 @@ export function LivePage({ route }: { route: string }) {
   const path = load.state === "ready" ? new URL(load.url).pathname : "";
   return (
     <div className="border-t border-line pt-3">
-      <div className="mb-2 font-semibold">Echte pagina</div>
-      {load.state === "idle" && <Button onPress={show}>Toon echte pagina</Button>}
+      <div className="mb-2 font-semibold">Real page</div>
+      {load.state === "idle" && <Button onPress={show}>Show real page</Button>}
       {load.state === "loading" && (
         <>
           <div aria-busy="true" className="grid h-40 w-64 animate-pulse place-items-center rounded-(--radius-sm) bg-surface text-(length:--text-sm) text-fg-2">
-            Dev-server starten…
+            Starting dev server…
           </div>
           <Button className="mt-2" onPress={cancel}>
-            Annuleren
+            Cancel
           </Button>
         </>
       )}
       {load.state === "error" && (
         <div className="flex rounded-(--radius-sm) border border-line">
           <PanelState error title={load.message}>
-            <Button onPress={show}>Opnieuw</Button>
+            <Button onPress={show}>Try again</Button>
           </PanelState>
         </div>
       )}
@@ -62,10 +62,10 @@ export function LivePage({ route }: { route: string }) {
         <>
           {load.framed ? (
             <div className="h-40 w-64 overflow-hidden rounded-(--radius-sm) border border-line">
-              <iframe src={load.url} title={`Pagina ${route}`} sandbox="allow-scripts allow-same-origin allow-forms" className="h-[800px] w-[1280px] origin-top-left scale-[.2] border-0" />
+              <iframe src={load.url} title={`Page ${route}`} sandbox="allow-scripts allow-same-origin allow-forms" className="h-[800px] w-[1280px] origin-top-left scale-[.2] border-0" />
             </div>
           ) : (
-            <div className="text-(length:--text-sm) text-fg-2">Deze pagina staat niet toe dat ze in een frame wordt getoond.</div>
+            <div className="text-(length:--text-sm) text-fg-2">This page does not allow being shown in a frame.</div>
           )}
           <div className="mt-1.5 truncate font-(family-name:--font-mono) text-(length:--text-sm) text-fg-2" title={load.url}>
             {load.framed ? path : load.url}

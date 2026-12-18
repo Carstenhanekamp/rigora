@@ -10,8 +10,8 @@ import { promisify } from "node:util";
 
 export const KINDS: EnvKind[] = ["production", "staging", "preview"];
 export const TARGETS: HostTarget[] = ["vercel", "amplify", "vps", "homeserver", "other"];
-export const kindLabel: Record<EnvKind, string> = { production: "Productie", staging: "Staging", preview: "Previews" };
-export const targetLabel: Record<HostTarget, string> = { vercel: "Vercel", amplify: "AWS Amplify", vps: "VPS", homeserver: "Homeserver", other: "Anders" };
+export const kindLabel: Record<EnvKind, string> = { production: "Production", staging: "Staging", preview: "Previews" };
+export const targetLabel: Record<HostTarget, string> = { vercel: "Vercel", amplify: "AWS Amplify", vps: "VPS", homeserver: "Homeserver", other: "Other" };
 
 const listFiles = (root: string) =>
   promisify(execFile)("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, maxBuffer: 64 * 1024 * 1024 }).then(
@@ -33,7 +33,7 @@ export async function readHosting(root: string, defaultBranch = "main", run: Run
   const [configured, facts] = await Promise.all([readEnvironments(root), listFiles(root).then((files) => projectFacts(root, files))]);
   let github: HostingOverview["github"] = { state: "ok" };
   const found: FoundDeploys = await readDeployments(root, run).catch((e) => {
-    github = { state: "off", reason: e instanceof GhMissing ? "GitHub CLI (gh) is niet geïnstalleerd" : "GitHub-deployments konden niet worden gelezen" };
+    github = { state: "off", reason: e instanceof GhMissing ? "GitHub CLI (gh) is not installed" : "GitHub deployments could not be read" };
     return { latest: new Map(), previews: 0 };
   });
   const fileTarget = targetFromFiles(root);
@@ -69,9 +69,9 @@ export async function readHosting(root: string, defaultBranch = "main", run: Run
 
 export const isUrl = (u: string) => URL.canParse(u) && /^https?:$/.test(new URL(u).protocol);
 export async function addEnvironment(root: string, env: EnvironmentConfig): Promise<void> {
-  if (!isEnv(env)) throw new Error("Onbekende omgeving of doel");
-  if (env.url && !isUrl(env.url)) throw new Error("Het adres moet met https:// beginnen");
-  if (env.branch && !/^[\w./-]+$/.test(env.branch)) throw new Error("Ongeldige branchnaam");
+  if (!isEnv(env)) throw new Error("Unknown environment or target");
+  if (env.url && !isUrl(env.url)) throw new Error("The address must start with https://");
+  if (env.branch && !/^[\w./-]+$/.test(env.branch)) throw new Error("Invalid branch name");
   const clean: EnvironmentConfig = { kind: env.kind, target: env.target, ...(env.branch ? { branch: env.branch } : {}), ...(env.url ? { url: env.url.replace(/\/+$/, "") } : {}) };
   await updateConfig(root, "environments", (old) => [...((old as unknown[] | undefined)?.filter((e) => !(isEnv(e) && e.kind === env.kind)) ?? []), clean]);
 }
@@ -105,11 +105,11 @@ export function formatHosting(o: HostingOverview, environment?: string): string 
 
 // Verhuizen (plan 0016): a guided checklist. Rigora keeps the state; the user and Claude do the work. It never moves data or changes DNS.
 export const MOVE_STEPS: { id: MoveStepId; label: string; en: string }[] = [
-  { id: "ready", label: "Readiness-check op het nieuwe doel", en: "readiness check on the new target" },
-  { id: "parallel", label: "Parallel uitrollen en testen", en: "deploy side by side and test" },
-  { id: "data", label: "Database en uploads overzetten", en: "move database and uploads" },
-  { id: "dns", label: "DNS omzetten", en: "switch DNS" },
-  { id: "old", label: "Oude doel uitzetten", en: "turn off the old target" },
+  { id: "ready", label: "Readiness check on the new target", en: "readiness check on the new target" },
+  { id: "parallel", label: "Deploy side by side and test", en: "deploy side by side and test" },
+  { id: "data", label: "Move database and uploads", en: "move database and uploads" },
+  { id: "dns", label: "Switch DNS", en: "switch DNS" },
+  { id: "old", label: "Turn off the old target", en: "turn off the old target" },
 ];
 const MARKABLE: MoveStepId[] = ["parallel", "data", "dns", "old"]; // the readiness step is klaar only when the check passes
 
@@ -140,28 +140,28 @@ const writeMove = (root: string, change: (move: HostingMove | undefined) => Host
 const hostOf = (url: string) => new URL(url).hostname.replace(/^\[|\]$/g, "");
 export function moveUrl(input: unknown): string {
   const url = typeof input === "string" ? input.trim().replace(/\/+$/, "") : "";
-  if (!isUrl(url)) throw new Error("Het adres moet met https:// beginnen");
+  if (!isUrl(url)) throw new Error("The address must start with https://");
   const u = new URL(url);
-  if (u.username || u.password) throw new Error("Het adres mag geen gebruikersnaam of wachtwoord bevatten");
-  if (u.protocol !== "https:" && !isIP(hostOf(url))) throw new Error("Het adres moet met https:// beginnen (http:// alleen voor een IP-adres)");
+  if (u.username || u.password) throw new Error("The address may not contain a user name or password");
+  if (u.protocol !== "https:" && !isIP(hostOf(url))) throw new Error("The address must start with https:// (http:// only for an IP address)");
   return url;
 }
 
 // Start verhuizing (the user's click): from production's host to the new target. `production`: the host production runs on now.
 export async function startMove(root: string, from: HostTarget, to: { target: HostTarget; url: string }, production: HostTarget | undefined, now = Date.now()): Promise<void> {
-  if (!TARGETS.includes(from) || !TARGETS.includes(to?.target)) throw new Error("Onbekend doel");
-  if (from !== production) throw new Error("Productie draait niet (meer) op dat doel; laad Hosting opnieuw");
-  if (from === to.target) throw new Error("Het nieuwe doel is hetzelfde als het huidige");
+  if (!TARGETS.includes(from) || !TARGETS.includes(to?.target)) throw new Error("Unknown target");
+  if (from !== production) throw new Error("Production does not run on that target (any more); reload Hosting");
+  if (from === to.target) throw new Error("The new target is the same as the current one");
   const url = moveUrl(to.url);
   await writeMove(root, (old) => {
-    if (old) throw new Error("Er loopt al een verhuizing");
+    if (old) throw new Error("A move is already running");
     return { from, to: { target: to.target, url }, started: now, done: [] };
   });
 }
 export async function markMoveStep(root: string, step: MoveStepId, on: boolean): Promise<void> {
-  if (!MARKABLE.includes(step)) throw new Error("Deze stap kan niet worden afgevinkt");
+  if (!MARKABLE.includes(step)) throw new Error("This step cannot be ticked off");
   await writeMove(root, (old) => {
-    if (!old) throw new Error("Er loopt geen verhuizing");
+    if (!old) throw new Error("No move is running");
     return { ...old, done: on ? [...new Set([...old.done, step])] : old.done.filter((d) => d !== step) };
   });
 }
@@ -169,12 +169,12 @@ export const stopMove = (root: string) => writeMove(root, () => undefined);
 // Verhuizing afronden (the user's click): the new target becomes production, and the move is cleared, in one write. Only when every step is klaar.
 // Production keeps its configured branch and address: the move's address is often a temporary one (an IP, x.vercel.app), the domain stays.
 export async function finishMove(root: string, o: HostingOverview): Promise<void> {
-  if (!o.move) throw new Error("Er loopt geen verhuizing");
-  if (o.move.steps.some((s) => s.state !== "klaar")) throw new Error("Nog niet alle stappen zijn klaar");
+  if (!o.move) throw new Error("No move is running");
+  if (o.move.steps.some((s) => s.state !== "klaar")) throw new Error("Not all steps are done yet");
   const to = o.move.to;
   await updateConfigKeys(root, (all) => {
     const { move, ...hosting } = (all.hosting && typeof all.hosting === "object" ? all.hosting : {}) as { move?: unknown };
-    if (!isMove(move)) throw new Error("Er loopt geen verhuizing");
+    if (!isMove(move)) throw new Error("No move is running");
     const envs = Array.isArray(all.environments) ? (all.environments as unknown[]) : [];
     const old = envs.find((e): e is EnvironmentConfig => isEnv(e) && e.kind === "production");
     const production: EnvironmentConfig = { kind: "production", target: to.target, ...(old?.branch ? { branch: old.branch } : {}), url: old?.url ?? to.url };
@@ -208,7 +208,7 @@ export async function moveDns(root: string, move: HostingMove, net: Pick<Net, "a
         const lands = type === "A" ? same(a, needed) : type === "AAAA" ? same(aaaa, needed) : type === "ALIAS" ? a.length > 0 && within(a, hostA) : false;
         return { name, type, now: [...a, ...aaaa], needed, ...(stale.length ? { stale } : {}), ok: lands && !stale.length };
       } catch {
-        return { name, type, now: [], needed, ok: false, error: "geen antwoord van DNS" };
+        return { name, type, now: [], needed, ok: false, error: "no answer from DNS" };
       }
     }),
   );

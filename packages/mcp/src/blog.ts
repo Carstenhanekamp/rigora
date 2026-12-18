@@ -65,7 +65,7 @@ function extraValue(e: BlogExtra, v: unknown): BlogExtraValue {
 
 // A value from the screen, checked against its field before it goes to Payload.
 export function cleanExtra(e: BlogExtra, v: unknown): BlogExtraValue {
-  const bad = () => new Error(`${humanize(e.name)}: geen geldige waarde`);
+  const bad = () => new Error(`${humanize(e.name)}: not a valid value`);
   const one = (x: unknown): BlogRef => {
     if (e.type === "select") {
       if (typeof x !== "string" || !e.options?.includes(x)) throw bad();
@@ -151,7 +151,7 @@ export async function readBlog(root: string, collections: Collection[], secret?:
 
 async function api(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http, where?: ContentWhere) {
   const p = await connect(root, collections, secret, http, where);
-  if (!p) throw new Error("Geen blog-collectie gevonden");
+  if (!p) throw new Error("No blog collection found");
   return p;
 }
 
@@ -166,9 +166,9 @@ export async function readPost(root: string, collections: Collection[], id: stri
 export async function savePost(root: string, collections: Collection[], id: string, change: { fields: BlogFields; base: string; publish: boolean }, secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<BlogPostDetail> {
   const { c, mapping: m, api: payload } = await api(root, collections, secret, http, where);
   const f = change.fields;
-  if (typeof f?.title !== "string" || typeof f.body !== "string") throw new Error("Geen post om op te slaan");
+  if (typeof f?.title !== "string" || typeof f.body !== "string") throw new Error("No post to save");
   const doc = await payload.get(id);
-  if (doc.updatedAt !== change.base) throw new Error("Deze post is intussen gewijzigd. Kopieer je wijziging, kies Herstellen en voeg hem opnieuw toe.");
+  if (doc.updatedAt !== change.base) throw new Error("This post has changed in the meantime. Copy your change, choose Revert and add it again.");
   // Only what changed is sent; an untouched body is never rebuilt.
   const now = detailOf(m, doc).fields;
   const data: Record<string, unknown> = {};
@@ -180,14 +180,14 @@ export async function savePost(root: string, collections: Collection[], id: stri
   if (seo && typeof f.description === "string" && f.description !== now.description) data[seo] = { ...((doc[seo] as object | null) ?? {}), description: f.description };
   for (const [k, v] of Object.entries(f.extra ?? {})) {
     const e = m.extras?.find((x) => x.name === k);
-    if (!e) throw new Error(`${humanize(k)} kan hier niet worden bewerkt; open de post in Payload`);
+    if (!e) throw new Error(`${humanize(k)} cannot be edited here; open the post in Payload`);
     // Only a changed value is checked and sent: a stored value that no longer fits (an old option) never blocks a save.
     if (JSON.stringify(v) === JSON.stringify(now.extra?.[k])) continue;
     const value = cleanExtra(e, v);
     if (JSON.stringify(value) !== JSON.stringify(now.extra?.[k])) data[k] = value;
   }
   const drafts = await payload.drafts();
-  if (!drafts && !change.publish) throw new Error(`${c.slug} heeft geen concepten: opslaan zet de post meteen live.`);
+  if (!drafts && !change.publish) throw new Error(`${c.slug} has no drafts: saving puts the post live at once.`);
   if (drafts) data._status = change.publish ? "published" : "draft";
   if (!Object.keys(data).length) return detailOf(m, doc);
   return detailOf(m, await payload.update(id, data, drafts && !change.publish));
@@ -224,7 +224,7 @@ export type MediaApi = { image: (url: string) => Promise<string | undefined>; do
 async function media(root: string, collections: Collection[], secret?: PayloadSecret, http?: Http, where?: ContentWhere): Promise<MediaApi> {
   const p = await api(root, collections, secret, http, where);
   const e = p.mapping.extras?.find((x) => x.role === "image");
-  if (!e?.relationTo) throw new Error(`${p.c.slug} heeft geen uitgelichte foto`);
+  if (!e?.relationTo) throw new Error(`${p.c.slug} has no featured image`);
   return { image: p.api.image, docs: p.api.of(e.relationTo), alt: altEditable(collections, e.relationTo) };
 }
 const num = (v: unknown) => (typeof v === "number" ? v : undefined);
@@ -260,12 +260,12 @@ export const saveAlt = async (root: string, collections: Collection[], id: strin
 
 // The alt text on any media collection (the Blog's featured image, the media library).
 // reopen: what to open again after someone else's change ("de post" on Blog, "de foto" on Media).
-export async function saveAltOn(m: MediaApi, id: string, change: { alt: unknown; base: unknown }, big = false, reopen = "de post"): Promise<BlogMedia> {
-  if (!m.alt) throw new Error("De media-collectie heeft geen bewerkbaar alt-veld; bewerk het in Payload");
-  if (typeof change.alt !== "string" || change.alt.length > 1000) throw new Error("Alt-tekst: geen geldige waarde");
+export async function saveAltOn(m: MediaApi, id: string, change: { alt: unknown; base: unknown }, big = false, reopen = "the post"): Promise<BlogMedia> {
+  if (!m.alt) throw new Error("The media collection has no editable alt field; edit it in Payload");
+  if (typeof change.alt !== "string" || change.alt.length > 1000) throw new Error("Alt text: not a valid value");
   const d = await m.docs.get(id);
-  if (!d.updatedAt) throw new Error("Deze foto heeft geen wijzigingstijd, dus Rigora kan niet zien of iemand anders hem wijzigde. Bewerk hem in Payload.");
-  if (d.updatedAt !== change.base) throw new Error(`Deze foto is intussen gewijzigd. Kopieer je alt-tekst en open ${reopen} opnieuw.`);
+  if (!d.updatedAt) throw new Error("This photo has no change time, so Rigora cannot see whether someone else changed it. Edit it in Payload.");
+  if (d.updatedAt !== change.base) throw new Error(`This photo has changed in the meantime. Copy your alt text and open ${reopen} again.`);
   if (d.alt !== change.alt) await m.docs.update(id, { alt: change.alt }, false);
   return mediaDoc(m, id, big);
 }
@@ -303,13 +303,13 @@ export async function createDraft(
 ): Promise<BlogPostDetail> {
   const { c, mapping: m, api: payload } = await api(root, collections, secret, http, where);
   const t = (await readTemplates(root)).find((x) => x.name === input.template);
-  if (!t) throw new Error(`Geen sjabloon ${input.template}`);
-  if (!(await payload.drafts())) throw new Error(`${c.slug} heeft geen concepten: een nieuwe post zou meteen live staan. Maak hem in Payload.`);
+  if (!t) throw new Error(`No template ${input.template}`);
+  if (!(await payload.drafts())) throw new Error(`${c.slug} has no drafts: a new post would go live at once. Make it in Payload.`);
   const docs = await payload.list();
   const title = (input.title ?? t.title).trim();
-  if (!title || PLACEHOLDER.test(title)) throw new Error(`Geef de post een eigen titel; "${t.title}" uit het sjabloon is een voorbeeld.`);
+  if (!title || PLACEHOLDER.test(title)) throw new Error(`Give the post a title of its own; "${t.title}" from the template is an example.`);
   const pattern = input.slug ?? t.slug;
-  if (/\{(?!title\}|date\})[^}]*\}/.test(pattern)) throw new Error(`Onbekend veld in het slugpatroon ${pattern}; gebruik {title} en {date}.`);
+  if (/\{(?!title\}|date\})[^}]*\}/.test(pattern)) throw new Error(`Unknown field in the slug pattern ${pattern}; use {title} and {date}.`);
   const data: Record<string, unknown> = { [m.title]: title, [m.body]: fromMarkdown(input.body ?? t.body, undefined, await headingsOf(root, c)) };
   if (m.slug) {
     const taken = new Set(docs.map((d) => d[m.slug!]));
@@ -322,7 +322,7 @@ export async function createDraft(
   const seo = m.seo ?? docs.map((d) => seoOf(m, d)).find(Boolean);
   if (seo && (input.description ?? t.description) !== undefined) data[seo] = { description: input.description ?? t.description };
   const made = await payload.create(data);
-  if (made?._status !== "draft") throw new Error(`Payload bewaarde de post ${String(made?.id ?? "")} niet als concept: hij kan nu live staan. Controleer hem meteen in Payload.`);
+  if (made?._status !== "draft") throw new Error(`Payload did not save the post ${String(made?.id ?? "")} as a draft: it may be live now. Check it in Payload right away.`);
   return detailOf(m, made);
 }
 

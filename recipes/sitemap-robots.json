@@ -1,7 +1,7 @@
 {
   "id": "sitemap-robots",
-  "name": "Sitemap en robots.txt",
-  "category": "Vindbaarheid",
+  "name": "Sitemap and robots.txt",
+  "category": "Findability",
   "detect": {
     "packages": ["next-sitemap"],
     "files": ["{{src}}app/sitemap.ts", "{{src}}app/sitemap.js", "{{src}}app/sitemap.xml", "public/sitemap.xml"],

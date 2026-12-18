@@ -22,16 +22,16 @@ export type Scan = { used: Uses; complete: boolean; checked: number };
 // The upload collections of the project: those an upload field (of a collection or global) points to.
 async function library(root: string, collections: Collection[], where: ContentWhere, slug: string | undefined, secret?: PayloadSecret, http?: Http) {
   const p = await connect(root, collections, where, secret, http);
-  if (!p) throw new Error("Geen Payload-collecties in de index");
+  if (!p) throw new Error("No Payload collections in the index");
   const slugs = [...new Set(collections.flatMap((c) => targets(c.fields)))].filter((s) => p.list.some((c) => c.slug === s));
   const at = slug || slugs[0];
-  if (at !== undefined && !slugs.includes(at)) throw new Error(`Geen media-collectie ${at}`);
+  if (at !== undefined && !slugs.includes(at)) throw new Error(`No media collection ${at}`);
   const m: MediaApi | undefined = at === undefined ? undefined : { image: p.api.image, docs: p.api.of(at), alt: altEditable(collections, at) };
   return { p, slugs, slug: at, m };
 }
 async function one(root: string, collections: Collection[], where: ContentWhere, slug: string, secret?: PayloadSecret, http?: Http) {
   const l = await library(root, collections, where, slug, secret, http);
-  if (!l.m || !l.slug) throw new Error(`Geen media-collectie ${slug}`);
+  if (!l.m || !l.slug) throw new Error(`No media collection ${slug}`);
   return { p: l.p, slug: l.slug, m: l.m };
 }
 
@@ -183,18 +183,18 @@ export async function readMediaFile(root: string, collections: Collection[], whe
 
 // Alt-tekst opslaan: on the file itself, with its own updatedAt check (as the Blog's featured image).
 export async function saveMediaAlt(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; id: string; alt: unknown; base: unknown }, secret?: PayloadSecret, http?: Http): Promise<BlogMedia> {
-  return saveAltOn((await one(root, collections, where, q.collection, secret, http)).m, q.id, { alt: q.alt, base: q.base }, true, "de foto");
+  return saveAltOn((await one(root, collections, where, q.collection, secret, http)).m, q.id, { alt: q.alt, base: q.base }, true, "the photo");
 }
 
 // Verwijderen, only after the user confirmed it (decision 0090): the usage is checked again right before, without the
 // cache, and the delete is refused when anything uses the file or when not every record could be read.
 export async function deleteMedia(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; id: string }, secret?: PayloadSecret, http?: Http): Promise<void> {
   const { p, slug, m } = await one(root, collections, where, q.collection, secret, http);
-  if (!/^[\w-]{1,64}$/.test(q.id)) throw new Error("Geen geldige foto");
+  if (!/^[\w-]{1,64}$/.test(q.id)) throw new Error("Not a valid photo");
   const scan = await scanUsage(root, p, collections, slug);
   const uses = [...(scan.used.get(q.id)?.values() ?? [])];
-  if (uses.length) throw new Error(`Deze foto wordt gebruikt in ${uses.slice(0, 3).map((u) => u.title).join(", ")}${uses.length > 3 ? ` en ${uses.length - 3} meer` : ""}; Rigora verwijdert hem niet.`);
-  if (!scan.complete) throw new Error("Rigora kon niet elk record nakijken, dus het is niet zeker dat deze foto nergens gebruikt wordt. Verwijder hem in Payload.");
+  if (uses.length) throw new Error(`This photo is used in ${uses.slice(0, 3).map((u) => u.title).join(", ")}${uses.length > 3 ? ` and ${uses.length - 3} more` : ""}; Rigora does not delete it.`);
+  if (!scan.complete) throw new Error("Rigora could not check every record, so it is not certain this photo is not used anywhere. Delete it in Payload.");
   await m.docs.remove(q.id);
   caches.get(http ?? fetch)?.clear();
 }

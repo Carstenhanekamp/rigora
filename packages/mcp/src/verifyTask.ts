@@ -38,13 +38,13 @@ export async function verifyTask(dir: string, on: { base: string; branch: string
     await git(dir, ["fetch", "origin", on.branch]).then(() => git(dir, ["merge", "--ff-only", "FETCH_HEAD"])).catch(() => {});
   }
   const left = await leftOf(dir);
-  if (left?.length !== 0) open.push(`niet gecommit: ${left?.slice(0, 3).join(", ") ?? "onbekend"}${left && left.length > 3 ? ` en nog ${left.length - 3}` : ""}`);
+  if (left?.length !== 0) open.push(`not committed: ${left?.slice(0, 3).join(", ") ?? "unknown"}${left && left.length > 3 ? ` and ${left.length - 3} more` : ""}`);
   const commit = (await git(dir, ["rev-parse", "HEAD"])).stdout.trim();
   // Asked of GitHub itself: a clone of one branch has no local copy of this one.
   const onGitHub = async () => {
     const there = await out(dir, ["ls-remote", "origin", `refs/heads/${on.branch}`]);
-    if (there === undefined) return "GitHub is niet bereikbaar, dus niet zeker of alles er staat";
-    if (there.split(/\s/)[0] !== commit) return "de branch op GitHub is anders dan de map van de taak";
+    if (there === undefined) return "GitHub cannot be reached, so it is not certain everything is there";
+    if (there.split(/\s/)[0] !== commit) return "the branch on GitHub differs from the task's folder";
   };
   const apart = on.pr ? await onGitHub() : undefined;
   if (apart) open.push(apart);
@@ -60,16 +60,16 @@ export async function verifyTask(dir: string, on: { base: string; branch: string
     const checks = await runAll(open);
     if (review && !signal?.aborted && !open.length) {
       await git(at, ["checkout", "--force", "--detach", commit]); // the comparison may have left the old one
-      await say("Rigora: tweede review", "tweede review");
+      await say("Rigora: second review", "second review");
       const r = await review(at, commit, checks);
-      checks.push({ name: "tweede review", ok: r.ok });
+      checks.push({ name: "second review", ok: r.ok });
       open.push(...r.open);
       deploy.push(...r.deploy);
     }
     if (!signal?.aborted && !open.length) {
       // Worked on while the checks ran: the proof is for another commit.
       const moved = (await out(dir, ["rev-parse", "HEAD"])) !== commit || (on.pr && (await onGitHub()));
-      if (moved) open.push("er kwam werk bij tijdens de checks; controleer opnieuw");
+      if (moved) open.push("work was added during the checks; check again");
     }
     return { checks, open, deploy };
   } finally {
@@ -81,23 +81,23 @@ export async function verifyTask(dir: string, on: { base: string; branch: string
     const project = join(at, on.prefix);
     const names = await scriptsOf(project);
     const scripts = SCRIPTS.filter((s) => names.includes(s));
-    if (!scripts.length) return open.push("geen lint, typecheck, tests of build om te draaien"), [];
-    await say("Rigora: installeren", "installeren");
+    if (!scripts.length) return open.push("no lint, typecheck, tests or build to run"), [];
+    await say("Rigora: installing", "installing");
     const broken = await install(project);
-    if (broken) return open.push(`installeren lukte niet: ${broken}`), [];
+    if (broken) return open.push(`installing did not work: ${broken}`), [];
     const results: ScriptResult[] = [];
     for (const s of scripts) {
       if (signal?.aborted) return [];
       await say(`Rigora: ${s}`, s);
       const r = await script(project, s);
-      await say(`Rigora: ${s} ${r.ok ? "geslaagd" : `mislukt\n${r.tail}`}`);
+      await say(`Rigora: ${s} ${r.ok ? "passed" : `failed\n${r.tail}`}`);
       results.push(r);
     }
     const before = await failedBefore(project, results.filter((r) => !r.ok).map((r) => r.script));
-    if (before.size) await say(`Rigora: ${[...before].join(", ")} faalde al vóór deze taak`);
+    if (before.size) await say(`Rigora: ${[...before].join(", ")} already failed before this task`);
     const checks = results.map((r): TaskCheck => ({ name: r.script, ok: r.ok, ...(before.has(r.script) && { before: true }), ...(r.place && { place: r.place }) }));
-    for (const c of checks) if (!c.ok && !c.before) open.push(`${c.name} faalt${c.place ? ` (${c.place})` : ""}`);
-    if (!checks.some((c) => c.ok) && !open.length) open.push("geen enkele check slaagt, ook niet vóór deze taak");
+    for (const c of checks) if (!c.ok && !c.before) open.push(`${c.name} fails${c.place ? ` (${c.place})` : ""}`);
+    if (!checks.some((c) => c.ok) && !open.length) open.push("no check passes, not even before this task");
     return checks;
   }
 
@@ -126,7 +126,7 @@ export async function verifyTask(dir: string, on: { base: string; branch: string
     const failed = new Set<string>();
     if (!scripts.length || signal?.aborted) return failed;
     try {
-      await say("Rigora: kijken of dit al faalde", "kijken of dit al faalde");
+      await say("Rigora: checking whether this already failed", "checking whether this already failed");
       const from = (await git(at, ["merge-base", on.base, commit])).stdout.trim();
       await git(at, ["checkout", "--force", "--detach", from]);
       await git(at, ["clean", "-ffdx", "--quiet"]); // build output of the new commit would make the old one fail

@@ -37,18 +37,18 @@ describe("domains", () => {
     expect(d.registration).toMatchObject({ state: "warning", registrar: "TransIP B.V." });
     expect(d.mail).toEqual({ state: "error", spf: true, dkim: true, dmarc: false });
     expect(d.provider).toEqual({ name: "Cloudflare", url: "https://dash.cloudflare.com" });
-    expect(d.fixes).toEqual([{ title: "DMARC ontbreekt", record: { type: "TXT", name: "_dmarc", value: "v=DMARC1; p=none; rua=mailto:dmarc@shop.nl" } }]);
+    expect(d.fixes).toEqual([{ title: "DMARC missing", record: { type: "TXT", name: "_dmarc", value: "v=DMARC1; p=none; rua=mailto:dmarc@shop.nl" } }]);
   });
 
   it("checks only DNS and SSL for a subdomain, and names what is wrong", async () => {
     const www = await checkDomain("www.shop.nl", net(), now);
     expect(www).toMatchObject({ apex: "shop.nl", dns: { type: "CNAME", target: "Vercel" }, registration: { state: "none" }, mail: { state: "none" } });
     const expired = await checkDomain("www.shop.nl", net({ cert: async () => ({ validTo: now - day, error: "CERT_HAS_EXPIRED" }) }), now);
-    expect(expired.ssl).toMatchObject({ state: "error", error: "Certificaat verlopen" });
+    expect(expired.ssl).toMatchObject({ state: "error", error: "Certificate expired" });
     const missing = await checkDomain("old.shop.nl", net(), now);
-    expect(missing).toMatchObject({ dns: { state: "error", error: "Geen A- of CNAME-record" }, ssl: { state: "none" } });
+    expect(missing).toMatchObject({ dns: { state: "error", error: "No A or CNAME record" }, ssl: { state: "none" } });
     const offline = await checkDomain("shop.nl", net({ cname: async () => Promise.reject(Object.assign(new Error("x"), { code: "ETIMEOUT" })) }), now);
-    expect(offline.dns).toMatchObject({ state: "error", error: "Geen antwoord" });
+    expect(offline.dns).toMatchObject({ state: "error", error: "No answer" });
   });
 
   it("reads what a user types", () => {

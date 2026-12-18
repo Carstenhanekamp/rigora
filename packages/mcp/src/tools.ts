@@ -13,27 +13,27 @@ export interface ToolMeta {
 
 // Every tool the server knows, with its defaults. A new tool is added here and registered in index.ts.
 export const TOOLS: ToolMeta[] = [
-  { name: "rigora_project_info", module: "Project", answer: "samenvatting · 5 regels", profiles: ["design", "build", "ship"] },
-  { name: "rigora_get_structure", module: "Structuur", answer: "samenvatting · 50 per keer", profiles: ["design", "build"] },
-  { name: "rigora_list_components", module: "Componenten", answer: "gepagineerd · 50 per keer", profiles: ["design", "build"] },
-  { name: "rigora_list_issues", module: "Issues", answer: "samenvatting · 50 per keer", profiles: ["design", "build", "ship"] },
-  { name: "rigora_git", module: "Git", answer: "samenvatting · 10 branches", profiles: ["build", "ship"] },
-  { name: "rigora_read_memory", module: "Geheugen", answer: "titels, details op verzoek", profiles: ["design", "build", "ship"] },
-  { name: "rigora_log_decision", module: "Geheugen", answer: "bevestiging", profiles: ["design", "build"] },
-  { name: "rigora_list_security_issues", module: "Beveiliging", answer: "aantallen, dan één regel per bevinding", profiles: ["build", "ship"] },
-  { name: "rigora_report_security_findings", module: "Beveiliging", answer: "bevestiging", profiles: ["build"] },
-  { name: "rigora_get_db_schema", module: "Database", answer: "één regel per tabel", profiles: ["design", "build"] },
-  { name: "rigora_hosting", module: "Hosting", answer: "één regel per omgeving", profiles: ["build", "ship"] },
-  { name: "rigora_workflow", module: "Werkwijzen", answer: "één regel per feature", profiles: ["design", "build", "ship"] },
-  { name: "rigora_task", module: "Taken", answer: "één regel per taak", profiles: ["design", "build", "ship"] },
-  { name: "rigora_check_domains", module: "Domeinen", answer: "één regel per domein", profiles: ["ship"] },
-  { name: "rigora_blog", module: "Blog", answer: "één regel per post", profiles: ["design"] },
-  { name: "rigora_blog_draft", module: "Blog", answer: "één regel: wat er veranderde", profiles: [] }, // writes: off until the user switches it on
-  { name: "rigora_content", module: "Content", answer: "één regel per collectie · 50 records per keer", profiles: ["design"] },
-  { name: "rigora_content_draft", module: "Content", answer: "één regel: wat er veranderde", profiles: [] }, // writes: off until the user switches it on
-  { name: "rigora_findability", module: "Vindbaarheid", answer: "samenvatting, dan één regel per probleem", profiles: ["build", "ship"] },
-  { name: "rigora_visitors", module: "Bezoekers", answer: "samenvatting · top 5", profiles: ["design", "ship"] },
-  { name: "rigora_packages", module: "Pakketten", answer: "één regel per recept", profiles: ["design", "build"] },
+  { name: "rigora_project_info", module: "Project", answer: "summary · 5 lines", profiles: ["design", "build", "ship"] },
+  { name: "rigora_get_structure", module: "Structure", answer: "summary · 50 at a time", profiles: ["design", "build"] },
+  { name: "rigora_list_components", module: "Components", answer: "paged · 50 at a time", profiles: ["design", "build"] },
+  { name: "rigora_list_issues", module: "Issues", answer: "summary · 50 at a time", profiles: ["design", "build", "ship"] },
+  { name: "rigora_git", module: "Git", answer: "summary · 10 branches", profiles: ["build", "ship"] },
+  { name: "rigora_read_memory", module: "Memory", answer: "titles, details on request", profiles: ["design", "build", "ship"] },
+  { name: "rigora_log_decision", module: "Memory", answer: "confirmation", profiles: ["design", "build"] },
+  { name: "rigora_list_security_issues", module: "Security", answer: "counts, then one line per finding", profiles: ["build", "ship"] },
+  { name: "rigora_report_security_findings", module: "Security", answer: "confirmation", profiles: ["build"] },
+  { name: "rigora_get_db_schema", module: "Database", answer: "one line per table", profiles: ["design", "build"] },
+  { name: "rigora_hosting", module: "Hosting", answer: "one line per environment", profiles: ["build", "ship"] },
+  { name: "rigora_workflow", module: "Workflows", answer: "one line per feature", profiles: ["design", "build", "ship"] },
+  { name: "rigora_task", module: "Tasks", answer: "one line per task", profiles: ["design", "build", "ship"] },
+  { name: "rigora_check_domains", module: "Domains", answer: "one line per domain", profiles: ["ship"] },
+  { name: "rigora_blog", module: "Blog", answer: "one line per post", profiles: ["design"] },
+  { name: "rigora_blog_draft", module: "Blog", answer: "one line: what changed", profiles: [] }, // writes: off until the user switches it on
+  { name: "rigora_content", module: "Content", answer: "one line per collection · 50 records at a time", profiles: ["design"] },
+  { name: "rigora_content_draft", module: "Content", answer: "one line: what changed", profiles: [] }, // writes: off until the user switches it on
+  { name: "rigora_findability", module: "Findability", answer: "summary, then one line per problem", profiles: ["build", "ship"] },
+  { name: "rigora_visitors", module: "Visitors", answer: "summary · top 5", profiles: ["design", "ship"] },
+  { name: "rigora_packages", module: "Packages", answer: "one line per recipe", profiles: ["design", "build"] },
 ];
 
 export interface McpConfig {

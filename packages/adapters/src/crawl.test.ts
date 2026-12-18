@@ -53,14 +53,14 @@ it("sends nothing to PageSpeed Insights on an automatic crawl", async () => {
 it("caps the pages, keeps a failed PageSpeed as unknown, and stops when the site does not answer", async () => {
   const many = Array.from({ length: 80 }, (_, i) => `/p${i}`);
   const web = fakeWeb({});
-  web.pagespeed = async () => Promise.reject(new Error("PageSpeed Insights: te veel verzoeken, probeer het later"));
+  web.pagespeed = async () => Promise.reject(new Error("PageSpeed Insights: too many requests, try later"));
   const c = await crawlSite("https://voorbeeld.nl", many, web, 1, true);
   expect(c.pages).toHaveLength(MAX_PAGES);
   expect(c.sitemap.found).toBe(false);
-  expect(c.speed).toEqual({ error: "PageSpeed Insights: te veel verzoeken, probeer het later" });
+  expect(c.speed).toEqual({ error: "PageSpeed Insights: too many requests, try later" });
   const psi = vi.fn();
   const offline: Web = { get: () => Promise.reject(new Error("getaddrinfo ENOTFOUND")), pagespeed: psi };
-  await expect(crawlSite("https://voorbeeld.nl", [], offline, 1, true)).rejects.toThrow("niet bereikbaar");
+  await expect(crawlSite("https://voorbeeld.nl", [], offline, 1, true)).rejects.toThrow("not reachable");
   expect(psi).not.toHaveBeenCalled();
 });
 
@@ -93,10 +93,10 @@ it("never asks a starting address that points inside the network", async () => {
   const fetch = vi.fn(async () => html("ok"));
   vi.stubGlobal("fetch", fetch);
   for (const ip of ["127.0.0.1", "10.0.0.5", "169.254.169.254", "fe80::1"]) {
-    await expect(liveWeb(async () => ["192.0.2.1", ip]).get("https://intern.voorbeeld.nl/")).rejects.toThrow("intern adres");
+    await expect(liveWeb(async () => ["192.0.2.1", ip]).get("https://intern.voorbeeld.nl/")).rejects.toThrow("internal address");
   }
-  await expect(liveWeb().get("http://127.0.0.1:3000/")).rejects.toThrow("intern adres");
-  await expect(liveWeb().get("http://[::1]/")).rejects.toThrow("intern adres");
+  await expect(liveWeb().get("http://127.0.0.1:3000/")).rejects.toThrow("internal address");
+  await expect(liveWeb().get("http://[::1]/")).rejects.toThrow("internal address");
   expect(fetch).not.toHaveBeenCalled();
 });
 

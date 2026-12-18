@@ -10,10 +10,10 @@ export interface Shortcut {
 }
 
 export const SHORTCUTS: Shortcut[] = [
-  { id: "search", label: "Zoeken", key: "k" },
-  { id: "project", label: "Project wisselen", key: "p" },
-  { id: "claude", label: "Naar Claude", key: "c", shift: true },
-  { id: "settings", label: "Instellingen", key: "," },
+  { id: "search", label: "Search", key: "k" },
+  { id: "project", label: "Switch project", key: "p" },
+  { id: "claude", label: "Send to Claude", key: "c", shift: true },
+  { id: "settings", label: "Settings", key: "," },
 ];
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);

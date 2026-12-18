@@ -2,7 +2,7 @@ import type { ComponentInfo, DomainCheck, FindIssue, GitOverview, Issue, Finding
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { findabilityKey } from "./issueKeys.ts";
-import { UNFILLED } from "./memory.ts";
+import { isUnfilled } from "./memory.ts";
 import { writeJson } from "./write.ts";
 
 // Every finding as one kind of object (project document 2.5). Errors first, then newest first.
@@ -18,15 +18,15 @@ export function buildIssues(
   const issues: Issue[] = [...findings.map(findingIssue), ...domains.flatMap(domainIssues), ...findability.flatMap((r) => findabilityIssues(r)), ...payload];
   // A decision written down without its reason (decision 0053): the team cannot tell later why.
   for (const d of memory?.items ?? [])
-    if (d.kind === "decision" && memory!.texts.get(d.id)?.includes(UNFILLED))
-      issues.push({ key: `memory:unfilled:${d.id}`, source: "memory", severity: "warning", title: `Besluit zonder reden: ${d.title.replace(/^\d+[a-z]?:?\s+/, "")}`, place: { file: d.id }, area: "memory", at: d.date });
+    if (d.kind === "decision" && isUnfilled(memory!.texts.get(d.id)))
+      issues.push({ key: `memory:unfilled:${d.id}`, source: "memory", severity: "warning", title: `Decision without a reason: ${d.title.replace(/^\d+[a-z]?:?\s+/, "")}`, place: { file: d.id }, area: "memory", at: d.date });
   for (const b of git?.branches ?? [])
     if (b.ci === "failed")
       issues.push({
         key: `git:ci-failed:${b.name}`,
         source: "git",
         severity: "error",
-        title: `CI mislukt op ${b.name}`,
+        title: `CI failed on ${b.name}`,
         place: { branch: b.name, url: b.pr?.url },
         area: "git",
         at: b.date,
@@ -39,7 +39,7 @@ export function buildIssues(
       key: `index:near-duplicate:${c.file}#${c.name}`,
       source: "index",
       severity: "warning",
-      title: original ? `${c.name} lijkt op ${original.name}` : `${c.name} lijkt op een ander component`,
+      title: original ? `${c.name} looks like ${original.name}` : `${c.name} looks like another component`,
       place: { file: c.file },
       area: "components",
     });
@@ -54,14 +54,14 @@ export function domainIssues(d: DomainCheck): Issue[] {
   // The severity is in the key: when a warning becomes an error, an ignored warning does not hide it.
   const add = (check: string, severity: Issue["severity"], title: string) =>
     out.push({ key: `domain:${check}:${severity}:${d.name}`, source: "domain", severity, title, place: { url: `https://${d.name}` }, area: "domains", at: d.checkedAt });
-  if (d.dns.state === "error") add("dns", "error", `${d.name}: ${d.dns.error ?? "geen DNS-record"}`);
-  if (d.ssl.state === "error") add("ssl", "error", `SSL van ${d.name}: ${d.ssl.error ?? "ongeldig"}`);
-  if (d.ssl.state === "warning") add("ssl", "warning", `SSL-certificaat van ${d.name} verloopt over ${days(d.ssl.expires, d.checkedAt)} dagen`);
-  if (d.registration.state === "error") add("registration", "error", `Registratie van ${d.name}: ${d.registration.error ?? "verlopen"}`);
-  if (d.registration.state === "warning") add("registration", "warning", `Registratie van ${d.name} verloopt over ${days(d.registration.expires, d.checkedAt)} dagen`);
+  if (d.dns.state === "error") add("dns", "error", `${d.name}: ${d.dns.error ?? "no DNS record"}`);
+  if (d.ssl.state === "error") add("ssl", "error", `SSL of ${d.name}: ${d.ssl.error ?? "invalid"}`);
+  if (d.ssl.state === "warning") add("ssl", "warning", `SSL certificate of ${d.name} expires in ${days(d.ssl.expires, d.checkedAt)} days`);
+  if (d.registration.state === "error") add("registration", "error", `Registration of ${d.name}: ${d.registration.error ?? "expired"}`);
+  if (d.registration.state === "warning") add("registration", "warning", `Registration of ${d.name} expires in ${days(d.registration.expires, d.checkedAt)} days`);
   const missing = [d.mail.spf === false && "SPF", d.mail.dmarc === false && "DMARC"].filter(Boolean);
-  if (d.mail.state === "error") add("mail", "error", missing.length ? `${missing.join(" en ")} ontbreekt op ${d.name}` : `Mailrecords van ${d.name}: ${d.mail.error}`);
-  if (d.mail.dkim === false) add("dkim", "warning", `DKIM niet gevonden op ${d.name}`);
+  if (d.mail.state === "error") add("mail", "error", missing.length ? `${missing.join(" and ")} missing on ${d.name}` : `Mail records of ${d.name}: ${d.mail.error}`);
+  if (d.mail.dkim === false) add("dkim", "warning", `DKIM not found on ${d.name}`);
   return out;
 }
 
@@ -77,7 +77,7 @@ export const findabilityIssues = (r: FindReport): Issue[] =>
     key: findabilityKey(r, i),
     source: "findability",
     severity: i.severity,
-    title: (r.named ? `${new URL(r.site).host}: ` : "") + (i.paths.length > 1 ? `${i.title} (${i.paths.length} pagina's)` : i.title),
+    title: (r.named ? `${new URL(r.site).host}: ` : "") + (i.paths.length > 1 ? `${i.title} (${i.paths.length} pages)` : i.title),
     place: { ...(i.file ? { file: i.file } : {}), url: r.site + (i.paths.length === 1 ? i.paths[0] : "") },
     area: "findability",
     at: r.checkedAt,
@@ -96,7 +96,7 @@ export const findingIssue = (f: Finding): Issue => ({
 
 const packageOf = (f: Finding): Issue["package"] => {
   const at = f.package!.lastIndexOf("@");
-  const fix = f.fix?.match(/ naar (\S+) of nieuwer/)?.[1]; // written by parseOsv; a saved scan has only the sentence
+  const fix = f.fix?.match(/ (?:naar|to) (\S+) (?:of nieuwer|or newer)/)?.[1]; // written by parseOsv; a saved scan has only the sentence (Dutch in scans from before plan 0064)
   return { name: f.package!.slice(0, at), version: f.package!.slice(at + 1), ...(fix ? { fix } : {}) };
 };
 
@@ -117,7 +117,7 @@ export function groupPackages(issues: Issue[]): Issue[] {
     rows.set(key, {
       ...(row ?? i),
       key,
-      title: `${name} ${version} · ${leaks.length} ${leaks.length === 1 ? "lek" : "lekken"}`,
+      title: `${name} ${version} · ${leaks.length} ${leaks.length === 1 ? "vulnerability" : "vulnerabilities"}`,
       package: { name, version, ...(fixes.every((f) => f) ? { fix: fixes.sort((a, b) => a!.localeCompare(b!, "en", { numeric: true })).at(-1) } : {}) },
       leaks,
     });
@@ -150,7 +150,7 @@ export function setIgnored(root: string, key: string | string[], ignored: boolea
     try {
       list = parse(text).filter((x) => !keys.has(x.key));
     } catch {
-      throw new Error(`${file(root)} kan niet worden gelezen; los het eerst op (bijvoorbeeld een mergeconflict)`);
+      throw new Error(`${file(root)} cannot be read; fix it first (a merge conflict, for example)`);
     }
     if (ignored) for (const k of keys) list.push({ key: k, at: Date.now() });
     await writeJson(file(root), list);

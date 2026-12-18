@@ -5,11 +5,11 @@ import { arrayProp, configObjects, fieldsOf, stringProp } from "./parse.ts";
 // Payload's own rules (plan 0063): read from the code, no network, no login. Syntax only, like parse.ts.
 const project = new Project({ useInMemoryFileSystem: true, compilerOptions: { allowJs: true, jsx: 4 /* preserve */ } });
 
-const WRITE = { create: "aanmaken", update: "wijzigen", delete: "verwijderen" } as const;
+const WRITE = { create: "create", update: "update", delete: "delete" } as const;
 type Op = keyof typeof WRITE;
 // A schema change on a table with rows: Payload's dev push may offer to empty it (decision 0095).
-const DATA = "Probeer het eerst op een lokale database met data, en accepteer nooit een push- of migratievraag die een tabel leegmaakt of gegevens weggooit.";
-const andList = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} en ${words.at(-1)}` : words[0]);
+const DATA = "Try it on a local database with data first, and never accept a push or migration prompt that empties a table or throws data away.";
+const andList = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0]);
 
 export function payloadIssues(path: string, text: string): Issue[] {
   if (!/CollectionConfig|GlobalConfig|buildConfig/.test(text)) return [];
@@ -35,8 +35,8 @@ export function payloadIssues(path: string, text: string): Issue[] {
           write ? "open-write" : "open-create",
           slug,
           write ? "error" : "warning",
-          `Iedereen kan ${slug} ${andList(ops.map((op) => WRITE[op]))}`,
-          `Iedereen op internet kan dit zonder inloggen via de API. Geef ${ops.join(", ")} in access een functie die een ingelogde gebruiker eist, zoals ({ req }) => Boolean(req.user); read mag open blijven voor publieke inhoud.${ops.includes("create") ? " Moeten bezoekers hier iets insturen (een formulier), laat create dan open." : ""}`,
+          `Anyone can ${andList(ops.map((op) => WRITE[op]))} ${slug}`,
+          `Anyone on the internet can do this through the API without signing in. Give ${ops.join(", ")} in access a function that requires a signed-in user, such as ({ req }) => Boolean(req.user); read may stay open for public content.${ops.includes("create") ? " If visitors must send something here (a form), leave create open." : ""}`,
           obj.getProperty("access")!,
         );
 
@@ -51,8 +51,8 @@ export function payloadIssues(path: string, text: string): Issue[] {
             "upload-alt",
             slug,
             "warning",
-            alt ? `${slug}: alt-tekst is niet verplicht` : `${slug}: uploads zonder alt-tekst`,
-            `Zonder alt-tekst weten zoekmachines en schermlezers niet wat er op een afbeelding staat. ${alt ? "Maak het alt-veld required" : "Voeg het veld { name: 'alt', type: 'text', required: true } toe"} en gebruik het als alt van elke afbeelding op de site. ${DATA} Schrijf eerst een migratie die bestaande uploads een alt-tekst geeft (bijvoorbeeld de bestandsnaam), want required wordt in een SQL-database NOT NULL.`,
+            alt ? `${slug}: alt text is not required` : `${slug}: uploads without alt text`,
+            `Without alt text, search engines and screen readers do not know what an image shows. ${alt ? "Make the alt field required" : "Add the field { name: 'alt', type: 'text', required: true }"} and use it as the alt of every image on the site. ${DATA} First write a migration that gives existing uploads an alt text (the file name, for example), because required becomes NOT NULL in a SQL database.`,
             upload,
           );
       }
@@ -66,8 +66,8 @@ export function payloadIssues(path: string, text: string): Issue[] {
           "no-drafts",
           slug,
           "warning",
-          `${slug}: wijzigingen staan meteen live`,
-          `Elke opslag in Payload staat direct op de site; er is geen concept. Zet versions: { drafts: true } in deze collectie. Maak read dan ({ req }) => (req.user ? true : { _status: { equals: 'published' } }), anders zijn concepten via de API te lezen, en laat de site alleen gepubliceerde versies ophalen. ${DATA} Schrijf eerst een migratie die alle bestaande documenten op _status 'published' zet, anders verdwijnen ze van de site: _status begint als 'draft'.`,
+          `${slug}: changes go live at once`,
+          `Every save in Payload is on the site at once; there is no draft. Set versions: { drafts: true } in this collection. Then make read ({ req }) => (req.user ? true : { _status: { equals: 'published' } }), or drafts can be read through the API, and let the site fetch published versions only. ${DATA} First write a migration that sets every existing document to _status 'published', or they disappear from the site: _status starts as 'draft'.`,
           obj.getProperty("slug")!,
         );
     }
@@ -84,8 +84,8 @@ export function payloadIssues(path: string, text: string): Issue[] {
           "secret",
           undefined,
           "error",
-          fixed(value) ? "Payload-secret staat in de code" : "Payload-secret valt terug op een vaste tekst",
-          "Met het secret kan iedereen die de code leest inlogtokens maken. Lees secret alleen uit process.env.PAYLOAD_SECRET, zonder vaste tekst als terugval, en zet een nieuwe lange willekeurige waarde in .env en bij de hosting: de oude staat in Git. Controleer dat .env in .gitignore staat. Meld in deploy dat een nieuw secret iedereen uitlogt en opgeslagen API-sleutels van gebruikers ongeldig maakt.",
+          fixed(value) ? "Payload secret is in the code" : "Payload secret falls back to a fixed text",
+          "With the secret, anyone who reads the code can make sign-in tokens. Read secret only from process.env.PAYLOAD_SECRET, with no fixed text as fallback, and put a new long random value in .env and at the host: the old one is in Git. Check that .env is in .gitignore. Say in deploy that a new secret signs everyone out and makes users' saved API keys invalid.",
           secret!,
         );
     }

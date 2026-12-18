@@ -161,7 +161,7 @@ export async function readCommitFiles(root: string, hash: string): Promise<GitFi
 export async function readCommitDiff(root: string, hash: string): Promise<{ text: string; cut: number }> {
   if (!/^[0-9a-f]{7,40}$/i.test(hash)) throw new Error(`Not a commit: ${hash}`);
   const raw = await git(root, ["-c", "core.quotePath=false", "show", "--stat", "--patch", "--format=", "--first-parent", "--no-color", "--no-ext-diff", hash]).catch((e: Error & { code?: string }) => {
-    throw e.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? new Error("Diff te groot om te tonen") : e;
+    throw e.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? new Error("Diff too large to show") : e;
   });
   return cutDiff(raw);
 }
@@ -175,7 +175,7 @@ export function cutDiff(raw: string, max = 1500): { text: string; cut: number } 
 // Nieuwe branch (decision 0033): made from `from` and checked out; local only, never pushed.
 export async function createBranch(root: string, name: string, from: string): Promise<void> {
   const valid = await ok(root, ["check-ref-format", "--branch", name]);
-  if (!valid || valid !== name || from.startsWith("-")) throw new Error(`Geen geldige branchnaam: ${name}`);
+  if (!valid || valid !== name || from.startsWith("-")) throw new Error(`Not a valid branch name: ${name}`);
   // from may be origin/main (Nieuwe feature): the new branch is local only, without an upstream.
   await git(root, ["switch", "--no-track", "-c", name, from]).catch((error: Error & { stderr?: string }) => {
     throw new Error(String(error.stderr || error.message).trim().split("\n")[0].replace(/^(fatal|error): /, ""));
@@ -196,7 +196,7 @@ export async function changedFiles(root: string, base: string): Promise<string[]
 
 export async function fetchRemote(root: string, timeout = 60_000): Promise<void> {
   await git(root, ["fetch", "--prune"], timeout).catch((e) => {
-    throw e?.killed ? new Error("Ophalen duurde te lang") : e; // execFile's timeout kills git and says only "Command failed"
+    throw e?.killed ? new Error("Fetching took too long") : e; // execFile's timeout kills git and says only "Command failed"
   });
 }
 
@@ -215,36 +215,36 @@ export function remoteName(url?: string): string | undefined {
 // Repository clonen (plan 0039): what the user typed, as a URL git accepts. "github.com/owner/repo" becomes https.
 export function repoUrl(input: string): string {
   const url = input.trim().replace(/[?#].*$/, ""); // a URL copied from the browser can carry ?tab=… or #readme
-  if (!url) throw new Error("Vul de URL van een repository in.");
-  if (/\s/.test(url) || url.startsWith("-")) throw new Error(`Geen geldige repository-URL: ${url}`);
+  if (!url) throw new Error("Enter the URL of a repository.");
+  if (/\s/.test(url) || url.startsWith("-")) throw new Error(`Not a valid repository URL: ${url}`);
   if (/^(https?|ssh|git|file):\/\/[^/]*\/./.test(url) || /^[\w.-]+@[\w.-]+:./.test(url)) return url;
   if (/^[\w-]+(\.[\w-]+)+\/[^/]+\/./.test(url)) return `https://${url}`;
-  throw new Error(`Geen geldige repository-URL: ${url}`);
+  throw new Error(`Not a valid repository URL: ${url}`);
 }
 
 // The folder a clone goes into: the last part of the URL without ".git".
 export function repoName(url: string): string {
   const name = url.replace(/[\\/]+$/, "").split(/[\\/:]/).pop()!.replace(/\.git$/, "");
   // Never a path: on Windows a backslash or ".." in the name would leave the chosen folder.
-  if (!name || name === "." || name === ".." || /[<>:"|?*\\\x00-\x1f]|[. ]$/.test(name)) throw new Error(`Geen mapnaam te vinden in ${url}`);
+  if (!name || name === "." || name === ".." || /[<>:"|?*\\\x00-\x1f]|[. ]$/.test(name)) throw new Error(`No folder name found in ${url}`);
   return name;
 }
 
 // git's own words, as one line the user can act on.
 export function cloneError(stderr: string, name: string): string {
-  if (/already exists and is not an empty directory/.test(stderr)) return `De map ${name} bestaat al en is niet leeg. Kies een andere map.`;
-  if (/Host key verification failed/.test(stderr)) return "Deze server is nog onbekend op deze computer. Clone één keer in je terminal om hem te vertrouwen, en probeer het opnieuw.";
-  if (/Could not resolve host|Connection timed out|Network is unreachable|Connection refused/i.test(stderr)) return "De server is niet bereikbaar. Controleer de URL en je internetverbinding.";
+  if (/already exists and is not an empty directory/.test(stderr)) return `The folder ${name} already exists and is not empty. Choose another folder.`;
+  if (/Host key verification failed/.test(stderr)) return "This server is not yet known on this computer. Clone once in your terminal to trust it, then try again.";
+  if (/Could not resolve host|Connection timed out|Network is unreachable|Connection refused/i.test(stderr)) return "The server is not reachable. Check the URL and your internet connection.";
   if (/Permission denied|Authentication failed|could not read Username|terminal prompts disabled|Repository not found|could not be found|does not appear to be a git repository|access denied|403/i.test(stderr))
-    return "Geen toegang tot deze repository. Controleer de URL, en of git op deze computer erbij kan met je SSH-sleutel of inloggegevens.";
-  return stderr.trim().split("\n").pop()?.replace(/^(fatal|error): /, "") || "Clonen mislukt.";
+    return "No access to this repository. Check the URL, and whether git on this computer can reach it with your SSH key or credentials.";
+  return stderr.trim().split("\n").pop()?.replace(/^(fatal|error): /, "") || "Clone failed.";
 }
 
 // Clones into parent/<name> with the user's own git access; git removes a half-made folder itself on failure.
 export async function cloneRepo(input: string, parent: string): Promise<string> {
   const url = repoUrl(input);
   const name = repoName(url);
-  if (!isAbsolute(parent)) throw new Error(`Geen volledige map: ${parent}`);
+  if (!isAbsolute(parent)) throw new Error(`Not a full folder path: ${parent}`);
   const dest = join(parent, name);
   // Decision 0062, no prompts: also not Git Credential Manager's window on Windows. A user's own core.sshCommand stays.
   const own = await exec("git", ["config", "core.sshCommand"], { cwd: parent }).then((r) => r.stdout.trim(), () => "");
@@ -261,7 +261,7 @@ export const prismaPath = /^(schema\.prisma|prisma\/([^/]+|schema\/[^/]+)\.prism
 
 // The files the data model comes from, as they are on another branch: Payload configs found with git grep, and Prisma schemas.
 export async function schemaFilesAt(root: string, ref: string): Promise<{ path: string; text: string }[]> {
-  if (ref.startsWith("-") || !(await git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).catch(() => ""))) throw new Error(`Onbekende branch: ${ref}`);
+  if (ref.startsWith("-") || !(await git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).catch(() => ""))) throw new Error(`Unknown branch: ${ref}`);
   const found = await git(root, ["-c", "core.quotePath=false", "grep", "-l", "-I", "-E", "CollectionConfig|GlobalConfig", ref, "--", "*.ts", "*.tsx", "*.js", "*.mjs"]).catch((e) => (e.code === 1 ? "" : Promise.reject(e)));
   const payload = found.split("\n").filter(Boolean).map((l) => l.slice(ref.length + 1));
   const prisma = (await git(root, ["-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", ref])).split("\n").filter((p) => prismaPath.test(p));

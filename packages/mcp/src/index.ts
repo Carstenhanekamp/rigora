@@ -202,9 +202,9 @@ export function formatGit(o: GitOverview, branch?: string, now = Date.now()): st
   return lines.join("\n");
 }
 
-const areaText: Record<IssueArea, string> = { structure: "Structuur", components: "Componenten", database: "Database", git: "Git", domains: "Domeinen", security: "Beveiliging", findability: "Vindbaarheid", memory: "Geheugen" };
+const areaText: Record<IssueArea, string> = { structure: "Structure", components: "Components", database: "Database", git: "Git", domains: "Domains", security: "Security", findability: "Findability", memory: "Memory" };
 
-const FIX = 120; // a fix in full only when one issue is listed; the Naar Claude prompt always has all of it
+const FIX = 120; // a fix in full only when one issue is listed; the Send to Claude prompt always has all of it
 // Counts, then one line per issue: severity, title, place, the screen it belongs to.
 export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored = false): string {
   const open = all.filter((i) => !i.ignored);
@@ -541,7 +541,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_workflow",
     {
       description:
-        "The workflow (Ontwerpen, Bouwen, Checken, Testen, Uitrollen) per running feature: without a feature, one line per feature with its branch, step and failing checks; with a feature (branch, plan path or title), its steps and the checklist of the current step, with the last lines of a failing check. Features come from the plans in .rigora/plans/.",
+        "The workflow (Design, Build, Check, Test, Ship) per running feature: without a feature, one line per feature with its branch, step and failing checks; with a feature (branch, plan path or title), its steps and the checklist of the current step, with the last lines of a failing check. Features come from the plans in .rigora/plans/.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         feature: z.string().optional().describe('Branch, plan path or part of the title, for example "feat/blog"'),
@@ -565,7 +565,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_task",
     {
       description:
-        'Tasks the user sent from Rigora with "Naar Claude". Without task: the open tasks, one line each. With task only: its full prompt. Report progress on the task you work on: start with steps (your plan, short), step with the number of finished steps, done (with pr URL or number and branch) or failed with the reason. If the answer says the task was stopped, stop working on it.',
+        'Tasks the user sent from Rigora with "Send to Claude". Without task: the open tasks, one line each. With task only: its full prompt. Report progress on the task you work on: start with steps (your plan, short), step with the number of finished steps, done (with pr URL or number and branch) or failed with the reason. If the answer says the task was stopped, stop working on it.',
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         task: z.string().optional().describe('Task id, for example "t3k9x"'),
@@ -625,7 +625,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_report_security_findings",
     {
       description:
-        "Report what a security audit found, so it shows on Rigora's Beveiliging screen and Issues page: after Claude Code's /security-review, the Cloudflare security-audit skill, or issues fetched from Aikido. Each report replaces that source's previous one; report an empty list when nothing was found. Never include secret values.",
+        "Report what a security audit found, so it shows on Rigora's Security screen and Issues page: after Claude Code's /security-review, the Cloudflare security-audit skill, or issues fetched from Aikido. Each report replaces that source's previous one; report an empty list when nothing was found. Never include secret values.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         source: z.enum(["security-review", "cloudflare-audit", "aikido"]),

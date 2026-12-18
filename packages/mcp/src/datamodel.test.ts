@@ -39,6 +39,6 @@ it.each(["", "site"])("reads Prisma from disk, compares with a branch through gi
   expect(formatDataModel({ tables: Array.from({ length: 70 }, (_, i) => ({ name: `t${i}`, kind: "model" as const, source: "prisma" as const, file: "schema.prisma", fields: [] })) }).split("\n")).toHaveLength(62);
   expect(text).toContain("pages  table only on staging (collections/Pages.ts)");
   expect(formatDataModel(model, "orders")).toContain("customer  relationship  → customers");
-  await expect(readDataModel(root, collections, "--output=x")).rejects.toThrow("Onbekende branch");
-  await expect(readDataModel(root, collections, "nope")).rejects.toThrow("Onbekende branch");
+  await expect(readDataModel(root, collections, "--output=x")).rejects.toThrow("Unknown branch");
+  await expect(readDataModel(root, collections, "nope")).rejects.toThrow("Unknown branch");
 });

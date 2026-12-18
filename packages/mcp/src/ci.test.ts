@@ -67,7 +67,7 @@ it("reads the state from the skills and never overwrites a file Rigora did not m
   expect(ci.state).toBe("missing");
   expect(ci.yaml?.match(/run: "pnpm run (\w+)"/g)).toEqual(['run: "pnpm run lint"', 'run: "pnpm run test"']);
 
-  await expect(writeCi(root, "main", "other text")).rejects.toThrow("intussen gewijzigd");
+  await expect(writeCi(root, "main", "other text")).rejects.toThrow("has changed");
   // A project in a subfolder of its repository: GitHub only reads the top folder, and a file of the repository itself stays.
   const repo = mkdtempSync(join(tmpdir(), "rigora-ci-repo-"));
   execFileSync("git", ["init", "-q"], { cwd: repo });
@@ -95,7 +95,7 @@ it("reads the state from the skills and never overwrites a file Rigora did not m
   writeFileSync(join(root, ".github", "workflows", "rigora.yml"), "name: mine\n");
   ci = await readCi(root);
   expect(ci.state).toBe("foreign");
-  await expect(writeCi(root, "main", ci.yaml!)).rejects.toThrow("niet door Rigora gemaakt");
+  await expect(writeCi(root, "main", ci.yaml!)).rejects.toThrow("not made by Rigora");
   expect(readFileSync(join(root, ".github", "workflows", "rigora.yml"), "utf8")).toBe("name: mine\n");
   writeFileSync(join(root, ".github", "workflows", "rigora.yml"), "# Made by Rigora, not really\nname: mine\n");
   expect((await readCi(root)).state).toBe("foreign");
@@ -107,7 +107,7 @@ it("reads the state from the skills and never overwrites a file Rigora did not m
     if (link !== ".github") mkdirSync(join(root, ".github"));
     symlinkSync(outside, join(root, link), "dir");
     ci = await readCi(root);
-    await expect(writeCi(root, "main", ci.yaml!)).rejects.toThrow("is een link");
+    await expect(writeCi(root, "main", ci.yaml!)).rejects.toThrow("is a link");
     expect(existsSync(join(outside, "rigora.yml"))).toBe(false);
   }
 });

@@ -33,7 +33,7 @@ describe("git", () => {
   it("reads branches, lanes and who made each commit", async () => {
     const { dir } = repo();
     const o = (await readGitOverview(dir))!;
-    expect(o).toMatchObject({ defaultBranch: "main", github: { state: "off", reason: "Geen remote" } });
+    expect(o).toMatchObject({ defaultBranch: "main", github: { state: "off", reason: "No remote" } });
     expect(o.branches.map((b) => [b.name, b.ahead, b.behind, b.current])).toEqual([
       ["main", 0, 0, true],
       ["feature/blog", 2, 0, false],
@@ -233,7 +233,7 @@ describe("git", () => {
     const { dir, git } = repo();
     git("remote", "add", "origin", "https://github.com/example/shop");
     const o = (await readGitOverview(dir, async () => Promise.reject(new Error("To get started with GitHub CLI, please run:  gh auth login"))))!;
-    expect(o.github).toEqual({ state: "off", reason: "Niet ingelogd bij gh" });
+    expect(o.github).toEqual({ state: "off", reason: "Not signed in to gh" });
   });
 });
 
@@ -286,9 +286,9 @@ describe("createBranch", () => {
 
   it("refuses bad names and existing branches", async () => {
     const { dir } = repo();
-    await expect(createBranch(dir, "bad name", "main")).rejects.toThrow("Geen geldige branchnaam");
-    await expect(createBranch(dir, "-f", "main")).rejects.toThrow("Geen geldige branchnaam");
-    await expect(createBranch(dir, "x", "--orphan")).rejects.toThrow("Geen geldige branchnaam");
+    await expect(createBranch(dir, "bad name", "main")).rejects.toThrow("Not a valid branch name");
+    await expect(createBranch(dir, "-f", "main")).rejects.toThrow("Not a valid branch name");
+    await expect(createBranch(dir, "x", "--orphan")).rejects.toThrow("Not a valid branch name");
     await expect(createBranch(dir, "feature/blog", "main")).rejects.toThrow(/already exists/);
   });
 });

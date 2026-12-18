@@ -7,16 +7,16 @@ import { call } from "./sidecar.ts";
 type Load = { state: "loading" } | { state: "ready"; structure: Structure } | { state: "error"; message: string };
 type View = "graph" | "list";
 
-const count = (n: number, one: string, many: string) => `${n.toLocaleString("nl-NL")} ${n === 1 ? one : many}`;
+const count = (n: number, one: string, many: string) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
 const routeKey = (r: StructureRoute) => `${r.kind}:${r.path}`;
 const counts = (s: Structure, pages: number, apis: number) => {
   const globals = s.collections.filter((c) => c.global).length;
   return [
     count(pages, "route", "routes"),
-    count(s.components.length, "component", "componenten"),
-    count(apis, "API-route", "API-routes"),
-    count(s.collections.length - globals, "Payload-collection", "Payload-collections"),
-    ...(globals ? [count(globals, "Payload-global", "Payload-globals")] : []),
+    count(s.components.length, "component", "components"),
+    count(apis, "API route", "API routes"),
+    count(s.collections.length - globals, "Payload collection", "Payload collections"),
+    ...(globals ? [count(globals, "Payload global", "Payload globals")] : []),
   ].join(" · ");
 };
 const listed = (s: Structure) => s.routes.filter((r) => r.kind !== "layout");
@@ -80,47 +80,47 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
   return (
     <>
       <TopBar
-        crumbs={[project.name, "Structuur"]}
+        crumbs={[project.name, "Structure"]}
         detail={structure && counts(structure, pages, all.length - pages)}
       >
         {routes.length > 0 && (
           <Segmented
-            label="Weergave"
+            label="View"
             value={view}
             onChange={setView}
             options={[
-              { id: "graph", label: "Graaf" },
-              { id: "list", label: "Lijst" },
+              { id: "graph", label: "Graph" },
+              { id: "list", label: "List" },
             ]}
           />
         )}
         {all.length > 0 && (
           <Button aria-pressed={!!changed} className={changed ? "bg-surface" : ""} onPress={toggleChanged}>
-            Alleen gewijzigd
+            Changed only
           </Button>
         )}
         {selected && (
           <Button variant="primary" onPress={() => ask("top")}>
-            {copied === "top" ? "Gekopieerd" : "Kopieer opdracht"}
+            {copied === "top" ? "Copied" : "Copy prompt"}
           </Button>
         )}
       </TopBar>
 
       {!selected ? (
-        <Panel title="Structuur">
+        <Panel title="Structure">
           {load.state === "loading" && <PanelSkeleton />}
           {load.state === "error" && (
-            <PanelState error title="Structuur kon niet worden gelezen" text={load.message}>
-              <Button onPress={fetchStructure}>Opnieuw</Button>
+            <PanelState error title="Could not read the structure" text={load.message}>
+              <Button onPress={fetchStructure}>Try again</Button>
             </PanelState>
           )}
           {load.state === "ready" &&
             (changed && all.length ? (
-              <PanelState title="Geen gewijzigde routes" text="Op deze branch en in je werkmap is geen route, layout of component veranderd.">
-                <Button onPress={toggleChanged}>Alle routes</Button>
+              <PanelState title="No changed routes" text="No route, layout or component changed on this branch or in your working folder.">
+                <Button onPress={toggleChanged}>All routes</Button>
               </PanelState>
             ) : (
-              <PanelState title="Geen routes gevonden" text="Rigora leest de Next.js app router in app/ of src/app/." />
+              <PanelState title="No routes found" text="Rigora reads the Next.js app router in app/ or src/app/." />
             ))}
         </Panel>
       ) : view === "list" ? (
@@ -177,10 +177,10 @@ function RouteTable({ routes, onSelect }: { routes: StructureRoute[]; onSelect: 
       <table className="w-full border-collapse text-left">
         <thead className="text-(length:--text-sm) text-fg-2">
           <tr className="h-9 border-b border-line [&>th]:px-3.5 [&>th]:font-medium">
-            <th>Pad</th>
-            <th>Soort</th>
-            <th>Bestand</th>
-            <th>Methoden</th>
+            <th>Path</th>
+            <th>Type</th>
+            <th>File</th>
+            <th>Methods</th>
           </tr>
         </thead>
         <tbody>
@@ -191,7 +191,7 @@ function RouteTable({ routes, onSelect }: { routes: StructureRoute[]; onSelect: 
                   {r.path}
                 </button>
               </td>
-              <td>{r.kind === "api" ? "API-route" : r.client ? "Pagina · client" : "Pagina · server"}</td>
+              <td>{r.kind === "api" ? "API route" : r.client ? "Page · client" : "Page · server"}</td>
               <td className={`${mono} text-fg-2`}>{r.file}</td>
               <td className={mono}>{(r.methods ?? []).join(" ")}</td>
             </tr>
@@ -215,7 +215,7 @@ type GraphNode = {
 // API view: the components that fetch it → the route → its collections.
 function graphOf(s: Structure, r: StructureRoute): { nodes: GraphNode[]; edges: [string, string][]; heads: string[] } {
   const comp = (key: string) => s.components.find((c) => `${c.file}#${c.name}` === key);
-  const usedIn = (c?: StructureComponent) => (!c?.usedIn.length ? "in geen pagina" : `gebruikt in ${count(c.usedIn.length, "pagina", "pagina's")}`);
+  const usedIn = (c?: StructureComponent) => (!c?.usedIn.length ? "in no page" : `used in ${count(c.usedIn.length, "page", "pages")}`);
   const compNode = (key: string): GraphNode => ({
     key: `c:${key}`,
     col: 1,
@@ -226,7 +226,7 @@ function graphOf(s: Structure, r: StructureRoute): { nodes: GraphNode[]; edges: 
   const colNode = (slug: string): GraphNode => {
     const c = s.collections.find((x) => x.slug === slug);
     const kind = c?.global ? "global" : "collection";
-    return { key: `col:${slug}`, col: 2, label: `Payload · ${slug}`, sub: c ? `${kind} · ${count(c.fields.length, "veld", "velden")}` : kind };
+    return { key: `col:${slug}`, col: 2, label: `Payload · ${slug}`, sub: c ? `${kind} · ${count(c.fields.length, "field", "fields")}` : kind };
   };
   const self: GraphNode = {
     key: routeKey(r),
@@ -240,7 +240,7 @@ function graphOf(s: Structure, r: StructureRoute): { nodes: GraphNode[]; edges: 
   if (r.kind === "api") {
     const callers = s.components.filter((c) => c.apis.includes(r.path)).map((c) => `${c.file}#${c.name}`);
     return {
-      heads: ["Aangeroepen door", "API-route", "Collections"],
+      heads: ["Called by", "API route", "Collections"],
       nodes: [...callers.map((k): GraphNode => ({ ...compNode(k), col: 0 })), { ...self, col: 1 }, ...r.collections.map(colNode)],
       edges: [...callers.map((k): [string, string] => [`c:${k}`, self.key]), ...r.collections.map((slug): [string, string] => [self.key, `col:${slug}`])],
     };
@@ -256,7 +256,7 @@ function graphOf(s: Structure, r: StructureRoute): { nodes: GraphNode[]; edges: 
     for (const k of viaApi.length ? viaApi : viaComp.length ? viaComp : [self.key]) edges.push([k, `col:${slug}`]);
   }
   return {
-    heads: ["Pagina", "Componenten", "Data en API"],
+    heads: ["Page", "Components", "Data and API"],
     nodes: [
       self,
       ...r.components.map(compNode),
@@ -304,7 +304,7 @@ function Graph({ structure, route, selected, onSelect }: { structure: Structure;
 
   return (
     <section
-      aria-label={`Graaf van ${route.path}`}
+      aria-label={`Graph of ${route.path}`}
       className="min-w-0 flex-1 overflow-auto rounded-(--radius-md) border border-line bg-surface"
       style={{
         backgroundImage: "radial-gradient(var(--line) 1px, transparent 1px)",
@@ -350,7 +350,7 @@ const promptFor = (project: string, { kicker, title, file, sections }: ReturnTyp
   [
     `${kicker} ${title} in ${project}${file ? ` (${file})` : ""}.`,
     ...sections.map(([head, body]) => `${head}: ${body.replaceAll("\n", ", ")}.`),
-    "Gebruik rigora_get_structure voor de rest van de structuur. Wat ik wil veranderen:",
+    "Use rigora_get_structure for the rest of the structure. What I want to change:",
   ].join("\n");
 
 function describe(s: Structure, route: StructureRoute, selected: string) {
@@ -358,7 +358,7 @@ function describe(s: Structure, route: StructureRoute, selected: string) {
   let title: string;
   let file: string | undefined;
   let sections: [string, string][];
-  const list = (items: string[]) => (items.length ? items.join("\n") : "geen");
+  const list = (items: string[]) => (items.length ? items.join("\n") : "none");
 
   if (selected.startsWith("c:")) {
     const c = s.components.find((x) => `c:${x.file}#${x.name}` === selected)!;
@@ -367,32 +367,32 @@ function describe(s: Structure, route: StructureRoute, selected: string) {
     file = c.file;
     sections = [
       ["Props", list(c.props)],
-      ["Gebruikt in", list(c.usedIn)],
-      ["Haalt data uit", list([...c.apis.map((p) => withCollections(s, p)), ...c.collections])],
+      ["Used in", list(c.usedIn)],
+      ["Gets data from", list([...c.apis.map((p) => withCollections(s, p)), ...c.collections])],
     ];
   } else if (selected.startsWith("col:")) {
     const slug = selected.slice(4);
     const c = s.collections.find((x) => x.slug === slug);
-    kicker = c?.global ? "Payload-global" : "Payload-collection";
+    kicker = c?.global ? "Payload global" : "Payload collection";
     title = slug;
     file = c?.file;
-    sections = [["Velden", c ? list(c.fields.map((f) => `${f.name}: ${f.type}`)) : "niet gevonden in de code"]];
+    sections = [["Fields", c ? list(c.fields.map((f) => `${f.name}: ${f.type}`)) : "not found in the code"]];
   } else {
     const r = selected.startsWith("api:") ? s.routes.find((x) => x.kind === "api" && `api:${x.path}` === selected)! : route;
-    kicker = r.kind === "api" ? "API-route" : "Pagina";
+    kicker = r.kind === "api" ? "API route" : "Page";
     title = r.path;
     file = r.file;
     sections =
       r.kind === "api"
         ? [
-            ["Methoden", list(r.methods ?? [])],
+            ["Methods", list(r.methods ?? [])],
             ["Collections", list(r.collections)],
-            ["Aangeroepen door", list(s.components.filter((c) => c.apis.includes(r.path)).map((c) => c.name))],
+            ["Called by", list(s.components.filter((c) => c.apis.includes(r.path)).map((c) => c.name))],
           ]
         : [
             ["Layouts", list(r.layouts)],
-            ["Componenten", list(r.components.map((k) => k.split("#")[1]))],
-            ["Data en API", list([...r.apis.map((p) => withCollections(s, p)), ...r.collections.filter((slug) => !viaApi(s, r.apis, slug))])],
+            ["Components", list(r.components.map((k) => k.split("#")[1]))],
+            ["Data and API", list([...r.apis.map((p) => withCollections(s, p)), ...r.collections.filter((slug) => !viaApi(s, r.apis, slug))])],
           ];
   }
   return { kicker, title, file, sections };
@@ -416,7 +416,7 @@ function Details({ structure, route, selected, projectPath, copied, onAsk }: { s
       <div className="mt-auto flex flex-wrap gap-2">
         {file && <Button onPress={() => openFile(projectPath, file).catch(console.error)}>Open in editor</Button>}
         <Button variant="primary" onPress={onAsk}>
-          {copied ? "Gekopieerd" : "Kopieer opdracht"}
+          {copied ? "Copied" : "Copy prompt"}
         </Button>
       </div>
     </aside>

@@ -34,8 +34,8 @@ describe("issues", () => {
   it("lists failing CI as errors and copies as warnings", () => {
     const issues = buildIssues([comp("Button", ["/", "/shop"], ["PrimaryButton"]), comp("PrimaryButton", ["/"], ["Button"], true)], git);
     expect(issues.map((i) => [i.severity, i.title, i.area, i.key])).toEqual([
-      ["error", "CI mislukt op feature/blog", "git", "git:ci-failed:feature/blog"],
-      ["warning", "PrimaryButton lijkt op Button", "components", "index:near-duplicate:components/PrimaryButton.tsx#PrimaryButton"],
+      ["error", "CI failed on feature/blog", "git", "git:ci-failed:feature/blog"],
+      ["warning", "PrimaryButton looks like Button", "components", "index:near-duplicate:components/PrimaryButton.tsx#PrimaryButton"],
     ]);
     expect(buildIssues(undefined, null)).toEqual([]);
   });
@@ -45,18 +45,18 @@ describe("issues", () => {
     const items = [item(".rigora/memory/0004-rybbit.md", "0004 Rybbit voor bezoekers"), item(".rigora/memory/0005-done.md", "0005: Done"), item(".rigora/plans/0001-x.md", "Plan 0001: X", "plan")];
     const texts = new Map(items.map((i) => [i.id, i.id.includes("done") ? "## Choice\nPayload" : "## Choice\n[NOG INVULLEN]"]));
     expect(buildIssues(undefined, null, [], [], [], { items, texts })).toEqual([
-      { key: "memory:unfilled:.rigora/memory/0004-rybbit.md", source: "memory", severity: "warning", title: "Besluit zonder reden: Rybbit voor bezoekers", place: { file: ".rigora/memory/0004-rybbit.md" }, area: "memory", at: 5 },
+      { key: "memory:unfilled:.rigora/memory/0004-rybbit.md", source: "memory", severity: "warning", title: "Decision without a reason: Rybbit voor bezoekers", place: { file: ".rigora/memory/0004-rybbit.md" }, area: "memory", at: 5 },
     ]);
   });
 
   it("makes one row per package version, with the version that fixes every leak", async () => {
-    const leak = (id: string, pkg: string, severity: "high" | "low", fix?: string): Finding => ({ key: `osv:${id}:${pkg}`, source: "osv", rule: id, title: `Lek ${id}`, severity, file: "package-lock.json", package: pkg, ...(fix ? { fix: `Werk x bij naar ${fix} of nieuwer.` } : {}) });
+    const leak = (id: string, pkg: string, severity: "high" | "low", fix?: string): Finding => ({ key: `osv:${id}:${pkg}`, source: "osv", rule: id, title: `Leak ${id}`, severity, file: "package-lock.json", package: pkg, ...(fix ? { fix: id === "f" ? `Werk x bij naar ${fix} of nieuwer.` : `Update x to ${fix} or newer.` } : {}) });
     const all = buildIssues([], { ...git, branches: [] }, [], [leak("a", "@p/db@3.9.0", "low", "3.9.1"), leak("b", "@p/db@3.9.0", "high", "3.10.0"), leak("c", "@p/db@3.9.0", "low", "3.9.2"), leak("d", "tar@7.5.1", "low"), leak("e", "tar@7.5.1", "low", "7.6.0"), leak("f", "tar@6.0.0", "low", "6.1.0")]);
     const rows = groupPackages(all);
     expect(rows.map((r) => [r.title, r.severity, r.package?.fix, r.leaks?.length])).toEqual([
-      ["@p/db 3.9.0 · 3 lekken", "error", "3.10.0", 3], // 3.10 is newer than 3.9
-      ["tar 7.5.1 · 2 lekken", "warning", undefined, 2], // one leak has no fix
-      ["tar 6.0.0 · 1 lek", "warning", "6.1.0", 1],
+      ["@p/db 3.9.0 · 3 vulnerabilities", "error", "3.10.0", 3], // 3.10 is newer than 3.9
+      ["tar 7.5.1 · 2 vulnerabilities", "warning", undefined, 2], // one leak has no fix
+      ["tar 6.0.0 · 1 vulnerability", "warning", "6.1.0", 1], // a saved scan from before plan 0064 has a Dutch sentence
     ]);
     const root = mkdtempSync(join(tmpdir(), "rigora-issues-"));
     await setIgnored(root, ["scanner:osv:a:@p/db@3.9.0", "scanner:osv:b:@p/db@3.9.0"], true);
@@ -88,7 +88,7 @@ describe("issues", () => {
     const conflict = '<<<<<<< HEAD\n[{"key":"a","at":1}]\n=======\n[]\n>>>>>>> other\n';
     writeFileSync(join(broken, ".rigora", "ignored.json"), conflict);
     expect(await readIgnored(broken)).toEqual([]);
-    await expect(setIgnored(broken, "z", true)).rejects.toThrow("kan niet worden gelezen");
+    await expect(setIgnored(broken, "z", true)).rejects.toThrow("cannot be read");
     expect(readFileSync(join(broken, ".rigora", "ignored.json"), "utf8")).toBe(conflict);
   });
 });

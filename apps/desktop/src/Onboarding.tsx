@@ -10,7 +10,8 @@ import { call } from "./sidecar.ts";
 // The project is opened with the app's own openProject, so the sidebar, index and pages follow it.
 export type Step = 1 | 2 | 3 | 4;
 
-const STEPS = ["Start", "Project", "AI-tools", "Indexeren"];
+const STEPS = ["Start", "Project", "AI tools", "Index"];
+const files = (n: number) => `${n.toLocaleString("en-GB")} ${n === 1 ? "file" : "files"}`;
 const mono = "font-(family-name:--font-mono)";
 const field = `h-(--size-input) w-full min-w-0 rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4 ${mono}`;
 const label = "mb-1.5 block text-(length:--text-ui) font-medium";
@@ -38,7 +39,7 @@ export function Onboarding({ start, state, index, onOpen, onDone }: { start: Ste
         </span>
         <span className="font-semibold">Rigora</span>
         <Button variant="ghost" className="ml-auto" onPress={onDone}>
-          Overslaan
+          Skip
         </Button>
       </header>
       <main className="flex min-h-0 flex-1 justify-center overflow-y-auto px-4 pt-4 pb-14">
@@ -56,18 +57,18 @@ export function Onboarding({ start, state, index, onOpen, onDone }: { start: Ste
           <div className="flex items-center justify-between">
             {step > 1 ? (
               <Button onPress={back}>
-                Terug
+                Back
               </Button>
             ) : (
               <span />
             )}
             {step < 4 ? (
               <Button variant="primary" isDisabled={step === 2 && !(picked && project)} onPress={next}>
-                Verder
+                Next
               </Button>
             ) : (
               <Button variant="primary" onPress={onDone}>
-                Naar het overzicht
+                Go to overview
               </Button>
             )}
           </div>
@@ -79,7 +80,7 @@ export function Onboarding({ start, state, index, onOpen, onDone }: { start: Ste
 
 function Stepper({ step }: { step: Step }) {
   return (
-    <ol aria-label={`Stap ${step} van 4`} className="m-0 flex list-none items-center justify-center gap-2 p-0 text-(length:--text-ui) text-fg-3">
+    <ol aria-label={`Step ${step} of 4`} className="m-0 flex list-none items-center justify-center gap-2 p-0 text-(length:--text-ui) text-fg-3">
       {STEPS.map((name, i) => {
         const n = i + 1;
         const done = n < step;
@@ -129,13 +130,13 @@ function Choice({ title, text, on, disabled, icon, badge }: { title: string; tex
 // Decision 0061: only Lokaal works; Zelf gehost waits for the server sync, Cloud is not in this repo.
 function StartStep() {
   return (
-    <Card title="Welkom bij Rigora" text="Kies hoe je werkt.">
+    <Card title="Welcome to Rigora" text="Choose how you work.">
       <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
         <li>
           <Choice
             on
-            title="Lokaal"
-            text="Alles blijft op deze computer. Geen account nodig."
+            title="Local"
+            text="Everything stays on this computer. No account needed."
             icon={
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="3" y="4" width="14" height="9.5" rx="1.5" />
@@ -147,9 +148,9 @@ function StartStep() {
         <li>
           <Choice
             disabled
-            badge="Binnenkort"
-            title="Zelf gehost"
-            text="Je eigen server op een VPS of homeserver. Voor teams: gedeeld geheugen en synchronisatie."
+            badge="Soon"
+            title="Self-hosted"
+            text="Your own server on a VPS or home server. For teams: shared memory and sync."
             icon={
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="2.5" y="3" width="15" height="6" rx="1.5" />
@@ -176,11 +177,11 @@ function ProjectStep({ state, picked, onOpen }: { state: State; picked: boolean;
   const ticket = useRef(0);
   useEffect(() => () => void ticket.current++, []);
   const pickFolder = async () => {
-    const path = await open({ directory: true, title: "Project openen" });
+    const path = await open({ directory: true, title: "Open project" });
     if (typeof path === "string") (ticket.current++, await onOpen(path));
   };
   const pickParent = async () => {
-    const path = await open({ directory: true, title: "Clonen naar" });
+    const path = await open({ directory: true, title: "Clone to" });
     if (typeof path === "string") setParent(path);
   };
   const clone = async () => {
@@ -197,25 +198,25 @@ function ProjectStep({ state, picked, onOpen }: { state: State; picked: boolean;
 
   const path = state.status === "ready" ? state.project.path : state.status === "none" ? undefined : state.path;
   return (
-    <Card title="Project toevoegen" text="Open een bestaande site of clone een repository.">
+    <Card title="Add project" text="Open an existing site or clone a repository.">
       <div>
         <Segmented
-          label="Bron"
+          label="Source"
           value={source}
           onChange={(s) => (ticket.current++, setSource(s), setFailed(undefined), setCloning(false))}
           options={[
-            { id: "map", label: "Map openen" },
-          { id: "repo", label: "Repository clonen" },
+            { id: "map", label: "Open folder" },
+          { id: "repo", label: "Clone repository" },
           ]}
         />
       </div>
       {source === "map" ? (
         <div>
-          <span className={label}>Map</span>
+          <span className={label}>Folder</span>
           <div className="flex gap-2">
-            <input readOnly aria-label="Map" value={picked && path ? path : ""} placeholder="Nog geen map gekozen" className={field} />
+            <input readOnly aria-label="Folder" value={picked && path ? path : ""} placeholder="No folder chosen yet" className={field} />
             <Button onPress={pickFolder}>
-              Kiezen…
+              Choose…
             </Button>
           </div>
         </div>
@@ -223,14 +224,14 @@ function ProjectStep({ state, picked, onOpen }: { state: State; picked: boolean;
         <>
           <label>
             <span className={label}>Repository</span>
-            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="github.com/eigenaar/repository" spellCheck={false} autoCapitalize="off" autoCorrect="off" className={field} />
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="github.com/owner/repository" spellCheck={false} autoCapitalize="off" autoCorrect="off" className={field} />
           </label>
           <div>
-            <span className={label}>Clonen naar</span>
+            <span className={label}>Clone to</span>
             <div className="flex gap-2">
-              <input readOnly aria-label="Clonen naar" value={parent ?? ""} placeholder="Nog geen map gekozen" className={field} />
+              <input readOnly aria-label="Clone to" value={parent ?? ""} placeholder="No folder chosen yet" className={field} />
               <Button onPress={pickParent}>
-                Kiezen…
+                Choose…
               </Button>
             </div>
           </div>
@@ -241,7 +242,7 @@ function ProjectStep({ state, picked, onOpen }: { state: State; picked: boolean;
               </span>
             )}
             <Button isDisabled={!url.trim() || !parent || cloning} onPress={clone}>
-              {cloning ? "Clonen…" : "Clonen"}
+              {cloning ? "Cloning…" : "Clone"}
             </Button>
           </div>
         </>
@@ -252,7 +253,7 @@ function ProjectStep({ state, picked, onOpen }: { state: State; picked: boolean;
 }
 
 function Found({ state }: { state: Exclude<State, { status: "none" }> }) {
-  if (state.status === "loading") return <div className="rounded-(--radius-md) bg-surface px-3 py-2.5 text-fg-2">Project lezen…</div>;
+  if (state.status === "loading") return <div className="rounded-(--radius-md) bg-surface px-3 py-2.5 text-fg-2">Reading project…</div>;
   if (state.status === "error")
     return (
       <div role="alert" className="rounded-(--radius-md) bg-surface px-3 py-2.5 text-error-fg">
@@ -261,9 +262,9 @@ function Found({ state }: { state: Exclude<State, { status: "none" }> }) {
     );
   const p = state.project;
   const rows: [string, string][] = [
-    [p.name, `${p.fileCount.toLocaleString("nl-NL")} bestanden`],
-    ...(p.framework === "nextjs" ? ([["Next.js", "gezien in package.json"]] as [string, string][]) : []),
-    ...(p.payload ? ([["Payload", "gezien in package.json"]] as [string, string][]) : []),
+    [p.name, files(p.fileCount)],
+    ...(p.framework === "nextjs" ? ([["Next.js", "found in package.json"]] as [string, string][]) : []),
+    ...(p.payload ? ([["Payload", "found in package.json"]] as [string, string][]) : []),
   ];
   return (
     <ul className="m-0 flex list-none flex-col gap-1.5 rounded-(--radius-md) bg-surface px-3 py-2.5">
@@ -286,16 +287,16 @@ function ToolsStep() {
   const mcp = load.state === "ready" ? load.mcp : undefined;
   const connected = mcp?.clients.filter((c) => c.state === "connected").length ?? 0;
   return (
-    <Card title="AI-tools koppelen" text="Rigora zet de MCP-server in de config van elke tool die je koppelt.">
+    <Card title="Connect AI tools" text="Rigora adds the MCP server to the config of each tool you connect.">
       {load.state === "loading" ? (
         <PanelSkeleton />
       ) : !mcp ? (
         <div className="flex items-center gap-3">
           <span role="alert" className="text-error-fg">
-            {load.state === "error" ? load.message : "MCP-instellingen konden niet worden gelezen"}
+            {load.state === "error" ? load.message : "Could not read the MCP settings"}
           </span>
           <Button className="ml-auto" onPress={() => (setLoad({ state: "loading" }), fetch())}>
-            Opnieuw
+            Try again
           </Button>
         </div>
       ) : (
@@ -307,11 +308,11 @@ function ToolsStep() {
                   {initials[c.id]}
                 </span>
                 <span className={`min-w-0 flex-1 font-semibold ${c.state === "missing" ? "text-fg-2" : ""}`}>{c.name}</span>
-                {c.state === "connected" ? <Badge tone="live">Verbonden</Badge> : <Badge>{c.state === "missing" ? "Niet gevonden" : "Gevonden"}</Badge>}
+                {c.state === "connected" ? <Badge tone="live">Connected</Badge> : <Badge>{c.state === "missing" ? "Not found" : "Found"}</Badge>}
                 <span className="w-[104px] text-right">
                   {c.state === "off" && (
                     <Button variant="primary" isDisabled={busy === c.id} onPress={() => act(c.id, "mcp.connect", { client: c.id })}>
-                      {busy === c.id ? "Verbinden…" : "Verbinden"}
+                      {busy === c.id ? "Connecting…" : "Connect"}
                     </Button>
                   )}
                 </span>
@@ -324,9 +325,9 @@ function ToolsStep() {
             </div>
           )}
           <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-            <span className="font-medium">Profiel</span>
-            <Segmented<McpProfile> label="Profiel" value={mcp.profile} onChange={(profile) => act("profile", "mcp.set", { profile })} options={(["design", "build", "ship"] as const).map((id) => ({ id, label: profileLabel[id] }))} />
-            <span className="ml-auto text-fg-2">{connected === 1 ? "1 tool gekoppeld" : `${connected} tools gekoppeld`}</span>
+            <span className="font-medium">Profile</span>
+            <Segmented<McpProfile> label="Profile" value={mcp.profile} onChange={(profile) => act("profile", "mcp.set", { profile })} options={(["design", "build", "ship"] as const).map((id) => ({ id, label: profileLabel[id] }))} />
+            <span className="ml-auto text-fg-2">{connected === 1 ? "1 tool connected" : `${connected} tools connected`}</span>
           </div>
         </>
       )}
@@ -339,12 +340,12 @@ function IndexStep({ state, index }: { state: State; index?: IndexStatus }) {
   const project = state.status === "ready" ? state.project : undefined;
   const ready = index?.state === "ready" ? index.summary : undefined;
   const rows: { name: string; meta: string; done: boolean; running: boolean }[] = [
-    { name: "Bestanden lezen", meta: ready ? `${ready.files.toLocaleString("nl-NL")} bestanden` : project ? "bezig" : "wacht", done: !!ready, running: !ready && !!project },
-    { name: "Routes en componenten", meta: ready ? `${ready.routes} routes · ${ready.components} componenten` : "wacht", done: !!ready, running: false },
-    ...(project?.payload ? [{ name: "Payload-collections", meta: ready ? `${ready.collections} collections` : "wacht", done: !!ready, running: false }] : []),
+    { name: "Reading files", meta: ready ? files(ready.files) : project ? "running" : "waiting", done: !!ready, running: !ready && !!project },
+    { name: "Routes and components", meta: ready ? `${ready.routes} ${ready.routes === 1 ? "route" : "routes"} · ${ready.components} ${ready.components === 1 ? "component" : "components"}` : "waiting", done: !!ready, running: false },
+    ...(project?.payload ? [{ name: "Payload collections", meta: ready ? `${ready.collections} ${ready.collections === 1 ? "collection" : "collections"}` : "waiting", done: !!ready, running: false }] : []),
   ];
   return (
-    <Card title="Project indexeren" text="Rigora leest je code één keer helemaal. Daarna houdt hij alleen wijzigingen bij.">
+    <Card title="Index project" text="Rigora reads all your code once. After that it only tracks changes.">
       {index?.state === "error" || state.status === "error" ? (
         <div role="alert" className="text-error-fg">
           {index?.state === "error" ? index.message : state.status === "error" ? state.message : ""}
@@ -352,10 +353,10 @@ function IndexStep({ state, index }: { state: State; index?: IndexStatus }) {
       ) : (
         <div>
           <div className="mb-2 flex justify-between">
-            <span className="font-medium">{ready ? "Klaar" : "Bezig…"}</span>
-            <span className="text-fg-2 tabular-nums">{ready ? `${ready.files.toLocaleString("nl-NL")} bestanden` : ""}</span>
+            <span className="font-medium">{ready ? "Done" : "Running…"}</span>
+            <span className="text-fg-2 tabular-nums">{ready ? files(ready.files) : ""}</span>
           </div>
-          <div role="progressbar" aria-label="Indexeren" aria-valuetext={ready ? "Klaar" : "Bezig"} className="h-1.5 overflow-hidden rounded-full bg-surface-hover">
+          <div role="progressbar" aria-label="Indexing" aria-valuetext={ready ? "Done" : "Running"} className="h-1.5 overflow-hidden rounded-full bg-surface-hover">
             <div className={`h-full rounded-full bg-fg ${ready ? "w-full" : "w-1/3 animate-pulse"}`} />
           </div>
         </div>

@@ -27,7 +27,7 @@ export async function refreshDomains(root: string, only?: string[], net: Net = l
   // Every lookup failed without an answer: this computer is offline, not every domain broken. Keep the last results.
   // A broken domain (dead name servers) fails the same way, so a well-known name decides.
   if (fresh.length && fresh.every((c) => c.dns.state === "error" && c.dns.error !== NO_RECORD) && !(await net.a("example.com").then((a) => a.length > 0, () => false)))
-    throw new Error("Geen antwoord van DNS; ben je offline? De vorige controle blijft staan.");
+    throw new Error("No answer from DNS; are you offline? The last check stays.");
   const merged = names.map((n) => fresh.find((c) => c.name === n) ?? checks.find((c) => c.name === n)).filter((c): c is DomainCheck => !!c);
   await writeJson(cacheFile(root), merged);
   return readDomains(root);
@@ -37,7 +37,7 @@ export const isStale = (o: DomainsOverview, now = Date.now()) => o.names.length 
 
 export async function setDomain(root: string, input: string, on: boolean): Promise<string> {
   const name = domainOf(input);
-  if (!name) throw new Error(`${input} is geen domeinnaam`);
+  if (!name) throw new Error(`${input} is not a domain name`);
   await updateConfig(root, "domains", (value) => {
     const names = namesOf(value).filter((n) => n !== name);
     return on ? [...names, name] : names;
@@ -50,7 +50,7 @@ const mark = { ok: "ok", warning: "warn", error: "FAIL", none: "–" } as const;
 
 // One line per domain, then the records to add.
 export function formatDomains(o: DomainsOverview, now = Date.now()): string {
-  if (!o.names.length) return "No domains yet. Add them in the app (Domeinen) or to .rigora/config.json under \"domains\".";
+  if (!o.names.length) return "No domains yet. Add them in the app (Domains) or to .rigora/config.json under \"domains\".";
   const width = Math.max(...o.names.map((n) => n.length)) + 2;
   const lines = o.names.map((n) => {
     const c = o.checks.find((x) => x.name === n);

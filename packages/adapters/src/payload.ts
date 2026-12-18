@@ -87,7 +87,7 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     try {
       return await http(`${base}/api${path}`, { ...init, redirect: "manual", signal: init.signal ?? AbortSignal.timeout(10_000) });
     } catch {
-      throw new PayloadError(local ? `Geen dev-server op ${base}` : `${base} antwoordt niet`, "offline");
+      throw new PayloadError(local ? `No dev server on ${base}` : `${base} does not answer`, "offline");
     }
   };
   const verify = async () => {
@@ -97,7 +97,7 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
     const missing = known && typeof known === "object" ? fields.filter((f) => !(f in known)) : [];
     const absent = await missingCollections((path) => send(path, { headers: JSON_HEADERS }), r.ok ? body : undefined, [...new Set([collection, ...(opts.collections ?? [])])]);
     if (missing.length || absent.length)
-      throw new PayloadError(`Op ${base} draait niet de Payload van dit project (geen collectie ${absent.length ? absent.join(", ") : `${collection}${missing.length ? ` met ${missing.join(", ")}` : ""}`})`, "api");
+      throw new PayloadError(`${base} is not running this project's Payload (no collection ${absent.length ? absent.join(", ") : `${collection}${missing.length ? ` with ${missing.join(", ")}` : ""}`})`, "api");
   };
   const key = createHash("sha256").update(JSON.stringify([base, secret?.email, secret?.password])).digest("hex");
   if (!sessionsOf.has(http)) sessionsOf.set(http, new Map());
@@ -113,13 +113,13 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
         const header = { Authorization: `users API-Key ${secret.apiKey}` };
         const r = await send("/users/me", { headers: { ...JSON_HEADERS, ...header } });
         const body: any = await r.json().catch(() => undefined);
-        if (!r.ok || !body?.user) throw new PayloadError("Payload accepteert deze API-sleutel niet", "auth");
+        if (!r.ok || !body?.user) throw new PayloadError("Payload does not accept this API key", "auth");
         return header;
       }
       if (!tokens.has(key)) {
         const r = await send("/users/login", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ email: secret.email, password: secret.password }) });
         const body: any = await r.json().catch(() => undefined);
-        if (!r.ok || typeof body?.token !== "string") throw new PayloadError(firstError(body) ?? `Inloggen bij Payload mislukt (${r.status})`, r.status === 404 ? "api" : "auth");
+        if (!r.ok || typeof body?.token !== "string") throw new PayloadError(firstError(body) ?? `Signing in to Payload failed (${r.status})`, r.status === 404 ? "api" : "auth");
         tokens.set(key, body.token);
       }
       return { Authorization: `JWT ${tokens.get(key)}` };
@@ -136,8 +136,8 @@ export function payloadApi(base: string, collection: string, secret?: PayloadSec
       return request(path, init, false);
     }
     const body: any = await r.json().catch(() => undefined);
-    if (r.status === 401 || r.status === 403) throw new PayloadError(firstError(body) ?? "Payload vraagt om in te loggen", "auth");
-    if (!r.ok || body === undefined) throw new PayloadError(firstError(body) ?? `Payload gaf ${r.status} op /api${path.split("?")[0]}`, "api", r.status, fieldErrors(body));
+    if (r.status === 401 || r.status === 403) throw new PayloadError(firstError(body) ?? "Payload asks you to sign in", "auth");
+    if (!r.ok || body === undefined) throw new PayloadError(firstError(body) ?? `Payload returned ${r.status} on /api${path.split("?")[0]}`, "api", r.status, fieldErrors(body));
     return body;
   };
   // Any of the project's collections, with the same login (the Content screen).

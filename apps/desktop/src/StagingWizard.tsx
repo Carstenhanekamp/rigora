@@ -15,7 +15,7 @@ const targets: { id: HostTarget; label: string }[] = [
   { id: "vps", label: "VPS" },
   { id: "amplify", label: "AWS Amplify" },
 ];
-const names = (list: string[]) => (list.length ? list.join(", ") : "geen");
+const names = (list: string[]) => (list.length ? list.join(", ") : "none");
 
 function Section({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
@@ -37,7 +37,7 @@ function StepMark({ state }: { state: Step["state"] }) {
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" strokeWidth="1.6" className={state === "done" ? "stroke-live-fg" : state === "error" ? "stroke-error-fg" : state === "manual" ? "stroke-warning-fg" : "stroke-fg-3"}>
         {state === "done" ? <path d="m3.5 8.5 3 3 6-7" /> : state === "error" ? <path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /> : state === "manual" ? <path d="M8 4v5M8 11.5v.5" /> : <path d="M4 8h8" />}
       </svg>
-      <span className="sr-only">{{ done: "gedaan", error: "mislukt", manual: "zelf doen", skipped: "overgeslagen" }[state]}</span>
+      <span className="sr-only">{{ done: "done", error: "failed", manual: "do it yourself", skipped: "skipped" }[state]}</span>
     </span>
   );
 }
@@ -81,14 +81,14 @@ export function StagingWizard({ isOpen, onClose, onDone }: { isOpen: boolean; on
   };
   const copyList = (p: Plan) =>
     navigator.clipboard
-      .writeText([`Overnemen van productie: ${names(p.env.plain)}`, `Nieuwe waarde voor staging: ${names(p.env.secret)}`, `Aparte staging-database: ${names(p.env.database)}`].join("\n"))
+      .writeText([`Copy from production: ${names(p.env.plain)}`, `New value for staging: ${names(p.env.secret)}`, `Separate staging database: ${names(p.env.database)}`].join("\n"))
       .then(
         () => (setCopied(true), setTimeout(() => setCopied(false), 1500)),
-        () => setProblem("Kopiëren lukte niet."),
+        () => setProblem("Copying did not work."),
       );
 
   return (
-    <Dialog title="Staging instellen" isOpen={isOpen} isBusy={busy} onClose={onClose}>
+    <Dialog title="Set up staging" isOpen={isOpen} isBusy={busy} onClose={onClose}>
       {problem && (
         <div role="alert" className="mt-2 text-(length:--text-sm) text-error-fg">
           {problem}
@@ -97,10 +97,10 @@ export function StagingWizard({ isOpen, onClose, onDone }: { isOpen: boolean; on
       {!plan ? (
         problem ? (
           <div className="flex justify-end border-t border-line pt-3.5">
-            <Button onPress={onClose}>Sluiten</Button>
+            <Button onPress={onClose}>Close</Button>
           </div>
         ) : (
-          <div className="py-6 text-fg-2">GitHub wordt gelezen…</div>
+          <div className="py-6 text-fg-2">Reading GitHub…</div>
         )
       ) : steps ? (
         <>
@@ -113,7 +113,7 @@ export function StagingWizard({ isOpen, onClose, onDone }: { isOpen: boolean; on
                   <div className="text-(length:--text-sm) text-fg-2">{s.detail}</div>
                   {s.id === "env" && plan.env.plain.length + plan.env.secret.length + plan.env.database.length > 0 && (
                     <Button className="mt-2" onPress={() => copyList(plan)}>
-                      {copied ? "Gekopieerd" : "Kopieer lijst"}
+                      {copied ? "Copied" : "Copy list"}
                     </Button>
                   )}
                 </div>
@@ -122,7 +122,7 @@ export function StagingWizard({ isOpen, onClose, onDone }: { isOpen: boolean; on
           </ul>
           <div className="flex justify-end border-t border-line pt-3.5">
             <Button variant="primary" onPress={onClose}>
-              Klaar
+              Done
             </Button>
           </div>
         </>
@@ -131,15 +131,15 @@ export function StagingWizard({ isOpen, onClose, onDone }: { isOpen: boolean; on
           <div className="mt-3">
             <Section n={1} title="Branch">
               <label htmlFor="stg-branch" className="sr-only">
-                Naam van de branch
+                Branch name
               </label>
               <input id="stg-branch" value={branch} onChange={(e) => setBranch(e.target.value)} spellCheck={false} autoCapitalize="off" className={field} />
               <div className="mt-1.5 text-(length:--text-sm) text-fg-2">
                 {plan.exists && branch.trim() === "staging" ? (
-                  "bestaat al op GitHub"
+                  "already exists on GitHub"
                 ) : (
                   <>
-                    vanaf <span className={mono}>{plan.defaultBranch}</span>
+                    from <span className={mono}>{plan.defaultBranch}</span>
                     {plan.sha && (
                       <>
                         {" "}
@@ -150,8 +150,8 @@ export function StagingWizard({ isOpen, onClose, onDone }: { isOpen: boolean; on
                 )}
               </div>
             </Section>
-            <Section n={2} title="Hostingdoel">
-              <div role="radiogroup" aria-label="Hostingdoel" className="flex flex-col gap-1">
+            <Section n={2} title="Hosting target">
+              <div role="radiogroup" aria-label="Hosting target" className="flex flex-col gap-1">
                 {targets.map((t) => (
                   <label key={t.id} className={`flex cursor-pointer items-center gap-2.5 rounded-(--radius-sm) border px-2.5 py-2 ${target === t.id ? "border-line bg-surface-hover" : "border-transparent"}`}>
                     <input type="radio" name="stg-target" checked={target === t.id} onChange={() => setTarget(t.id)} className="accent-fg" />
@@ -160,45 +160,45 @@ export function StagingWizard({ isOpen, onClose, onDone }: { isOpen: boolean; on
                 ))}
               </div>
               <label htmlFor="stg-url" className="mt-2.5 mb-1 block text-(length:--text-sm) text-fg-2">
-                Adres van staging
+                Staging address
               </label>
-              <input id="stg-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://staging.voorbeeld.nl" spellCheck={false} autoCapitalize="off" className={field} />
+              <input id="stg-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://staging.example.com" spellCheck={false} autoCapitalize="off" className={field} />
             </Section>
-            <Section n={3} title="Omgeving">
+            <Section n={3} title="Environment">
               {plan.env.example ? (
                 <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-(length:--text-sm)">
-                  <dt className="text-fg-2">Overnemen</dt>
+                  <dt className="text-fg-2">Copy from production</dt>
                   <dd className={`m-0 ${mono}`}>{names(plan.env.plain)}</dd>
-                  <dt className="text-fg-2">Nieuwe geheimen</dt>
+                  <dt className="text-fg-2">New secrets</dt>
                   <dd className={`m-0 ${mono}`}>{names(plan.env.secret)}</dd>
-                  <dt className="text-fg-2">Aparte database</dt>
+                  <dt className="text-fg-2">Separate database</dt>
                   <dd className={`m-0 ${mono}`}>{names(plan.env.database)}</dd>
                 </dl>
               ) : (
-                <div className="text-(length:--text-sm) text-fg-2">Geen .env.example</div>
+                <div className="text-(length:--text-sm) text-fg-2">No .env.example</div>
               )}
             </Section>
-            <Section n={4} title="Bescherming">
+            <Section n={4} title="Protection">
               <label className="flex cursor-pointer items-center gap-2.5 py-1">
                 <input type="checkbox" checked={protect} onChange={(e) => setProtect(e.target.checked)} className="size-4 accent-fg" />
                 <span>
-                  <span className={mono}>{plan.defaultBranch}</span> beschermen
+                  Protect <span className={mono}>{plan.defaultBranch}</span>
                 </span>
               </label>
               {protect && (
                 <>
                   <ul className="m-0 mt-1 mb-1.5 list-disc pl-12 text-(length:--text-sm) text-fg-2">
-                    <li>alleen via een pull request</li>
-                    <li>{plan.checks.length ? <>groene checks: <span className={mono}>{plan.checks.join(", ")}</span>, en bijgewerkt met {plan.defaultBranch}</> : "geen checks gevonden om te eisen"}</li>
-                    <li>geen force-push, niet verwijderen</li>
-                    <li>geldt ook voor beheerders</li>
-                    {plan.protected && <li>vervangt de huidige bescherming</li>}
+                    <li>only through a pull request</li>
+                    <li>{plan.checks.length ? <>green checks: <span className={mono}>{plan.checks.join(", ")}</span>, and up to date with {plan.defaultBranch}</> : "no checks found to require"}</li>
+                    <li>no force-push, no deleting</li>
+                    <li>applies to admins too</li>
+                    {plan.protected && <li>replaces the current protection</li>}
                   </ul>
                   <label className="flex cursor-pointer items-center gap-2.5 py-1 pl-6">
                     <input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} className="size-4 accent-fg" />
                     <span>
-                      Eén goedkeurende review verplicht
-                      <span className="block text-(length:--text-sm) text-fg-2">vraagt een tweede persoon; je eigen PR goedkeuren kan niet</span>
+                      One approving review required
+                      <span className="block text-(length:--text-sm) text-fg-2">needs a second person; you cannot approve your own PR</span>
                     </span>
                   </label>
                 </>
@@ -207,10 +207,10 @@ export function StagingWizard({ isOpen, onClose, onDone }: { isOpen: boolean; on
           </div>
           <div className="flex justify-end gap-2 border-t border-line pt-3.5">
             <Button isDisabled={busy} onPress={onClose}>
-              Annuleren
+              Cancel
             </Button>
             <Button variant="primary" isDisabled={busy || !branch.trim() || branch.trim() === plan.defaultBranch || (!!url.trim() && !/^https?:\/\/\S+$/.test(url.trim()))} onPress={apply}>
-              {busy ? "Instellen…" : "Instellen"}
+              {busy ? "Setting up…" : "Set up"}
             </Button>
           </div>
         </>

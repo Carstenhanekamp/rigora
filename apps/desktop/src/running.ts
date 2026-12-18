@@ -28,4 +28,4 @@ export function useBusy(id: string, onDone: (error?: string) => void): boolean {
   return busy;
 }
 
-export const runningText = (since: number, now: number) => (now - since < 60_000 ? "bezig" : `${Math.floor((now - since) / 60_000)} min`);
+export const runningText = (since: number, now: number) => (now - since < 60_000 ? "running" : `${Math.floor((now - since) / 60_000)} min`);

@@ -7,7 +7,7 @@ import type { Secret } from "./Blog.tsx";
 // and staging at their https address from Hosting. One login per place, kept in the OS keychain.
 
 export type Target = { id: ContentTarget; url: string };
-export const targetLabel: Record<ContentTarget, string> = { local: "Lokaal", production: "Productie", staging: "Staging" };
+export const targetLabel: Record<ContentTarget, string> = { local: "Local", production: "Production", staging: "Staging" };
 // The place last chosen on either screen, per project, so Inloggen on Database opens Content on the same place.
 const places = new Map<string, ContentTarget>();
 export const placeOf = (project: Project): ContentTarget => places.get(project.path) ?? "local";
@@ -37,6 +37,6 @@ export async function storedLogin(project: Project, t: Target): Promise<{ secret
       return {}; // not ours: sign in again
     }
   } catch (e) {
-    return { keychain: `Sleutelhanger niet bereikbaar: ${String(e)}` };
+    return { keychain: `Keychain not reachable: ${String(e)}` };
   }
 }

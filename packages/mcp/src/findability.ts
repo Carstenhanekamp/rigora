@@ -1,4 +1,4 @@
-import { AI_PROVIDERS, askAi, BING_DAYS, BING_ERRORS, BING_KEY, bingStats, crawlSite, domainOf, judgeAnswer, liveWeb, type Web } from "@rigora/adapters";
+import { AI_PROVIDERS, askAi, BING_DAYS, BING_KEY, bingStats, crawlSite, domainOf, judgeAnswer, liveWeb, type Web } from "@rigora/adapters";
 import { buildReport, withKeywords, type SourceOf } from "@rigora/checks";
 import { readConfig, updateConfig, writeJson } from "@rigora/core";
 import { cacheDir, matchesRoute } from "@rigora/index";
@@ -42,15 +42,15 @@ const READ_AT_MOST = 50; // a long hand-edited list is cut before any parsing
 
 // For saving: every entry must be a site, and at most MAX_SITES remain after duplicates go.
 export function cleanSites(input: unknown): string[] {
-  if (!Array.isArray(input)) throw new Error("Geen lijst met sites");
-  if (input.length > READ_AT_MOST) throw new Error(`Hoogstens ${MAX_SITES} sites`);
+  if (!Array.isArray(input)) throw new Error("Not a list of sites");
+  if (input.length > READ_AT_MOST) throw new Error(`At most ${MAX_SITES} sites`);
   const sites = input.map((x) => {
     const url = typeof x === "string" ? siteUrlOf(x) : undefined;
-    if (!url) throw new Error(`${String(x)} is geen adres van een site (https://…)`);
+    if (!url) throw new Error(`${String(x)} is not the address of a site (https://…)`);
     return url;
   });
   const unique = dedupe(sites);
-  if (unique.length > MAX_SITES) throw new Error(`Hoogstens ${MAX_SITES} sites`);
+  if (unique.length > MAX_SITES) throw new Error(`At most ${MAX_SITES} sites`);
   return unique;
 }
 
@@ -82,11 +82,11 @@ async function readKeywords(root: string, site: string): Promise<Record<string, 
 export async function setKeyword(root: string, site: unknown, path: unknown, keyword: unknown): Promise<FindabilityOverview> {
   const { sites } = await readFindability(root);
   const target = typeof site === "string" && site ? pickSite(sites, site) : sites[0];
-  if (!target) throw new Error("Geen site");
-  if (typeof path !== "string" || !path.startsWith("/") || path.length > 500) throw new Error("Geen pad van een pagina");
-  if (typeof keyword !== "string") throw new Error("Geen zoekterm");
+  if (!target) throw new Error("No site");
+  if (typeof path !== "string" || !path.startsWith("/") || path.length > 500) throw new Error("Not the path of a page");
+  if (typeof keyword !== "string") throw new Error("No keyword");
   const kw = keyword.trim().replace(/\s+/g, " ");
-  if (kw.length > MAX_KEYWORD) throw new Error(`Een zoekterm is hoogstens ${MAX_KEYWORD} tekens`);
+  if (kw.length > MAX_KEYWORD) throw new Error(`A keyword is at most ${MAX_KEYWORD} characters`);
   await updateConfig(root, "findability", (old) => {
     const f = isRecord(old) ? old : {};
     const all = isRecord(f.keywords) ? f.keywords : {};
@@ -98,7 +98,7 @@ export async function setKeyword(root: string, site: unknown, path: unknown, key
   return readFindability(root, target);
 }
 
-// The production address from Hosting; without it, the domains from Domeinen in order (at most 5).
+// The production address from Hosting; without it, the domains from Domains in order (at most 5).
 export async function sitesOf(root: string): Promise<{ production?: string; domains: string[] }> {
   const prod = (await readEnvironments(root).catch(() => [])).find((e) => e.kind === "production" && e.url && isUrl(e.url))?.url;
   if (prod) return { production: new URL(prod).origin, domains: [] };
@@ -144,15 +144,15 @@ const readAiTest = (root: string, site: string) =>
 
 // For saving: text of at most 200 characters each, at most 10 after empty ones and duplicates go.
 export function cleanQuestions(input: unknown): string[] {
-  if (!Array.isArray(input) || input.length > READ_AT_MOST) throw new Error("Geen lijst met vragen");
+  if (!Array.isArray(input) || input.length > READ_AT_MOST) throw new Error("Not a list of questions");
   const out: string[] = [];
   for (const x of input) {
-    if (typeof x !== "string") throw new Error("Een vraag is tekst");
+    if (typeof x !== "string") throw new Error("A question is text");
     const q = cleanQuestion(x);
-    if (q.length > MAX_QUESTION) throw new Error(`Een vraag is hoogstens ${MAX_QUESTION} tekens`);
+    if (q.length > MAX_QUESTION) throw new Error(`A question is at most ${MAX_QUESTION} characters`);
     if (q && !out.some((o) => o.toLowerCase() === q.toLowerCase())) out.push(q);
   }
-  if (out.length > MAX_QUESTIONS) throw new Error(`Hoogstens ${MAX_QUESTIONS} testvragen`);
+  if (out.length > MAX_QUESTIONS) throw new Error(`At most ${MAX_QUESTIONS} test questions`);
   return out;
 }
 
@@ -168,7 +168,7 @@ async function readQuestions(root: string, site: string): Promise<string[]> {
 const targetOf = async (root: string, site: unknown) => {
   const { sites } = await readFindability(root);
   const target = typeof site === "string" && site ? pickSite(sites, site) : sites[0];
-  if (!target) throw new Error("Geen site");
+  if (!target) throw new Error("No site");
   return target;
 };
 
@@ -193,12 +193,12 @@ const isKey = (k: unknown): k is string => typeof k === "string" && /^[\x21-\x7e
 export async function testAi(root: string, site: unknown, keys: unknown, limit: unknown, onProgress?: (p: { site: string; done: number; total: number }) => void, ask: AskAi = askAi): Promise<FindabilityOverview> {
   const target = await targetOf(root, site);
   const questions = await readQuestions(root, target);
-  if (!questions.length) throw new Error("Geen testvragen");
+  if (!questions.length) throw new Error("No test questions");
   const k: Record<string, unknown> = isRecord(keys) ? keys : {};
   const providers = AI_PROVIDERS.filter((p) => isKey(k[p]));
-  if (!providers.length) throw new Error("Geen sleutels voor AI-modellen");
+  if (!providers.length) throw new Error("No keys for AI models");
   const lock = `${root}\n${target}`;
-  if (running.has(lock)) throw new Error("De test loopt al");
+  if (running.has(lock)) throw new Error("The test is already running");
   running.add(lock);
   try {
     const jobs = questions.flatMap((question, qi) => providers.map((provider, pi) => ({ question, qi, provider, pi })));
@@ -212,7 +212,7 @@ export async function testAi(root: string, site: unknown, keys: unknown, limit: 
         const a = await ask(provider, key, question);
         return { provider, ...judgeAnswer(target, a.text, a.hosts) };
       } catch (e) {
-        return { provider, error: String((e as Error)?.message ?? e).split(key).join("…").slice(0, 120) || "Mislukt" };
+        return { provider, error: String((e as Error)?.message ?? e).split(key).join("…").slice(0, 120) || "Failed" };
       }
     };
     const worker = async () => {
@@ -234,7 +234,7 @@ export async function testAi(root: string, site: unknown, keys: unknown, limit: 
 export function pickSite(sites: string[], site: string): string {
   const want = siteUrlOf(site);
   const hit = want && sites.find((s) => bare(new URL(s).hostname) === bare(new URL(want).hostname));
-  if (!hit) throw new Error(`${site} is geen van de sites: ${sites.join(", ") || "geen"}`);
+  if (!hit) throw new Error(`${site} is none of the sites: ${sites.join(", ") || "none"}`);
   return hit;
 }
 
@@ -317,10 +317,10 @@ export type BingLine = BingStats | { state: "error"; message: string } | undefin
 const bingText = (b: BingLine) =>
   !b
     ? process.platform === "win32"
-      ? "Bing: not available in rigora mcp on Windows (it cannot read the keychain there); see the Vindbaarheid screen."
-      : "Bing: no API key on this computer (set it in Rigora's Instellingen)."
+      ? "Bing: not available in rigora mcp on Windows (it cannot read the keychain there); see the Findability screen."
+      : "Bing: no API key on this computer (set it in Rigora's Settings)."
     : b.state === "error"
-      ? `Bing: ${BING_ERRORS[b.message] ?? b.message}.`
+      ? `Bing: ${b.message}.`
       : b.state === "unverified"
         ? `Bing: ${new URL(b.site).host} is not verified in Bing Webmaster Tools with this key.`
         : `Bing, last ${BING_DAYS} days: ${b.clicks} clicks, ${b.impressions} impressions${b.queries.length ? ` · top queries: ${b.queries.slice(0, 3).map((q) => `${q.value} (${q.clicks})`).join(", ")}` : ""}`;
@@ -360,7 +360,7 @@ function siteLines(o: FindabilityOverview, all: FindabilityReport[], now: number
 
 // A summary line, then one line per problem; with a page, that page's rules. all: the reports of every site.
 export function formatFindability(o: FindabilityOverview, page?: string, now = Date.now(), all: FindabilityReport[] = [], bing?: BingLine): string {
-  if (!o.site) return "No site address. Choose the sites on the Vindbaarheid screen, or add the production URL on Hosting or a domain on Domeinen.";
+  if (!o.site) return "No site address. Choose the sites on the Findability screen, or add the production URL on Hosting or a domain on Domains.";
   const r = o.report;
   if (!r) return [...siteLines(o, all, now), `${o.site} has not been crawled yet; call with fresh.`].join("\n");
   if (page) {

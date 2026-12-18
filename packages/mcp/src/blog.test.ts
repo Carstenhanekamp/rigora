@@ -96,13 +96,13 @@ it("never sends a login to anything but this project's Payload on localhost", as
 
   // Another app on the port: its /api/access has no posts collection with the expected fields.
   const other = fakePayload({ collections: { posts: { fields: { name: {} } } } });
-  await expect(readBlog(project(), collections, secret, other.http)).rejects.toThrow("draait niet de Payload van dit project (geen collectie posts met title, content)");
+  await expect(readBlog(project(), collections, secret, other.http)).rejects.toThrow("is not running this project's Payload (no collection posts with title, content)");
   expect(other.calls.map((c) => new URL(c.url).pathname)).toEqual(["/api/access"]);
 });
 
 it("checks an API key before it counts as signed in", async () => {
   const { http } = fakePayload();
-  expect(await readBlog(project(), collections, { apiKey: "wrong" }, http)).toMatchObject({ state: "login", message: "Payload accepteert deze API-sleutel niet" });
+  expect(await readBlog(project(), collections, { apiKey: "wrong" }, http)).toMatchObject({ state: "login", message: "Payload does not accept this API key" });
   expect(await readBlog(project(), collections, { apiKey: "key-1" }, http)).toMatchObject({ state: "ready", signedIn: true });
 });
 
@@ -112,11 +112,11 @@ it("reads a post as Markdown with checks, saves a draft and publishes only on re
   const post = await readPost(root, collections, "12", secret, http);
   expect(post.fields).toMatchObject({ title: "Facturen automatisch versturen", slug: "facturen-automatisch-versturen", description: "" });
   expect(post.fields.body).toContain("<!-- upload 1 -->");
-  expect(post.checks.find((c) => c.text === "Meta-description 53 tekens")).toMatchObject({ state: "ok" }); // falls back to the excerpt
+  expect(post.checks.find((c) => c.text === "Meta description 53 characters")).toMatchObject({ state: "ok" }); // falls back to the excerpt
   expect(formatPost(post).split("\n")[0]).toBe("Facturen automatisch versturen · draft · facturen-automatisch-versturen · updatedAt 2026-12-12T16:42:00.000Z");
 
   const fields = { ...post.fields, title: "Facturen vanzelf versturen", description: "Hoe een klantportaal facturen verstuurt, herinnert en afboekt, en wat je zelf regelt.", body: post.fields.body.replace("Een factuur", "Elke factuur") };
-  await expect(savePost(root, collections, "12", { fields, base: "2026-01-01T00:00:00.000Z", publish: false }, secret, http)).rejects.toThrow("intussen gewijzigd");
+  await expect(savePost(root, collections, "12", { fields, base: "2026-01-01T00:00:00.000Z", publish: false }, secret, http)).rejects.toThrow("has changed");
 
   const saved = await savePost(root, collections, "12", { fields, base: post.updatedAt, publish: false }, secret, http);
   const patch = calls.find((c) => c.method === "PATCH")!;
@@ -144,7 +144,7 @@ it("scores a post on the board's SEO and GEO checks", () => {
   expect(good.filter((c) => c.state !== "ok")).toEqual([]);
   expect(blogScore(good, "seo")).toBe(100);
   const bad = blogChecks({ title: "Kort", body: "# Titel\n\nTekst" });
-  expect(bad.find((c) => c.text === "Meta-description ontbreekt")).toMatchObject({ state: "bad" });
+  expect(bad.find((c) => c.text === "Meta description missing")).toMatchObject({ state: "bad" });
   expect(blogScore(bad, "seo")).toBe(100 - 7 - 18 - 18 - 7);
 });
 
@@ -182,10 +182,10 @@ it("creates a new post only as a draft, from a template, with a real title and a
   expect(post.body).toMatchObject({ _status: "draft", title: "Hoe verstuur je facturen?", slug: "hoe-verstuur-je-facturen-2", excerpt: expect.any(String), meta: { description: expect.any(String) } });
   expect(post.body.content.root.children.map((n: { type: string }) => n.type)).toContain("list");
   expect(formatDraftSaved(made, [], true)).toBe("Created draft: hoe-verstuur-je-facturen-2 · id 13 · updatedAt 2026-12-14T09:00:00.000Z (pass as base next time). Publishing needs a click on Rigora's Blog screen.");
-  await expect(createDraft(root, collections, { template: "nope" }, secret, http)).rejects.toThrow("Geen sjabloon nope");
-  await expect(createDraft(root, collections, { template: "how-to" }, secret, http)).rejects.toThrow("eigen titel"); // "Hoe … je …?" is an example
-  await expect(createDraft(root, collections, { template: "how-to", title: "Wat is {onderwerp}" }, secret, http)).rejects.toThrow("eigen titel");
-  await expect(createDraft(root, collections, { template: "how-to", title: "Echt", slug: "{wie}-{title}" }, secret, http)).rejects.toThrow("slugpatroon");
+  await expect(createDraft(root, collections, { template: "nope" }, secret, http)).rejects.toThrow("No template nope");
+  await expect(createDraft(root, collections, { template: "how-to" }, secret, http)).rejects.toThrow("title of its own"); // "How do you …?" is an example
+  await expect(createDraft(root, collections, { template: "how-to", title: "Wat is {onderwerp}" }, secret, http)).rejects.toThrow("title of its own");
+  await expect(createDraft(root, collections, { template: "how-to", title: "Echt", slug: "{wie}-{title}" }, secret, http)).rejects.toThrow("slug pattern");
 });
 
 it("never creates or saves where Payload reports no drafts, even when the collection file mentions them", async () => {
@@ -193,20 +193,20 @@ it("never creates or saves where Payload reports no drafts, even when the collec
   mkdirSync(join(root, "collections"));
   writeFileSync(join(root, "collections", "Posts.ts"), "// versions: { drafts: true } comes later\nexport const Posts = { slug: 'posts', fields: [] };");
   const live = fakePayload(accessWithoutDrafts(), { docs: [] });
-  await expect(createDraft(root, collections, { template: "artikel", title: "Iets" }, secret, live.http)).rejects.toThrow("geen concepten");
+  await expect(createDraft(root, collections, { template: "artikel", title: "Iets" }, secret, live.http)).rejects.toThrow("no drafts");
   expect(live.calls.some((c) => c.method === "POST" && c.url.includes("/api/posts"))).toBe(false);
   expect(await readBlog(root, collections, secret, live.http)).toMatchObject({ state: "ready", drafts: false }); // no Nieuwe post on the screen
 
   const plain = fakePayload(accessWithoutDrafts());
   const before = await readPost(root, collections, "12", secret, plain.http);
-  await expect(saveDraft(root, collections, "12", { base: before.updatedAt, title: "Anders" }, secret, plain.http)).rejects.toThrow("geen concepten");
-  await expect(savePost(root, collections, "12", { fields: { ...before.fields, title: "Anders" }, base: before.updatedAt, publish: false }, secret, plain.http)).rejects.toThrow("geen concepten");
+  await expect(saveDraft(root, collections, "12", { base: before.updatedAt, title: "Anders" }, secret, plain.http)).rejects.toThrow("no drafts");
+  await expect(savePost(root, collections, "12", { fields: { ...before.fields, title: "Anders" }, base: before.updatedAt, publish: false }, secret, plain.http)).rejects.toThrow("no drafts");
   expect(plain.calls.some((c) => c.method === "PATCH")).toBe(false);
   expect(await blogDraftAnswer(root, collections, { post: "facturen-automatisch-versturen", base: before.updatedAt, title: "Anders" }, secret, plain.http)).toMatch(/^posts has no drafts/);
 
   // Payload answers a create without draft status: say so, never claim success.
   const odd = fakePayload(undefined, undefined, ({ _status, ...rest }) => rest);
-  await expect(createDraft(root, collections, { template: "artikel", title: "Iets" }, secret, odd.http)).rejects.toThrow("niet als concept");
+  await expect(createDraft(root, collections, { template: "artikel", title: "Iets" }, secret, odd.http)).rejects.toThrow("as a draft");
 });
 
 it("answers every rigora_blog_draft branch in one line", async () => {
@@ -228,7 +228,7 @@ it("lets an AI save a draft version, never publish, and only with the current ba
   const root = project();
   const { http, calls } = fakePayload();
   const before = await readPost(root, collections, "12", secret, http);
-  await expect(saveDraft(root, collections, "12", { base: "2026-01-01T00:00:00.000Z", title: "Anders" }, secret, http)).rejects.toThrow("intussen gewijzigd");
+  await expect(saveDraft(root, collections, "12", { base: "2026-01-01T00:00:00.000Z", title: "Anders" }, secret, http)).rejects.toThrow("has changed");
   const { post, changed } = await saveDraft(root, collections, "12", { base: before.updatedAt, description: "Een nieuwe meta-description van ruim vijftig tekens voor de zoekmachine." }, secret, http);
   expect(changed).toEqual(["description"]);
   const patch = calls.filter((c) => c.method === "PATCH").at(-1)!;
@@ -237,7 +237,7 @@ it("lets an AI save a draft version, never publish, and only with the current ba
   expect(patch.body._status).toBe("draft");
   expect(formatDraftSaved(post, changed)).toMatch(/^Saved draft \(description\): facturen-automatisch-versturen · id 12 · updatedAt 2026-12-13T10:00:00.000Z/);
   expect((await saveDraft(root, collections, "12", { base: post.updatedAt }, secret, http)).changed).toEqual([]);
-  await expect(saveDraft(root, collections, "12", { base: post.updatedAt, body: "tekst <!-- upload 1 -->" }, secret, http)).rejects.toThrow("op een eigen regel");
+  await expect(saveDraft(root, collections, "12", { base: post.updatedAt, body: "tekst <!-- upload 1 -->" }, secret, http)).rejects.toThrow("on a line of its own");
 });
 
 it("reads the Blog screen's login from the keychain for MCP", async () => {
@@ -259,7 +259,7 @@ it("cleans post text that goes into answers", () => {
 it("reads and saves posts on production, only at the address the login was given for", async () => {
   const root = project();
   const live = { id: "production", url: "https://www.example.com" } as const;
-  await expect(readBlog(root, collections, secret, fakePayload().http, live)).rejects.toThrow("Geen productie-adres");
+  await expect(readBlog(root, collections, secret, fakePayload().http, live)).rejects.toThrow("No production address");
   mkdirSync(join(root, ".rigora"));
   writeFileSync(join(root, ".rigora", "config.json"), JSON.stringify({ environments: [{ kind: "production", target: "vps", url: live.url }] }));
   // A visitor sees the collections of a hosted Payload, not the fields of a closed one.
@@ -271,11 +271,11 @@ it("reads and saves posts on production, only at the address the login was given
   expect(calls.at(-1)).toMatchObject({ method: "PATCH", body: { title: "Live titel", _status: "published" } });
 
   const moved = fakePayload();
-  await expect(readPost(root, collections, "12", secret, moved.http, { id: "production", url: "https://oud.example.com" })).rejects.toThrow("gewijzigd");
+  await expect(readPost(root, collections, "12", secret, moved.http, { id: "production", url: "https://oud.example.com" })).rejects.toThrow("has changed");
   expect(moved.calls).toEqual([]); // the login went nowhere
   const other = fakePayload({ collections: { posts: {} } });
   const unknown: Http = async (url, init) => (new URL(url).pathname === "/api/users" ? new Response("{}", { status: 404 }) : other.http(url, init));
-  await expect(readBlog(root, collections, secret, unknown, live)).rejects.toThrow("draait niet de Payload van dit project");
+  await expect(readBlog(root, collections, secret, unknown, live)).rejects.toThrow("is not running this project's Payload");
   expect(other.calls.some((c) => c.url.includes("/login"))).toBe(false);
 });
 

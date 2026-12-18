@@ -11,16 +11,17 @@ export type Drafts = Record<string, { text: string; base: string }>;
 const card = "rounded-(--radius-md) border border-line bg-bg";
 const mono = "font-(family-name:--font-mono)";
 const STEPS = [
-  ["design", "Ontwerpen"],
-  ["build", "Bouwen"],
-  ["check", "Checken"],
-  ["test", "Testen"],
-  ["ship", "Uitrollen"],
+  ["design", "Design"],
+  ["build", "Build"],
+  ["check", "Check"],
+  ["test", "Test"],
+  ["ship", "Ship"],
 ] as const;
 const stepIndex = (step?: string) => STEPS.findIndex(([id]) => id === step);
-const kb = (n: number) => `${(n / 1024).toFixed(1).replace(".", ",")} KB`;
+const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
 const done = (i: MemoryItem) => i.status === "done";
-const UNFILLED = "[NOG INVULLEN]";
+// New files get [TO FILL IN]; older ones still hold the Dutch [NOG INVULLEN].
+const UNFILLED = new Set(["[TO FILL IN]", "[NOG INVULLEN]"]);
 type Mode = "read" | "split" | "edit";
 
 // Geheugen board: AGENTS.md, decisions and the inbox; or the plans. The document opens on the right.
@@ -58,13 +59,13 @@ export function MemoryPage({
   const groups: [string, MemoryItem[]][] =
     tab === "memory"
       ? [
-          ["Altijd geladen", items.filter((i) => i.kind === "agents")],
-          ["Besluiten", items.filter((i) => i.kind === "decision")],
+          ["Always loaded", items.filter((i) => i.kind === "agents")],
+          ["Decisions", items.filter((i) => i.kind === "decision")],
           ["Inbox", items.filter((i) => i.kind === "inbox")],
         ]
       : [
-          ["Lopend", items.filter((i) => i.kind === "plan" && !done(i))],
-          ["Afgerond", items.filter((i) => i.kind === "plan" && done(i))],
+          ["In progress", items.filter((i) => i.kind === "plan" && !done(i))],
+          ["Finished", items.filter((i) => i.kind === "plan" && done(i))],
         ];
   const shown = groups.flatMap(([, list]) => list);
   const current = shown.find((i) => i.id === selected[tab]) ?? shown[0];
@@ -94,7 +95,7 @@ export function MemoryPage({
   useEffect(() => {
     let live = true;
     const decisions = items.filter((i) => i.kind === "decision");
-    Promise.all(decisions.map((i) => call<string>("memory.read", { id: i.id }).then((t) => t.includes(UNFILLED), () => false))).then((hits) => live && setUnfilled(decisions.filter((_, n) => hits[n]).map((i) => i.id)));
+    Promise.all(decisions.map((i) => call<string>("memory.read", { id: i.id }).then((t) => [...UNFILLED].some((u) => t.includes(u)), () => false))).then((hits) => live && setUnfilled(decisions.filter((_, n) => hits[n]).map((i) => i.id)));
     return () => void (live = false);
   }, [memory]);
 
@@ -116,7 +117,7 @@ export function MemoryPage({
     if (!current || !edit || busy) return;
     const saved = edit.text;
     act("memory.save", { id: current.id, text: saved, base: edit.base }, () => (
-      setNote(`Opgeslagen · commit op ${current.branch ?? head ?? "je huidige branch"}`),
+      setNote(`Saved · commit on ${current.branch ?? head ?? "your current branch"}`),
       setAllDrafts(({ [key(current.id)]: now, ...rest }) => (!now || now.text === saved ? rest : { ...rest, [key(current.id)]: { text: now.text, base: saved } }))
     ));
   };
@@ -136,41 +137,41 @@ export function MemoryPage({
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Geheugen"]}>
+      <TopBar crumbs={[project.name, "Memory"]}>
         {memory && (
           <Segmented
-            label="Weergave"
+            label="View"
             value={tab}
             onChange={(t) => (setTab(t), setNote(undefined))}
             options={[
-              { id: "memory", label: `Geheugen ${items.filter((i) => i.kind !== "plan").length}` },
-              { id: "plans", label: `Plannen ${plans}` },
+              { id: "memory", label: `Memory ${items.filter((i) => i.kind !== "plan").length}` },
+              { id: "plans", label: `Plans ${plans}` },
             ]}
           />
         )}
-        {memory && <Button onPress={() => setAdding(true)}>Nieuw</Button>}
+        {memory && <Button onPress={() => setAdding(true)}>New</Button>}
       </TopBar>
-      {adding && <NewDialog title="Nieuw" kind={tab === "plans" ? "plan" : "decision"} submit="Maken" onSubmit={create} onClose={() => setAdding(false)} />}
+      {adding && <NewDialog title="New" kind={tab === "plans" ? "plan" : "decision"} submit="Create" onSubmit={create} onClose={() => setAdding(false)} />}
       {load.state === "loading" ? (
-        <Panel title="Geheugen">
+        <Panel title="Memory">
           <PanelSkeleton />
         </Panel>
       ) : load.state === "error" || !memory ? (
-        <Panel title="Geheugen">
-          <PanelState error title="Het geheugen kon niet worden gelezen" text={load.state === "error" ? load.message : ""}>
-            <Button onPress={onRetry}>Opnieuw</Button>
+        <Panel title="Memory">
+          <PanelState error title="Could not read the memory" text={load.state === "error" ? load.message : ""}>
+            <Button onPress={onRetry}>Try again</Button>
           </PanelState>
         </Panel>
       ) : (
         <div className="flex min-h-0 flex-1 gap-3">
-          <nav aria-label={tab === "memory" ? "Geheugen" : "Plannen"} className={`${card} w-[280px] shrink-0 overflow-y-auto p-1.5`}>
+          <nav aria-label={tab === "memory" ? "Memory" : "Plans"} className={`${card} w-[280px] shrink-0 overflow-y-auto p-1.5`}>
             {groups.map(([title, list], g) => (
               <div key={title}>
                 <div className={`flex items-baseline justify-between px-2.5 pb-1 text-(length:--text-sm) font-medium text-fg-2 ${g ? "pt-3.5" : "pt-1"}`}>
                   <span>{title}</span>
-                  {title === "Altijd geladen" && <span className={`font-normal tabular-nums ${memory.budget > memory.advised ? "text-error-fg" : ""}`}>{kb(memory.budget)}</span>}
+                  {title === "Always loaded" && <span className={`font-normal tabular-nums ${memory.budget > memory.advised ? "text-error-fg" : ""}`}>{kb(memory.budget)}</span>}
                 </div>
-                {title === "Altijd geladen" && (
+                {title === "Always loaded" && (
                   <div aria-hidden="true" className="mx-2.5 mt-0.5 mb-1 h-[3px] rounded-full bg-surface-hover">
                     <div className={`h-[3px] rounded-full ${memory.budget > memory.advised ? "bg-error-fg" : "bg-fg-3"}`} style={{ width: `${Math.max(3, Math.min(100, (memory.budget / memory.advised) * 100))}%` }} />
                   </div>
@@ -178,42 +179,42 @@ export function MemoryPage({
                 {list.map((i) => (
                   <ItemButton key={i.id} item={i} selected={i.id === current?.id} failing={i.branch !== undefined && git.state === "ready" && git.git?.branches.find((b) => b.name === i.branch)?.ci === "failed"} unfilled={unfilled.includes(i.id)} onSelect={() => (setSelected((s) => ({ ...s, [tab]: i.id })), setNote(undefined))} />
                 ))}
-                {title === "Inbox" && list.length === 0 && <div className="px-2.5 pt-1 pb-2.5 text-(length:--text-sm) text-fg-2">Geen nieuwe notities. Wat Claude Code lokaal onthoudt over dit project komt hier binnen, zodat je het met het team kunt delen.</div>}
+                {title === "Inbox" && list.length === 0 && <div className="px-2.5 pt-1 pb-2.5 text-(length:--text-sm) text-fg-2">No new notes. What Claude Code remembers locally about this project comes in here, so you can share it with the team.</div>}
               </div>
             ))}
-            {tab === "plans" && plans === 0 && items.every((i) => i.kind !== "plan") && <div className="px-2.5 py-2 text-(length:--text-sm) text-fg-2">Nog geen plannen. Een plan staat in .rigora/plans en begint bij Ontwerpen.</div>}
+            {tab === "plans" && plans === 0 && items.every((i) => i.kind !== "plan") && <div className="px-2.5 py-2 text-(length:--text-sm) text-fg-2">No plans yet. A plan lives in .rigora/plans and starts at Design.</div>}
           </nav>
 
           <section aria-label="Document" className={`${card} flex min-w-0 flex-1 flex-col overflow-hidden`}>
             {!current ? (
-              <PanelState title={tab === "memory" ? "Nog geen geheugen" : "Nog geen plannen"} text={tab === "memory" ? "Zet regels in AGENTS.md en besluiten in .rigora/memory." : "Plannen staan in .rigora/plans."} />
+              <PanelState title={tab === "memory" ? "No memory yet" : "No plans yet"} text={tab === "memory" ? "Put rules in AGENTS.md and decisions in .rigora/memory." : "Plans live in .rigora/plans."} />
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-2.5 border-b border-line px-3.5 py-2">
                   <span className={`min-w-0 truncate text-(length:--text-xs) text-fg-2 ${mono}`}>{current.path}</span>
-                  {dirty && <span role="img" aria-label="Niet opgeslagen" className="size-[7px] rounded-full bg-warning-fg" />}
+                  {dirty && <span role="img" aria-label="Not saved" className="size-[7px] rounded-full bg-warning-fg" />}
                   {note && !dirty && <span role="status" className="shrink-0 text-(length:--text-xs) text-live-fg">{note}</span>}
                   <div className="ml-auto flex flex-wrap items-center gap-2">
                     {current.kind === "inbox" ? (
                       <>
                         <Button isDisabled={busy} onPress={() => act("memory.inbox", { id: current.id, action: "dismiss" })}>
-                          Negeren
+                          Ignore
                         </Button>
-                        <Button variant="primary" isDisabled={busy} onPress={() => act("memory.inbox", { id: current.id, action: "agents" }, () => (setSelected((s) => ({ ...s, [tab]: "AGENTS.md" })), setNote("Toegevoegd aan AGENTS.md")))}>
-                          Naar AGENTS.md
+                        <Button variant="primary" isDisabled={busy} onPress={() => act("memory.inbox", { id: current.id, action: "agents" }, () => (setSelected((s) => ({ ...s, [tab]: "AGENTS.md" })), setNote("Added to AGENTS.md")))}>
+                          Add to AGENTS.md
                         </Button>
                       </>
                     ) : (
                       <>
                         {(current.kind === "decision" || current.kind === "plan") && !dirty && (
-                          <Segmented label="Laden" value={current.load} onChange={(l) => act("memory.load", { id: current.id, load: l })} options={[{ id: "always", label: "Altijd" }, { id: "request", label: "Op aanvraag" }]} />
+                          <Segmented label="Load" value={current.load} onChange={(l) => act("memory.load", { id: current.id, load: l })} options={[{ id: "always", label: "Always" }, { id: "request", label: "On request" }]} />
                         )}
-                        <Segmented label="Modus" value={mode} onChange={setMode} options={[{ id: "read", label: "Lezen" }, { id: "split", label: "Naast elkaar" }, { id: "edit", label: "Bewerken" }]} />
+                        <Segmented label="Mode" value={mode} onChange={setMode} options={[{ id: "read", label: "Read" }, { id: "split", label: "Side by side" }, { id: "edit", label: "Edit" }]} />
                         {dirty && (
                           <>
-                            <Button onPress={() => (setDraft(current.id, undefined), setFailed(undefined), setTexts(({ [current.id]: _, ...rest }) => rest))}>Herstellen</Button>
+                            <Button onPress={() => (setDraft(current.id, undefined), setFailed(undefined), setTexts(({ [current.id]: _, ...rest }) => rest))}>Revert</Button>
                             <Button variant="primary" isDisabled={busy} onPress={save}>
-                              Opslaan
+                              Save
                             </Button>
                           </>
                         )}
@@ -228,7 +229,7 @@ export function MemoryPage({
                 )}
                 {current.kind === "plan" && (
                   <div className="flex flex-wrap items-center gap-3.5 border-b border-line bg-surface px-3.5 py-2.5">
-                    <ol aria-label="Stap" className="m-0 flex list-none items-center gap-1 p-0">
+                    <ol aria-label="Step" className="m-0 flex list-none items-center gap-1 p-0">
                       {STEPS.map(([id, label], n) => {
                         const at = stepIndex(current.step);
                         const state = done(current) || n < at ? "done" : n === at ? "now" : "next";
@@ -243,13 +244,13 @@ export function MemoryPage({
                     <div className="ml-auto flex flex-wrap items-center gap-3.5 text-(length:--text-sm)">
                       {current.branch && <span className={mono}>{current.branch}</span>}
                       {branch?.pr && <span className={`text-fg-2 ${mono}`}>PR #{branch.pr.number}</span>}
-                      {branch?.ci && <Badge tone={branch.ci === "failed" ? "error" : branch.ci === "passed" ? "live" : "neutral"}>{branch.ci === "failed" ? "CI mislukt" : branch.ci === "passed" ? "Checks groen" : "CI loopt"}</Badge>}
+                      {branch?.ci && <Badge tone={branch.ci === "failed" ? "error" : branch.ci === "passed" ? "live" : "neutral"}>{branch.ci === "failed" ? "CI failed" : branch.ci === "passed" ? "Checks green" : "CI running"}</Badge>}
                     </div>
                   </div>
                 )}
                 <div className="flex min-h-0 flex-1">
                   {draft === undefined && failed ? (
-                    <PanelState error title="Dit bestand kon niet worden gelezen" text={failed} />
+                    <PanelState error title="Could not read this file" text={failed} />
                   ) : draft === undefined ? (
                     <div className="flex-1 p-6">
                       <PanelSkeleton />
@@ -258,7 +259,7 @@ export function MemoryPage({
                     <>
                       {mode !== "read" && current.kind !== "inbox" && (
                         <label className={`flex min-w-0 flex-1 ${mode === "split" ? "border-r border-line" : ""}`}>
-                          <span className="sr-only">Markdown van {current.title}</span>
+                          <span className="sr-only">Markdown of {current.title}</span>
                           <textarea
                             value={draft}
                             onChange={(e) => setDraft(current.id, e.target.value)}
@@ -309,11 +310,11 @@ export function NewDialog({ title, kind: start, detail, submit, onSubmit, onClos
       <form onSubmit={(e) => (e.preventDefault(), void send())} className="mt-4">
         {start && (
           <div className="mb-3">
-            <Segmented label="Soort" value={kind} onChange={setKind} options={[{ id: "decision", label: "Besluit" }, { id: "plan", label: "Plan" }]} />
+            <Segmented label="Type" value={kind} onChange={setKind} options={[{ id: "decision", label: "Decision" }, { id: "plan", label: "Plan" }]} />
           </div>
         )}
         <label className="block">
-          <span className="mb-1 block text-(length:--text-sm) font-medium text-fg-2">{start ? "Titel" : "Naam"}</span>
+          <span className="mb-1 block text-(length:--text-sm) font-medium text-fg-2">{start ? "Title" : "Name"}</span>
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} className={field} />
         </label>
         {detail && name.trim() && <div className="mt-2 text-(length:--text-sm) text-fg-2">{detail(name)}</div>}
@@ -324,7 +325,7 @@ export function NewDialog({ title, kind: start, detail, submit, onSubmit, onClos
         )}
         <div className="mt-5 flex justify-end gap-2">
           <Button onPress={onClose} isDisabled={busy}>
-            Annuleren
+            Cancel
           </Button>
           <Button type="submit" variant="primary" isDisabled={busy || !name.trim()}>
             {submit}
@@ -337,8 +338,8 @@ export function NewDialog({ title, kind: start, detail, submit, onSubmit, onClos
 
 function ItemButton({ item: i, selected, failing, unfilled, onSelect }: { item: MemoryItem; selected: boolean; failing: boolean; unfilled: boolean; onSelect: () => void }) {
   const at = stepIndex(i.step);
-  const chip = i.kind === "plan" ? (done(i) ? <Badge tone="live">klaar</Badge> : at >= 0 ? <Badge tone={failing ? "error" : "neutral"}>{STEPS[at][1]}</Badge> : null) : unfilled ? <Badge tone="warning">reden ontbreekt</Badge> : i.kind === "decision" && i.load === "always" ? <Badge>altijd</Badge> : null;
-  const sub = i.kind === "plan" ? (i.branch ?? i.path) : i.kind === "inbox" ? "Claude Code · lokaal" : i.path;
+  const chip = i.kind === "plan" ? (done(i) ? <Badge tone="live">done</Badge> : at >= 0 ? <Badge tone={failing ? "error" : "neutral"}>{STEPS[at][1]}</Badge> : null) : unfilled ? <Badge tone="warning">reason missing</Badge> : i.kind === "decision" && i.load === "always" ? <Badge>always</Badge> : null;
+  const sub = i.kind === "plan" ? (i.branch ?? i.path) : i.kind === "inbox" ? "Claude Code · local" : i.path;
   return (
     <button type="button" aria-current={selected ? "true" : undefined} onClick={onSelect} className={`mt-0.5 block w-full rounded-(--radius-sm) px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${selected ? "bg-surface-hover" : "hover:bg-surface"}`}>
       <span className="flex items-center justify-between gap-2">
@@ -355,10 +356,10 @@ function ItemButton({ item: i, selected, failing, unfilled, onSelect }: { item: 
   );
 }
 
-// **bold**, `code` and the [NOG INVULLEN] placeholder inside a line.
+// **bold**, `code` and the [TO FILL IN] placeholder inside a line.
 function inline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[NOG INVULLEN\])/).map((part, i) =>
-    part === UNFILLED ? (
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[TO FILL IN\]|\[NOG INVULLEN\])/).map((part, i) =>
+    UNFILLED.has(part) ? (
       <span key={i} className="text-warning-fg">
         {part}
       </span>
@@ -402,7 +403,7 @@ export function Markdown({ text }: { text: string }) {
       (flush(),
         out.push(
           <div key={out.length} className="flex items-start gap-2.5 py-0.5">
-            <span role="img" aria-label={check[1] === " " ? "Open" : "Klaar"} className={`mt-1 grid size-3.5 shrink-0 place-items-center rounded-[4px] ${check[1] === " " ? "border-[1.5px] border-line" : "bg-fg"}`}>
+            <span role="img" aria-label={check[1] === " " ? "Open" : "Done"} className={`mt-1 grid size-3.5 shrink-0 place-items-center rounded-[4px] ${check[1] === " " ? "border-[1.5px] border-line" : "bg-fg"}`}>
               {check[1] !== " " && (
                 <svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="var(--bg)" strokeWidth="2.4">
                   <path d="m3.5 8.5 3 3 6-7" />

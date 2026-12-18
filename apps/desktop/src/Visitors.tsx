@@ -13,14 +13,14 @@ const card = "rounded-(--radius-md) border border-line bg-bg";
 const mono = "font-(family-name:--font-mono)";
 const field = `h-(--size-button) min-w-0 flex-1 rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4`;
 const PERIODS: { id: Period; label: string }[] = [
-  { id: "7", label: "7 dagen" },
-  { id: "30", label: "30 dagen" },
-  { id: "90", label: "90 dagen" },
+  { id: "7", label: "7 days" },
+  { id: "30", label: "30 days" },
+  { id: "90", label: "90 days" },
 ];
 const providerLabel: Record<AnalyticsScript["provider"], string> = { rybbit: "Rybbit", plausible: "Plausible", umami: "Umami", google: "Google Analytics", vercel: "Vercel Analytics", posthog: "PostHog", fathom: "Fathom", matomo: "Matomo" };
 const keyName = (url: string) => `rybbit:${url}`; // the same name as keyName in @rigora/adapters
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)); // invoke rejects with a string
-const n = (v: number) => Math.round(v).toLocaleString("nl-NL");
+const n = (v: number) => Math.round(v).toLocaleString("en-GB");
 const hostOf = (url: string) => {
   try {
     return new URL(url).host;
@@ -36,9 +36,9 @@ const remember = (o: VisitorsOverview) => (o.stats && o.config && lastStats.set(
 
 function emptyText(scripts: AnalyticsScript[]): string {
   const rybbit = scripts.find((s) => s.provider === "rybbit");
-  if (rybbit) return `Rybbit staat in ${rybbit.file}. Koppel je eigen Rybbit met een API-sleutel om de cijfers hier te zien.`;
-  if (scripts[0]) return `Je project gebruikt ${providerLabel[scripts[0].provider]} (${scripts[0].file}). Rigora leest nu alleen Rybbit: open source en ook op je eigen server.`;
-  return "Geen analytics-script gevonden in de code. Rigora leest Rybbit: open source en ook op je eigen server.";
+  if (rybbit) return `Rybbit is in ${rybbit.file}. Connect your own Rybbit with an API key to see the numbers here.`;
+  if (scripts[0]) return `Your project uses ${providerLabel[scripts[0].provider]} (${scripts[0].file}). Rigora only reads Rybbit for now: open source and also on your own server.`;
+  return "No analytics script found in the code. Rigora reads Rybbit: open source and also on your own server.";
 }
 
 // Visitors per day as bars; the numbers are in a hidden table for screen readers.
@@ -47,24 +47,24 @@ function DayChart({ stats }: { stats: VisitorStats }) {
   const H = 150;
   const max = Math.max(4, ...stats.perDay.map((d) => d.visitors));
   const step = W / stats.perDay.length;
-  const fmt = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+  const fmt = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   const mid = stats.perDay[Math.floor(stats.perDay.length / 2)];
   return (
     <div className="mt-3">
       <svg aria-hidden="true" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block h-36 w-full">
         {stats.perDay.map((d, i) => (
           <rect key={d.day} x={i * step + step * 0.15} width={step * 0.7} y={H - (d.visitors / max) * H} height={(d.visitors / max) * H} rx={2} fill="var(--color-fg)">
-            <title>{`${fmt(d.day)}: ${n(d.visitors)} bezoekers, ${n(d.pageviews)} paginaweergaven`}</title>
+            <title>{`${fmt(d.day)}: ${n(d.visitors)} ${d.visitors === 1 ? "visitor" : "visitors"}, ${n(d.pageviews)} ${d.pageviews === 1 ? "pageview" : "pageviews"}`}</title>
           </rect>
         ))}
       </svg>
       <table className="sr-only">
-        <caption>Bezoekers per dag</caption>
+        <caption>Visitors per day</caption>
         <thead>
           <tr>
-            <th scope="col">Dag</th>
-            <th scope="col">Bezoekers</th>
-            <th scope="col">Paginaweergaven</th>
+            <th scope="col">Day</th>
+            <th scope="col">Visitors</th>
+            <th scope="col">Pageviews</th>
           </tr>
         </thead>
         <tbody>
@@ -98,7 +98,7 @@ function CountTable({ title, head, rows, isPath, days }: { title: string; head: 
                 {head}
               </th>
               <th scope="col" className="px-3.5 py-2 text-right font-medium">
-                {days} dagen
+                {days} days
               </th>
             </tr>
           </thead>
@@ -114,7 +114,7 @@ function CountTable({ title, head, rows, isPath, days }: { title: string; head: 
           </tbody>
         </table>
       ) : (
-        <p className="m-0 px-3.5 pb-3.5 text-(length:--text-sm) text-fg-2">Nog geen bezoeken in deze periode.</p>
+        <p className="m-0 px-3.5 pb-3.5 text-(length:--text-sm) text-fg-2">No visits in this period yet.</p>
       )}
     </section>
   );
@@ -136,7 +136,7 @@ export function VisitorsPage({ project }: { project: Project }) {
     const show = (next: Load) => mine === request.current && setLoad(next);
     try {
       const base = await call<VisitorsOverview | null>("visitors.get");
-      if (!base) return show({ state: "error", message: "Geen project geopend." });
+      if (!base) return show({ state: "error", message: "No project open." });
       const rybbit = base.scripts.find((s) => s.provider === "rybbit");
       setForm((f) => ({ url: f.url || base.config?.url || rybbit?.url || "", site: f.site || base.config?.site || rybbit?.site || "", key: "" }));
       // A keychain that cannot be read counts as a missing key: the form and Ontkoppelen stay reachable.
@@ -172,7 +172,7 @@ export function VisitorsPage({ project }: { project: Project }) {
     setProblem(undefined);
     try {
       setLoad({ state: "ready", data: await call<VisitorsOverview>("visitors.disconnect"), keyMissing: false });
-      await invoke("secret_delete", { name: keyName(url) }).catch((e) => setProblem(`Ontkoppeld, maar de sleutel kon niet uit de sleutelhanger: ${message(e)}`));
+      await invoke("secret_delete", { name: keyName(url) }).catch((e) => setProblem(`Disconnected, but the key could not be removed from the keychain: ${message(e)}`));
     } catch (e) {
       setProblem(message(e));
     } finally {
@@ -190,12 +190,12 @@ export function VisitorsPage({ project }: { project: Project }) {
 
   const connectForm = (
     <form onSubmit={connect} className={`${card} flex flex-col gap-2.5 px-4 py-3.5`}>
-      <h2 className="m-0 text-(length:--text-ui) font-semibold">Rybbit koppelen</h2>
+      <h2 className="m-0 text-(length:--text-ui) font-semibold">Connect Rybbit</h2>
       {(
         [
-          ["url", "Adres", "https://app.rybbit.io", "url"],
-          ["site", "Site-ID", "1", "text"],
-          ["key", "API-sleutel", "", "password"],
+          ["url", "Address", "https://app.rybbit.io", "url"],
+          ["site", "Site ID", "1", "text"],
+          ["key", "API key", "", "password"],
         ] as const
       ).map(([id, label, placeholder, type]) => (
         <div key={id} className="flex flex-wrap items-center gap-2">
@@ -219,19 +219,19 @@ export function VisitorsPage({ project }: { project: Project }) {
       {problem && <ErrorLine>{problem}</ErrorLine>}
       <div className="flex gap-2">
         <Button type="submit" variant="primary" isDisabled={busy}>
-          {busy ? "Koppelen…" : "Koppelen"}
+          {busy ? "Connecting…" : "Connect"}
         </Button>
-        {editing && <Button onPress={() => (setEditing(false), setProblem(undefined))}>Annuleren</Button>}
+        {editing && <Button onPress={() => (setEditing(false), setProblem(undefined))}>Cancel</Button>}
       </div>
     </form>
   );
 
   const connection = d?.config && (
     <section className={`${card} px-4 py-3.5`}>
-      <h2 className="m-0 text-(length:--text-ui) font-semibold">Koppeling</h2>
+      <h2 className="m-0 text-(length:--text-ui) font-semibold">Connection</h2>
       <div className="flex items-center justify-between gap-2 border-b border-line py-2">
-        <span>Trackingscript</span>
-        {rybbitScript ? <Badge tone="live">Geplaatst</Badge> : <Badge tone="warning">Niet gevonden</Badge>}
+        <span>Tracking script</span>
+        {rybbitScript ? <Badge tone="live">Placed</Badge> : <Badge tone="warning">Not found</Badge>}
       </div>
       <div className="flex items-center justify-between gap-2 py-2">
         <span>Rybbit</span>
@@ -242,9 +242,9 @@ export function VisitorsPage({ project }: { project: Project }) {
       {problem && !formShown && <ErrorLine className="pb-2">{problem}</ErrorLine>}
       <div className="mt-1 flex flex-wrap gap-2">
         <Button onPress={() => void openUrl(`${d.config!.url}/${encodeURIComponent(d.config!.site)}`).catch((e) => setProblem(message(e)))}>Open in Rybbit</Button>
-        {!formShown && <Button onPress={() => (setEditing(true), setProblem(undefined))}>Sleutel wijzigen</Button>}
+        {!formShown && <Button onPress={() => (setEditing(true), setProblem(undefined))}>Change key</Button>}
         <Button isDisabled={busy} onPress={() => void disconnect(d.config!.url)}>
-          Ontkoppelen
+          Disconnect
         </Button>
       </div>
     </section>
@@ -252,22 +252,22 @@ export function VisitorsPage({ project }: { project: Project }) {
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Bezoekers"]} detail={s && `Rybbit · ${kept ? staleText(d?.error, kept.at) : `laatste ${s.days} dagen`}`}>
-        {(s || (load.state === "loading" && request.current > 1)) && <Segmented label="Periode" options={PERIODS} value={period} onChange={(p) => (setPeriod(p), setLoad({ state: "loading" }), void refresh(p))} />}
+      <TopBar crumbs={[project.name, "Visitors"]} detail={s && `Rybbit · ${kept ? staleText(d?.error, kept.at) : `last ${s.days} days`}`}>
+        {(s || (load.state === "loading" && request.current > 1)) && <Segmented label="Period" options={PERIODS} value={period} onChange={(p) => (setPeriod(p), setLoad({ state: "loading" }), void refresh(p))} />}
         {kept && (
           <Button isDisabled={retrying} onPress={retry}>
-            {retrying ? "Laden…" : "Opnieuw"}
+            {retrying ? "Loading…" : "Try again"}
           </Button>
         )}
       </TopBar>
       {load.state === "loading" ? (
-        <Panel title="Bezoekers">
-          <PanelSkeleton slow="Wachten op Rybbit…" />
+        <Panel title="Visitors">
+          <PanelSkeleton slow="Waiting for Rybbit…" />
         </Panel>
       ) : load.state === "error" || !d ? (
-        <Panel title="Bezoekers">
-          <PanelState error title="Bezoekers konden niet worden gelezen" text={load.state === "error" ? load.message : ""}>
-            <Button onPress={() => (setLoad({ state: "loading" }), void refresh())}>Opnieuw</Button>
+        <Panel title="Visitors">
+          <PanelState error title="Visitors could not be read" text={load.state === "error" ? load.message : ""}>
+            <Button onPress={() => (setLoad({ state: "loading" }), void refresh())}>Try again</Button>
           </PanelState>
         </Panel>
       ) : (
@@ -275,17 +275,17 @@ export function VisitorsPage({ project }: { project: Project }) {
           <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-3">
             {!d.config || load.keyMissing ? (
               <>
-                <Panel title="Bezoekers">
-                  <PanelState title={d.config ? "API-sleutel ontbreekt" : "Nog niet gekoppeld"} text={d.config ? "De sleutel staat niet in de sleutelhanger van deze computer. Vul hem opnieuw in." : emptyText(d.scripts)} />
+                <Panel title="Visitors">
+                  <PanelState title={d.config ? "API key missing" : "Not connected yet"} text={d.config ? "The key is not in the keychain of this computer. Enter it again." : emptyText(d.scripts)} />
                 </Panel>
                 {connectForm}
               </>
             ) : editing ? (
               connectForm
             ) : !s ? (
-              <Panel title="Bezoekers">
-                <PanelState error title="Rybbit kon niet worden gelezen" text={d.error}>
-                  <Button onPress={() => (setLoad({ state: "loading" }), void refresh())}>Opnieuw</Button>
+              <Panel title="Visitors">
+                <PanelState error title="Rybbit could not be read" text={d.error}>
+                  <Button onPress={() => (setLoad({ state: "loading" }), void refresh())}>Try again</Button>
                 </PanelState>
               </Panel>
             ) : (
@@ -295,11 +295,11 @@ export function VisitorsPage({ project }: { project: Project }) {
                   <div className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-3">
                     {(
                       [
-                        ["Bezoekers", n(s.visitors)],
-                        ["Paginaweergaven", n(s.pageviews)],
-                        ["Sessies", n(s.sessions)],
-                        ["Bouncepercentage", `${Math.round(s.bounceRate)}%`],
-                        ["Bezoekduur", `${Math.floor(s.duration / 60)}m ${Math.round(s.duration % 60)}s`],
+                        ["Visitors", n(s.visitors)],
+                        ["Pageviews", n(s.pageviews)],
+                        ["Sessions", n(s.sessions)],
+                        ["Bounce rate", `${Math.round(s.bounceRate)}%`],
+                        ["Visit duration", `${Math.floor(s.duration / 60)}m ${Math.round(s.duration % 60)}s`],
                       ] as const
                     ).map(([label, value]) => (
                       <div key={label}>
@@ -310,12 +310,12 @@ export function VisitorsPage({ project }: { project: Project }) {
                   </div>
                   <DayChart stats={s} />
                 </section>
-                <CountTable title="Bronnen" head="Bron" rows={s.sources} days={s.days} />
+                <CountTable title="Sources" head="Source" rows={s.sources} days={s.days} />
               </>
             )}
           </div>
           <aside className="flex max-w-[320px] min-w-0 flex-[1_1_280px] flex-col gap-3">
-            {s && !editing && !load.keyMissing && <CountTable title="Pagina's" head="Pagina" rows={s.pages} isPath days={s.days} />}
+            {s && !editing && !load.keyMissing && <CountTable title="Pages" head="Page" rows={s.pages} isPath days={s.days} />}
             {connection}
           </aside>
         </div>

@@ -27,7 +27,7 @@ export const REPO = "https://github.com/Carstenhanekamp/rigora";
 const SECTIONS = [
   {
     id: "general",
-    label: "Algemeen",
+    label: "General",
     icon: (
       <>
         <path d="M4 5.5h7M15 5.5h1M4 14.5h1M9 14.5h7" />
@@ -38,7 +38,7 @@ const SECTIONS = [
   },
   {
     id: "appearance",
-    label: "Weergave",
+    label: "Appearance",
     icon: (
       <>
         <path d="M2.5 10s2.7-5 7.5-5 7.5 5 7.5 5-2.7 5-7.5 5-7.5-5-7.5-5z" />
@@ -46,10 +46,10 @@ const SECTIONS = [
       </>
     ),
   },
-  { id: "ai", label: "AI-tools", icon: <path d="M7.5 3v4M12.5 3v4M5.5 7h9v3a4.5 4.5 0 0 1-9 0zM10 14.5v3" /> },
+  { id: "ai", label: "AI tools", icon: <path d="M7.5 3v4M12.5 3v4M5.5 7h9v3a4.5 4.5 0 0 1-9 0zM10 14.5v3" /> },
   {
     id: "keys",
-    label: "Koppelingen",
+    label: "Connections",
     icon: (
       <>
         <circle cx="7" cy="12.5" r="3.5" />
@@ -57,10 +57,10 @@ const SECTIONS = [
       </>
     ),
   },
-  { id: "notifications", label: "Meldingen", icon: <path d="M5.5 13.5V9a4.5 4.5 0 0 1 9 0v4.5l1.5 1.5H4zM8.5 17.5h3" /> },
+  { id: "notifications", label: "Notifications", icon: <path d="M5.5 13.5V9a4.5 4.5 0 0 1 9 0v4.5l1.5 1.5H4zM8.5 17.5h3" /> },
   {
     id: "shortcuts",
-    label: "Sneltoetsen",
+    label: "Keyboard shortcuts",
     icon: (
       <>
         <rect x="2.5" y="5" width="15" height="10" rx="1.5" />
@@ -70,7 +70,7 @@ const SECTIONS = [
   },
   {
     id: "about",
-    label: "Over",
+    label: "About",
     icon: (
       <>
         <circle cx="10" cy="10" r="7.5" />
@@ -81,8 +81,8 @@ const SECTIONS = [
 ] as const;
 export type SectionId = (typeof SECTIONS)[number]["id"];
 const GROUPS = [
-  { id: "findability", title: "Vindbaarheid" },
-  { id: "ai", title: "AI-testvragen", detail: "Elke testvraag kost een klein bedrag op je eigen account" },
+  { id: "findability", title: "Findability" },
+  { id: "ai", title: "AI test questions", detail: "Each test question costs a small amount on your own account" },
 ] as const;
 
 // The steps, a link to the console and the key; the key is stored only after the service accepted it.
@@ -110,12 +110,12 @@ function KeyDialog({ service, onClose, onSaved }: { service?: KeyService; onClos
   };
 
   return (
-    <Dialog title={service ? `${service.label} instellen` : ""} isOpen={!!service} isBusy={busy} onClose={() => (setKey(""), setProblem(undefined), onClose())}>
+    <Dialog title={service ? `Set up ${service.label}` : ""} isOpen={!!service} isBusy={busy} onClose={() => (setKey(""), setProblem(undefined), onClose())}>
       {service && (
         <form onSubmit={save}>
           <div className="mt-1 flex items-center gap-2 text-(length:--text-sm) text-fg-2">
             <span className="min-w-0 flex-1">{service.purpose}</span>
-            <Badge tone={service.paid ? "warning" : "neutral"}>{service.paid ? "Betaald" : "Gratis"}</Badge>
+            <Badge tone={service.paid ? "warning" : "neutral"}>{service.paid ? "Paid" : "Free"}</Badge>
           </div>
           <ol className="m-0 mt-3 flex list-decimal flex-col gap-1.5 border-t border-line pt-3 pl-5">
             {service.steps.map((step) => (
@@ -127,7 +127,7 @@ function KeyDialog({ service, onClose, onSaved }: { service?: KeyService; onClos
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3.5">
             <label htmlFor="api-key" className="w-24 font-medium">
-              API-sleutel
+              API key
             </label>
             <input
               id="api-key"
@@ -150,10 +150,10 @@ function KeyDialog({ service, onClose, onSaved }: { service?: KeyService; onClos
           )}
           <div className="mt-4 flex justify-end gap-2">
             <Button isDisabled={busy} onPress={onClose}>
-              Annuleren
+              Cancel
             </Button>
             <Button type="submit" variant="primary" isDisabled={busy || !key.trim()}>
-              {busy ? "Testen…" : "Testen en opslaan"}
+              {busy ? "Testing…" : "Test and save"}
             </Button>
           </div>
         </form>
@@ -177,9 +177,9 @@ export function SettingsPage({ onOpenMcp, section: start = "keys", version }: { 
   };
   return (
     <>
-      <TopBar crumbs={["Instellingen", current.label]} />
+      <TopBar crumbs={["Settings", current.label]} />
       <div className="flex min-h-0 flex-1 gap-6">
-        <nav aria-label="Instellingen" className="flex w-[200px] shrink-0 flex-col gap-0.5">
+        <nav aria-label="Settings" className="flex w-[200px] shrink-0 flex-col gap-0.5">
           {SECTIONS.map((s) => (
             <button
               key={s.id}
@@ -243,50 +243,50 @@ function General({ settings, update }: SectionProps) {
   const pick = async () => {
     setProblem(undefined);
     try {
-      const dir = await openDialog({ directory: true, title: "Projectenmap kiezen", defaultPath: settings.projectsDir });
+      const dir = await openDialog({ directory: true, title: "Choose projects folder", defaultPath: settings.projectsDir });
       if (typeof dir === "string") update({ projectsDir: dir });
     } catch (e) {
       setProblem(message(e));
     }
   };
   return (
-    <Card title="Algemeen" problem={problem}>
-      <Row label="Projectenmap" detail="Hier begint Project openen">
+    <Card title="General" problem={problem}>
+      <Row label="Projects folder" detail="Where Open project starts">
         <span title={settings.projectsDir} className={`max-w-[45%] min-w-0 truncate text-fg-2 ${settings.projectsDir ? "font-(family-name:--font-mono)" : ""}`}>
-          {settings.projectsDir ?? "Niet gekozen"}
+          {settings.projectsDir ?? "Not chosen"}
         </span>
-        <Button onPress={() => void pick()}>Wijzigen</Button>
+        <Button onPress={() => void pick()}>Change</Button>
       </Row>
-      <Row label="Laatste project openen bij starten">
-        <Switch label="Laatste project openen bij starten" isSelected={settings.openLast} onChange={(openLast) => update({ openLast })} />
+      <Row label="Open last project at start">
+        <Switch label="Open last project at start" isSelected={settings.openLast} onChange={(openLast) => update({ openLast })} />
       </Row>
     </Card>
   );
 }
 
 const THEMES: { id: Theme; label: string }[] = [
-  { id: "light", label: "Licht" },
-  { id: "dark", label: "Donker" },
-  { id: "system", label: "Systeem" },
+  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
+  { id: "system", label: "System" },
 ];
 
 function Appearance({ settings, update }: SectionProps) {
   const osReduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   return (
-    <Card title="Weergave">
-      <Row label="Thema">
-        <Segmented label="Thema" options={THEMES} value={settings.theme} onChange={(theme) => update({ theme })} />
+    <Card title="Appearance">
+      <Row label="Theme">
+        <Segmented label="Theme" options={THEMES} value={settings.theme} onChange={(theme) => update({ theme })} />
       </Row>
-      <Row label="Minder beweging" detail="Volgt standaard de instelling van je computer">
-        <Switch label="Minder beweging" isSelected={resolveMotion(settings.reduceMotion, osReduce)} onChange={(reduceMotion) => update({ reduceMotion })} />
+      <Row label="Reduce motion" detail="Follows your computer's setting by default">
+        <Switch label="Reduce motion" isSelected={resolveMotion(settings.reduceMotion, osReduce)} onChange={(reduceMotion) => update({ reduceMotion })} />
       </Row>
     </Card>
   );
 }
 
 const MODEL_LABEL: Record<RunOptions["model"], string> = { opus: "Opus", sonnet: "Sonnet", haiku: "Haiku", fable: "Fable" };
-const EFFORT_LABEL: Record<RunOptions["effort"], string> = { low: "Laag", medium: "Middel", high: "Hoog", xhigh: "Extra hoog", max: "Maximaal" };
-const RESUME_LABEL: Record<Resume, string> = { desktop: "Claude-app", cli: "Terminal", copy: "Alleen kopiëren" };
+const EFFORT_LABEL: Record<RunOptions["effort"], string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+const RESUME_LABEL: Record<Resume, string> = { desktop: "Claude app", cli: "Terminal", copy: "Copy only" };
 
 function AiTools(props: SectionProps & { onOpenMcp?: () => void }) {
   return (
@@ -305,8 +305,8 @@ function ToClaude({ settings, update }: SectionProps) {
     tellRunOptions().then(() => setProblem(undefined), (e) => setProblem(message(e)));
   };
   return (
-    <Card title="Naar Claude" problem={problem}>
-      <Row label="Model" detail="Altijd de nieuwste versie">
+    <Card title="Send to Claude" problem={problem}>
+      <Row label="Model" detail="Always the latest version">
         <select aria-label="Model" value={settings.model} onChange={(e) => set({ model: e.target.value as RunOptions["model"] })} className={select}>
           {MODELS.map((m) => (
             <option key={m} value={m}>
@@ -315,8 +315,8 @@ function ToClaude({ settings, update }: SectionProps) {
           ))}
         </select>
       </Row>
-      <Row label="Denkkracht" detail="Hoger is grondiger, maar trager en duurder">
-        <select aria-label="Denkkracht" value={settings.effort} onChange={(e) => set({ effort: e.target.value as RunOptions["effort"] })} className={select}>
+      <Row label="Effort" detail="Higher is more thorough, but slower and more expensive">
+        <select aria-label="Effort" value={settings.effort} onChange={(e) => set({ effort: e.target.value as RunOptions["effort"] })} className={select}>
           {EFFORTS.map((m) => (
             <option key={m} value={m}>
               {EFFORT_LABEL[m]}
@@ -324,11 +324,11 @@ function ToClaude({ settings, update }: SectionProps) {
           ))}
         </select>
       </Row>
-      <Row label="Tweede review" detail="Een nieuwe Claude leest het werk na voordat de PR klaar is">
-        <Switch label="Tweede review" isSelected={settings.review} onChange={(review) => set({ review })} />
+      <Row label="Second review" detail="A fresh Claude reviews the work before the PR is ready">
+        <Switch label="Second review" isSelected={settings.review} onChange={(review) => set({ review })} />
       </Row>
-      <Row label="Verder in Claude Code" detail="Waar de knop bij een taak heen gaat">
-        <select aria-label="Verder in Claude Code" value={settings.resume} onChange={(e) => update({ resume: e.target.value as Resume })} className={select}>
+      <Row label="Continue in Claude Code" detail="Where the button on a task goes">
+        <select aria-label="Continue in Claude Code" value={settings.resume} onChange={(e) => update({ resume: e.target.value as Resume })} className={select}>
           {RESUME.map((r) => (
             <option key={r} value={r}>
               {RESUME_LABEL[r]}
@@ -344,18 +344,18 @@ const select = "h-(--size-button) w-36 rounded-(--radius-sm) border border-line 
 
 function Mcp({ settings, update, onOpenMcp }: SectionProps & { onOpenMcp?: () => void }) {
   return (
-    <Card title="MCP-server">
-      <Row label="Standaardprofiel" detail="Voor projecten zonder eigen profiel">
+    <Card title="MCP server">
+      <Row label="Default profile" detail="For projects without a profile of their own">
         <Segmented
-          label="Standaardprofiel"
+          label="Default profile"
           options={(["design", "build", "ship"] as const).map((id) => ({ id, label: profileLabel[id] }))}
           value={settings.profile}
           onChange={(profile) => update({ profile })}
         />
       </Row>
-      <Row label="Gekoppelde tools" detail={onOpenMcp ? "Claude Code, Codex en Cursor koppel je per project" : "Open eerst een project"}>
+      <Row label="Connected tools" detail={onOpenMcp ? "You connect Claude Code, Codex and Cursor per project" : "Open a project first"}>
         <Button isDisabled={!onOpenMcp} onPress={() => onOpenMcp?.()}>
-          Naar MCP en AI-tools
+          Go to MCP and AI tools
         </Button>
       </Row>
     </Card>
@@ -364,7 +364,7 @@ function Mcp({ settings, update, onOpenMcp }: SectionProps & { onOpenMcp?: () =>
 
 function Shortcuts() {
   return (
-    <Card title="Sneltoetsen">
+    <Card title="Keyboard shortcuts">
       {SHORTCUTS.map((s) => (
         <Row key={s.id} label={s.label}>
           <kbd className="rounded-(--radius-sm) bg-tile px-2 py-0.5 font-sans text-(length:--text-sm) text-fg-2 shadow-[0_0_0_1px_var(--line)]">{shortcutLabel(s.id)}</kbd>
@@ -377,23 +377,23 @@ function Shortcuts() {
 function About() {
   const [version, setVersion] = useState<string>();
   const [problem, setProblem] = useState<string>();
-  useEffect(() => void getVersion().then(setVersion, () => setVersion("onbekend")), []);
+  useEffect(() => void getVersion().then(setVersion, () => setVersion("unknown")), []);
   const open = (url: string) => void openUrl(url).catch((e) => setProblem(message(e)));
   return (
     <Card title="Rigora" problem={problem}>
-      <Row label="Versie">
+      <Row label="Version">
         <span className="text-fg-2 tabular-nums">{version ?? "…"}</span>
       </Row>
-      <Row label="Licentie">
+      <Row label="License">
         <span className="text-fg-2">AGPL-3.0</span>
       </Row>
-      <Row label="Broncode">
+      <Row label="Source code">
         <Button variant="ghost" onPress={() => open(REPO)}>
           <span className="font-(family-name:--font-mono)">github.com/Carstenhanekamp/rigora</span>
         </Button>
       </Row>
-      <Row label="Problemen melden">
-        <Button onPress={() => open(`${REPO}/issues/new`)}>Issue openen</Button>
+      <Row label="Report a problem">
+        <Button onPress={() => open(`${REPO}/issues/new`)}>Open an issue</Button>
       </Row>
     </Card>
   );
@@ -407,8 +407,8 @@ function AiLimit({ settings, update }: SectionProps) {
   return (
     <div className="flex items-center gap-3 border-t border-line px-4 py-2.5">
       <label htmlFor="ai-limit" className="min-w-0 flex-1">
-        <span className="block font-medium">Maandlimiet</span>
-        <span className="block text-(length:--text-sm) text-fg-2 tabular-nums">{used === undefined ? "Verzoeken per maand op deze computer" : `${used} van ${settings.aiLimit} verzoeken gebruikt deze maand`}</span>
+        <span className="block font-medium">Monthly limit</span>
+        <span className="block text-(length:--text-sm) text-fg-2 tabular-nums">{used === undefined ? "Requests per month on this computer" : `${used} of ${settings.aiLimit} requests used this month`}</span>
       </label>
       <input
         id="ai-limit"
@@ -463,13 +463,13 @@ function Keys(props: SectionProps) {
   return (
     <>
       {load.state === "loading" ? (
-        <Panel title="Koppelingen">
+        <Panel title="Connections">
           <PanelSkeleton rows={6} />
         </Panel>
       ) : load.state === "error" ? (
-        <Panel title="Koppelingen">
-          <PanelState error title="De sleutelhanger kon niet worden gelezen" text={load.message}>
-            <Button onPress={() => (setLoad({ state: "loading" }), void refresh())}>Opnieuw</Button>
+        <Panel title="Connections">
+          <PanelState error title="Could not read the keychain" text={load.message}>
+            <Button onPress={() => (setLoad({ state: "loading" }), void refresh())}>Try again</Button>
           </PanelState>
         </Panel>
       ) : (
@@ -494,14 +494,14 @@ function Keys(props: SectionProps) {
                         <div className="truncate font-medium">{s.label}</div>
                         <div className="truncate text-(length:--text-sm) text-fg-2">{s.purpose}</div>
                       </div>
-                      <Badge tone={on ? "live" : "neutral"}>{on ? "Ingesteld" : "Niet ingesteld"}</Badge>
+                      <Badge tone={on ? "live" : "neutral"}>{on ? "Set" : "Not set"}</Badge>
                       <div className="flex gap-2">
                         <Button isDisabled={busy === s.id} onPress={() => (setProblem(undefined), setEditing(s))}>
-                          {on ? "Wijzigen" : "Instellen"}
+                          {on ? "Change" : "Set up"}
                         </Button>
                         {on && (
                           <Button variant="ghost" isDisabled={busy === s.id} onPress={() => void remove(s)}>
-                            Verwijderen
+                            Delete
                           </Button>
                         )}
                       </div>

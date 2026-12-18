@@ -45,7 +45,7 @@ export function Palette({
                 const item = items.find((i) => i.id === id);
                 if (item) onPick(item);
               }}
-              renderEmptyState={() => <div className="px-3 py-6 text-center text-fg-2">Niets gevonden</div>}
+              renderEmptyState={() => <div className="px-3 py-6 text-center text-fg-2">Nothing found</div>}
               className="max-h-[50vh] overflow-y-auto p-1.5 text-(length:--text-ui) outline-none"
             >
               {groups.map((g) => (

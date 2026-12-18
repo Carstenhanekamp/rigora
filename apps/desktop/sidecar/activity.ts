@@ -25,17 +25,17 @@ export function begin(root: string, a: Omit<Activity, "since">): (error?: Error)
 
 // Calls that take long, by method: their row and the page it opens.
 export const LONG: Record<string, Omit<Activity, "id" | "since">> = {
-  "findability.check": { label: "Site crawlen", page: "findability" },
-  "findability.aitest": { label: "AI-test", page: "findability" },
-  "domains.check": { label: "Domeinen controleren", page: "domains" },
-  "workflow.run": { label: "Checks draaien", page: "workflows" },
-  "security.install": { label: "Scanner installeren", page: "security" },
-  "packages.install": { label: "Pakket installeren", page: "packages" },
-  "packages.retry": { label: "Pakket installeren", page: "packages" },
-  "git.fetch": { label: "Ophalen van GitHub", page: "git" },
-  "staging.apply": { label: "Staging inrichten", page: "hosting" },
-  "staging.deploy": { label: "Naar staging", page: "hosting" },
-  "mcp.login": { label: "Inloggen bij Claude Code", page: "mcp" },
+  "findability.check": { label: "Crawling the site", page: "findability" },
+  "findability.aitest": { label: "AI test", page: "findability" },
+  "domains.check": { label: "Checking domains", page: "domains" },
+  "workflow.run": { label: "Running checks", page: "workflows" },
+  "security.install": { label: "Installing scanner", page: "security" },
+  "packages.install": { label: "Installing package", page: "packages" },
+  "packages.retry": { label: "Installing package", page: "packages" },
+  "git.fetch": { label: "Fetching from GitHub", page: "git" },
+  "staging.apply": { label: "Setting up staging", page: "hosting" },
+  "staging.deploy": { label: "Deploying to staging", page: "hosting" },
+  "mcp.login": { label: "Signing in to Claude Code", page: "mcp" },
 };
 
 // The same long call with the same parameters runs once; a second one waits for the first one's answer.

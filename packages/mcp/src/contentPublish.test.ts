@@ -52,15 +52,15 @@ const secret = { email: "jij@example.com", password: "goed" };
 
 it("checks before a save what Payload would refuse, with the field's own labels", () => {
   const [p] = collections;
-  expect(problems(p.fields, { title: "", slug: "", gallery: [] })).toEqual([{ path: "title", message: "verplicht" }]); // slug: Payload fills it
+  expect(problems(p.fields, { title: "", slug: "", gallery: [] })).toEqual([{ path: "title", message: "required" }]); // slug: Payload fills it
   expect(problems(p.fields, { title: "Een titel die veel te lang is", gallery: [{ image: 5 }, { image: null }, { image: 6 }] })).toEqual([
-    { path: "title", message: "hoogstens 20 tekens (nu 29)" },
-    { path: "gallery", message: "hoogstens 2 rijen" },
-    { path: "gallery.1.image", message: "verplicht" },
+    { path: "title", message: "at most 20 characters (now 29)" },
+    { path: "gallery", message: "at most 2 rows" },
+    { path: "gallery.1.image", message: "required" },
   ]);
-  expect(problems(collections[2].fields, { phone: "", year: "1999" })).toEqual([{ path: "year", message: "minstens 2000" }]);
-  expect(problems([{ name: "mail", type: "email" }], { mail: "geen-adres" })).toEqual([{ path: "mail", message: "geen geldig e-mailadres" }]);
-  expect(problems([{ name: "info", type: "group", fields: [{ name: "hours", type: "text", required: true }] }], { info: {} })).toEqual([{ path: "info.hours", message: "verplicht" }]);
+  expect(problems(collections[2].fields, { phone: "", year: "1999" })).toEqual([{ path: "year", message: "at least 2000" }]);
+  expect(problems([{ name: "mail", type: "email" }], { mail: "geen-adres" })).toEqual([{ path: "mail", message: "not a valid email address" }]);
+  expect(problems([{ name: "info", type: "group", fields: [{ name: "hours", type: "text", required: true }] }], { info: {} })).toEqual([{ path: "info.hours", message: "required" }]);
   expect(problems([{ name: "legacy", type: "json", required: true }], {})).toEqual([]); // not editable here: not checked
   expect(pathLabel(p.fields, "gallery.1.image")).toBe("Galerij 2 › Foto");
   expect(problems([{ name: "url", type: "text", required: true, filled: true }], { url: "" })).toEqual([]); // admin.condition: Payload may skip it
@@ -85,7 +85,7 @@ it("shows a global as one document and saves it with Payload's POST", async () =
   const post = calls.at(-1)!;
   expect([post.method, new URL(post.url).pathname, post.body]).toEqual(["POST", "/api/globals/settings", { phone: "020" }]); // only what changed
   expect(saved.phone).toBe("020");
-  await expect(saveRecord(root, collections, "local", { collection: "settings", id: "settings", base: doc.updatedAt, values: { phone: "030" } }, secret, http)).rejects.toThrow("intussen gewijzigd");
+  await expect(saveRecord(root, collections, "local", { collection: "settings", id: "settings", base: doc.updatedAt, values: { phone: "030" } }, secret, http)).rejects.toThrow("has changed");
 });
 
 it("publishes with what is typed, takes a record offline with only its status, and refuses both without drafts", async () => {
@@ -100,7 +100,7 @@ it("publishes with what is typed, takes a record offline with only its status, a
   expect(calls.at(-1)!.body).toEqual({ _status: "draft" }); // a typed change does not go along
   expect(new URL(calls.at(-1)!.url).searchParams.get("unpublishAllLocales")).toBe("true"); // as Payload's Unpublish: no validation
 
-  await expect(saveRecord(root, collections, "local", { collection: "notes", id: "4", base, values: {}, publish: "publish" }, secret, http)).rejects.toThrow("heeft geen concepten");
+  await expect(saveRecord(root, collections, "local", { collection: "notes", id: "4", base, values: {}, publish: "publish" }, secret, http)).rejects.toThrow("has no drafts");
 });
 
 it("saves a global that was never saved, which has no updatedAt yet", async () => {
@@ -108,10 +108,10 @@ it("saves a global that was never saved, which has no updatedAt yet", async () =
   const fresh: Http = async (url, init) => (new URL(url).pathname === "/api/globals/settings" && !init?.method ? new Response(JSON.stringify({ phone: null }), { headers: { "Content-Type": "application/json" } }) : http(url, init));
   await saveRecord(root, collections, "local", { collection: "settings", id: "settings", values: { phone: "010" } }, secret, fresh);
   expect(calls.at(-1)!.method).toBe("POST");
-  await expect(saveRecord(root, collections, "local", { collection: "projects", id: "1", values: { title: "x" } }, secret, http)).rejects.toThrow("intussen gewijzigd");
+  await expect(saveRecord(root, collections, "local", { collection: "projects", id: "1", values: { title: "x" } }, secret, http)).rejects.toThrow("has changed");
 });
 
 it("says what Payload refused per field, in Dutch with the field's labels", async () => {
   const { root, http } = setup();
-  await expect(saveRecord(root, collections, "local", { collection: "projects", id: "1", base: "2026-12-01T10:00:00.000Z", values: { gallery: [{ image: null }] } }, secret, http)).rejects.toThrow("Payload weigerde: Galerij 1 › Foto: verplicht");
+  await expect(saveRecord(root, collections, "local", { collection: "projects", id: "1", base: "2026-12-01T10:00:00.000Z", values: { gallery: [{ image: null }] } }, secret, http)).rejects.toThrow("Payload refused: Galerij 1 › Foto: required");
 });

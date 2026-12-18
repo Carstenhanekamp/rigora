@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { slugOf } from "./slug.ts";
 import { writeText } from "./write.ts";
 
-// A decision without its reason yet; the app and the issues list show it.
-export const UNFILLED = "[NOG INVULLEN]";
+// A decision without its reason yet; the app and the issues list show it. Files from before plan 0064 have the Dutch one.
+export const UNFILLED = "[TO FILL IN]";
+export const OLD_UNFILLED = "[NOG INVULLEN]";
+export const isUnfilled = (text: string | undefined) => !!text && (text.includes(UNFILLED) || text.includes(OLD_UNFILLED));
 
 export const ADVISED_BUDGET = 8 * 1024; // project document 7.2: under 8 KB; Codex cuts AGENTS.md at 32 KiB
 
@@ -86,13 +88,13 @@ function withLoadLf(text: string, load: MemoryItem["load"]): string {
   return `---\n${lines.join("\n")}\n---${text.slice(m[0].length)}`;
 }
 
-// A note goes under "## Notities" in AGENTS.md, at the end of that section; the section is added when missing.
+// A note goes under "## Notes" (or the older "## Notities") in AGENTS.md, at the end of that section; the section is added when missing.
 export const addNote = (agents: string, note: string) => keepEol(agents, (t) => addNoteLf(t, note));
 function addNoteLf(agents: string, note: string): string {
   const line = `- ${note.replace(/\s+/g, " ").trim()}`;
   const lines = agents.split("\n");
-  const start = lines.findIndex((l) => /^##\s+Notities\s*$/.test(l));
-  if (start < 0) return `${agents.replace(/\s*$/, "")}${agents.trim() ? "\n\n" : ""}## Notities\n\n${line}\n`;
+  const start = lines.findIndex((l) => /^##\s+(Notes|Notities)\s*$/.test(l));
+  if (start < 0) return `${agents.replace(/\s*$/, "")}${agents.trim() ? "\n\n" : ""}## Notes\n\n${line}\n`;
   let end = lines.findIndex((l, i) => i > start && /^#{1,2}\s/.test(l));
   if (end < 0) end = lines.length;
   while (end > start + 1 && !lines[end - 1].trim()) end--;
@@ -138,7 +140,7 @@ export const logDecision = (root: string, d: { title: string; context: string; d
 // Nieuw in Geheugen and Nieuwe feature (plan 0037): a decision or plan to fill in. The placeholders mark what is missing.
 export function newMemoryFile(root: string, kind: "decision" | "plan", title: string, branch?: string, today = new Date()): Promise<string> {
   const name = title.replace(/\s+/g, " ").trim();
-  if (!name) throw new Error("Geef een titel");
+  if (!name) throw new Error("Give a title");
   return kind === "decision"
     ? writeNumbered(root, "memory", name, (n) => [`---`, `date: ${dateOf(today)}`, `---`, ``, `# ${n} ${name}`, ``, `## Choice`, ``, UNFILLED, ``, `## Options`, ``, `- ${UNFILLED}`, ``].join("\n"))
     : writeNumbered(root, "plans", name, (n) =>

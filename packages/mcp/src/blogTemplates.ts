@@ -4,108 +4,109 @@ import type { BlogTemplate } from "@rigora/protocol";
 // own `.rigora/templates/blog/<name>.md`. The built-ins are written for SEO and GEO: a question as heading, the
 // short answer first, a list, and a sources line. Copy one into the project folder to change it.
 
+// The keys stay Dutch: a project template with the same file name overrides a built-in.
 export const BUILT_IN: Record<string, string> = {
   artikel: `---
-label: Artikel
-title: Wat is …?
-excerpt: In één zin wat de lezer na dit artikel weet.
-description: Het antwoord op de vraag in de titel, in 120 tot 155 tekens, met de zoekterm erin.
+label: Article
+title: What is …?
+excerpt: In one sentence, what the reader knows after this article.
+description: The answer to the question in the title, in 120 to 155 characters, with the keyword in it.
 slug: "{title}"
 ---
-Geef hier in twee of drie zinnen het directe antwoord op de vraag uit de titel.
+Give the direct answer to the question from the title here, in two or three sentences.
 
-## Waarom is dit belangrijk?
+## Why does this matter?
 
-Leg uit voor wie dit speelt en wat het oplevert. Noem concrete getallen, zoals 3 van de 10 klanten of binnen 30 dagen.
+Explain who this is for and what it brings. Name concrete numbers, such as 3 in 10 customers or within 30 days.
 
-## Hoe werkt het?
+## How does it work?
 
-- Eerste punt
-- Tweede punt
-- Derde punt
+- First point
+- Second point
+- Third point
 
-## Wat moet je zelf regelen?
+## What do you have to arrange yourself?
 
-Beschrijf wat de lezer zelf moet doen. Link naar [een verwante post](/blog).
+Describe what the reader has to do. Link to [a related post](/blog).
 
-Bronnen: [naam van de bron](https://voorbeeld.nl)`,
+Sources: [name of the source](https://example.com)`,
 
   "how-to": `---
 label: How-to
-title: Hoe … je …?
-excerpt: Stap voor stap: zo regel je het in een kwartier.
-description: Zo doe je het in een paar stappen, met wat je nodig hebt en de fouten die je voorkomt.
+title: How do you …?
+excerpt: Step by step: how to get it done in fifteen minutes.
+description: How to do it in a few steps, with what you need and the mistakes you avoid.
 slug: "{title}"
 ---
-Kort antwoord: in drie stappen, in ongeveer 15 minuten. Hieronder staat precies hoe.
+Short answer: in three steps, in about 15 minutes. Below is exactly how.
 
-## Wat heb je nodig?
+## What do you need?
 
-- Eerste benodigdheid
-- Tweede benodigdheid
+- First requirement
+- Second requirement
 
-## Hoe pak je het aan?
+## How do you go about it?
 
-1. Eerste stap
-2. Tweede stap
-3. Derde stap
+1. First step
+2. Second step
+3. Third step
 
-## Wat gaat er vaak mis?
+## What often goes wrong?
 
-Noem de twee of drie meest gemaakte fouten en hoe je ze voorkomt. Zie ook [een verwante post](/blog).
+Name the two or three most common mistakes and how to avoid them. See also [a related post](/blog).
 
-Bronnen: [naam van de bron](https://voorbeeld.nl)`,
+Sources: [name of the source](https://example.com)`,
 
   lijst: `---
-label: Lijst
-title: 5 … om te …
-excerpt: De belangrijkste punten op een rij, met per punt waarom het telt.
-description: De vijf belangrijkste punten op een rij, elk met een korte uitleg en een voorbeeld.
+label: List
+title: 5 … to …
+excerpt: The main points in a row, with why each one counts.
+description: The five main points in a row, each with a short explanation and an example.
 slug: "{title}"
 ---
-De korte versie: dit zijn de vijf punten die het meeste verschil maken.
+The short version: these are the five points that make the most difference.
 
-## Welke punten tellen het meest?
+## Which points count most?
 
-1. Eerste punt: waarom het telt
-2. Tweede punt: waarom het telt
-3. Derde punt: waarom het telt
-4. Vierde punt: waarom het telt
-5. Vijfde punt: waarom het telt
+1. First point: why it counts
+2. Second point: why it counts
+3. Third point: why it counts
+4. Fourth point: why it counts
+5. Fifth point: why it counts
 
-## Waar begin je?
+## Where do you start?
 
-Zeg met welk punt de lezer het best begint, en link naar [een verwante post](/blog).
+Say which point the reader best starts with, and link to [a related post](/blog).
 
-Bronnen: [naam van de bron](https://voorbeeld.nl)`,
+Sources: [name of the source](https://example.com)`,
 
   faq: `---
 label: FAQ
-title: Veelgestelde vragen over …
-excerpt: Korte antwoorden op de vragen die het vaakst gesteld worden.
-description: Korte, directe antwoorden op de vragen die klanten het vaakst stellen over dit onderwerp.
+title: Frequently asked questions about …
+excerpt: Short answers to the questions asked most often.
+description: Short, direct answers to the questions customers ask most often about this topic.
 slug: "{title}"
 ---
-Hieronder staan de vragen die we het vaakst krijgen, elk met een kort antwoord.
+Below are the questions we get most often, each with a short answer.
 
-## Wat is …?
+## What is …?
 
-Antwoord in twee of drie zinnen.
+Answer in two or three sentences.
 
-## Hoeveel kost …?
+## How much does … cost?
 
-Noem een bedrag of een bandbreedte, en waar het van afhangt.
+Name an amount or a range, and what it depends on.
 
-## Hoe lang duurt …?
+## How long does … take?
 
-Noem een termijn in dagen of weken.
+Name a time frame in days or weeks.
 
-## Welke stappen zijn er?
+## What are the steps?
 
-- Eerste stap
-- Tweede stap
+- First step
+- Second step
 
-Meer weten? Lees [een verwante post](/blog). Bronnen: [naam van de bron](https://voorbeeld.nl)`,
+Want to know more? Read [a related post](/blog). Sources: [name of the source](https://example.com)`,
 };
 
 const unquote = (v: string) => {

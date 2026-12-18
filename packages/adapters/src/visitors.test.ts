@@ -60,19 +60,19 @@ it("sends the key only to the given address and maps Rybbit's answers", async ()
   expect(await liveRybbit("https://stats.example.com/api/sites/3/overview", "k")).toEqual({ data: {} });
   expect(ok.mock.calls[0]).toMatchObject([expect.any(String), { headers: { authorization: "Bearer k" }, redirect: "manual" }]);
   for (const [status, text] of [
-    [302, /stuurt door/],
-    [401, /weigert/],
-    [403, /weigert/],
-    [404, /niet gevonden/],
-    [500, /fout 500/],
+    [302, /redirected/],
+    [401, /refused/],
+    [403, /refused/],
+    [404, /not found/],
+    [500, /HTTP 500/],
   ] as const) {
     vi.stubGlobal("fetch", answering(status));
     await expect(liveRybbit("https://stats.example.com/x", "k")).rejects.toThrow(text);
   }
   vi.stubGlobal("fetch", async () => Promise.reject(Object.assign(new Error("timed out"), { name: "TimeoutError" })));
-  await expect(liveRybbit("https://stats.example.com/x", "k")).rejects.toThrow("Rybbit antwoordt niet");
+  await expect(liveRybbit("https://stats.example.com/x", "k")).rejects.toThrow("Rybbit did not answer in time");
   vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("fetch failed")));
-  await expect(liveRybbit("https://stats.example.com/x", "k")).rejects.toThrow("Rybbit is niet bereikbaar");
+  await expect(liveRybbit("https://stats.example.com/x", "k")).rejects.toThrow("Rybbit could not be reached");
 });
 
 it("cleans values that visitors control", () => {

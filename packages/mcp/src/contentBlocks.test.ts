@@ -28,17 +28,17 @@ it("saves known block rows over what Payload has, and other types untouched", ()
     { id: "a", blockType: "hero", blockName: "Bovenaan", heading: "Nieuw", extra: 1 },
     { blockType: "quote", text: "Hoi" },
   ]);
-  expect(() => cleanValue(layout, [{ blockType: "video", url: "x" }], before)).toThrow("bewerk je in Payload");
-  expect(() => cleanValue(layout, [{ heading: "zonder type" }], before)).toThrow("geen geldige waarde");
+  expect(() => cleanValue(layout, [{ blockType: "video", url: "x" }], before)).toThrow("edit block type video in Payload");
+  expect(() => cleanValue(layout, [{ heading: "zonder type" }], before)).toThrow("not a valid value");
 });
 
 it("checks block rows by their own type before a save", () => {
   const rows = [{ blockType: "hero", heading: "" }, { blockType: "video" }, { blockType: "quote" }, { blockType: "quote" }];
   expect(problems([layout], { layout: rows })).toEqual([
-    { path: "layout", message: "hoogstens 3 blokken" },
-    { path: "layout.0.heading", message: "verplicht" },
+    { path: "layout", message: "at most 3 blocks" },
+    { path: "layout.0.heading", message: "required" },
   ]);
-  expect(problems([{ ...layout, required: true }], { layout: [] })).toEqual([{ path: "layout", message: "minstens 1 blok" }]);
+  expect(problems([{ ...layout, required: true }], { layout: [] })).toEqual([{ path: "layout", message: "at least 1 block" }]);
   expect(pathLabel([layout], "layout.0.heading")).toBe("Opbouw 1 › Titel");
 });
 

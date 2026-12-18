@@ -10,12 +10,12 @@ type Load = { state: "loading" } | { state: "ready"; data: WorkflowOverview } | 
 
 const card = "rounded-(--radius-md) border border-line bg-bg";
 const mono = "font-(family-name:--font-mono)";
-const stepLabel: Record<StepId, string> = { design: "Ontwerpen", build: "Bouwen", check: "Checken", test: "Testen", ship: "Uitrollen" };
-const agentsLabel = { synced: "Gesynchroniseerd", outdated: "Verouderd", missing: "Ontbreekt" } as const;
-const ciLabel = { synced: "Gesynchroniseerd", differs: "Verschilt", missing: "Ontbreekt", foreign: "Niet van Rigora" } as const;
+const stepLabel: Record<StepId, string> = { design: "Design", build: "Build", check: "Check", test: "Test", ship: "Ship" };
+const agentsLabel = { synced: "In sync", outdated: "Outdated", missing: "Missing" } as const;
+const ciLabel = { synced: "In sync", differs: "Differs", missing: "Missing", foreign: "Not from Rigora" } as const;
 
 function CheckMark({ state }: { state: CheckItem["state"] }) {
-  const label = { ok: "geslaagd", error: "mislukt", running: "bezig", none: "niet gedraaid" }[state];
+  const label = { ok: "passed", error: "failed", running: "running", none: "not run" }[state];
   return (
     <span className="mt-0.5 flex-none">
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" strokeWidth="1.6" className={state === "ok" ? "stroke-live-fg" : state === "error" ? "stroke-error-fg" : "stroke-fg-3"}>
@@ -28,9 +28,9 @@ function CheckMark({ state }: { state: CheckItem["state"] }) {
 
 const promptFor = (project: string, f: Feature) =>
   [
-    `Deze checks falen op ${f.branch ?? f.title} in ${project} (stap ${stepLabel[f.step]} van ${f.plan}):`,
+    `These checks fail on ${f.branch ?? f.title} in ${project} (step ${stepLabel[f.step]} of ${f.plan}):`,
     ...f.checks.filter((c) => c.state === "error").map((c) => `- ${c.label}${c.detail ? ` (${c.detail})` : ""}${c.output ? `:\n${c.output}` : ""}`),
-    "Los ze op volgens de werkwijze en laat daarna weten wat je hebt aangepast.",
+    "Fix them following the workflow, then say what you changed.",
   ].join("\n");
 
 // Board Werkwijzen (4.3): running features, the step each is in, and the checklist of that step.
@@ -49,7 +49,7 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
 
   const fetch = () =>
     call<WorkflowOverview | null>("workflow.get").then(
-      (data) => setLoad(data ? { state: "ready", data } : { state: "error", message: "Geen project geopend." }),
+      (data) => setLoad(data ? { state: "ready", data } : { state: "error", message: "No project open." }),
       (e) => setLoad({ state: "error", message: (e as Error).message }),
     );
   useEffect(() => void fetch(), []);
@@ -83,9 +83,9 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
   const skills = d && (
     <section className={`${card} p-4`}>
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="m-0 text-(length:--text-ui) font-semibold">Werkwijze als skills</h2>
+        <h2 className="m-0 text-(length:--text-ui) font-semibold">Workflow as skills</h2>
         <button type="button" onClick={onEdit} className="cursor-pointer rounded-(--radius-sm) text-(length:--text-sm) text-accent-6 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent-4">
-          Bewerken
+          Edit
         </button>
       </div>
       {d.skills.length ? (
@@ -93,7 +93,7 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
           <div key={s.name} className="border-b border-line py-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className={`text-(length:--text-sm) ${s.off ? "text-fg-3" : ""} ${mono}`}>.claude/skills/{s.name}</span>
-              {s.off && <Badge tone="neutral">Uit</Badge>}
+              {s.off && <Badge tone="neutral">Off</Badge>}
             </div>
             <div className="line-clamp-2 text-(length:--text-sm) text-fg-2" title={s.description}>
               {s.description}
@@ -101,10 +101,10 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
           </div>
         ))
       ) : (
-        <p className="m-0 mt-1.5 text-fg-2">Nog geen skills in .claude/skills.</p>
+        <p className="m-0 mt-1.5 text-fg-2">No skills in .claude/skills yet.</p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5">
-        <span className="whitespace-nowrap">AGENTS.md voor Codex</span>
+        <span className="whitespace-nowrap">AGENTS.md for Codex</span>
         {d.agents === "synced" ? (
           <Badge tone="live">{agentsLabel.synced}</Badge>
         ) : (
@@ -112,7 +112,7 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
             <Badge tone="warning">{agentsLabel[d.agents]}</Badge>
             {d.skills.length > 0 && (
               <Button isDisabled={busy !== undefined} onPress={() => act("sync", "workflow.syncAgents")}>
-                {busy === "sync" ? "Bijwerken…" : "Bijwerken"}
+                {busy === "sync" ? "Updating…" : "Update"}
               </Button>
             )}
           </span>
@@ -120,14 +120,14 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5">
         <span>
-          CI-bestand
-          {!d.ci.yaml && <span className="block text-(length:--text-sm) text-fg-2">{d.skills.length ? "Checken en Testen hebben geen script uit package.json" : "Sla eerst de stappen op"}</span>}
+          CI file
+          {!d.ci.yaml && <span className="block text-(length:--text-sm) text-fg-2">{d.skills.length ? "Check and Test have no script from package.json" : "Save the steps first"}</span>}
         </span>
         <span className="flex items-center gap-2">
           <Badge tone={d.ci.state === "synced" ? "live" : d.ci.state === "foreign" ? "neutral" : "warning"}>{ciLabel[d.ci.state]}</Badge>
           {d.ci.yaml && d.ci.state !== "synced" && (
             <Button isDisabled={busy !== undefined} onPress={() => (setCiError(undefined), setCiOpen(true))}>
-              {d.ci.state === "missing" ? "CI-bestand maken" : d.ci.state === "differs" ? "CI-bestand bijwerken" : "Bekijken"}
+              {d.ci.state === "missing" ? "Create CI file" : d.ci.state === "differs" ? "Update CI file" : "View"}
             </Button>
           )}
         </span>
@@ -150,21 +150,21 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Werkwijzen"]} detail={d && `${d.features.length === 1 ? "1 lopende feature" : `${d.features.length} lopende features`}`}>
-        {d && <Button onPress={onEdit}>Bewerk werkwijze</Button>}
+      <TopBar crumbs={[project.name, "Workflows"]} detail={d && `${d.features.length === 1 ? "1 running feature" : `${d.features.length} running features`}`}>
+        {d && <Button onPress={onEdit}>Edit workflow</Button>}
         {d && (
           <Button variant="primary" onPress={() => setAdding(true)}>
-            Nieuwe feature
+            New feature
           </Button>
         )}
       </TopBar>
       {adding && (
         <NewDialog
-          title="Nieuwe feature"
-          submit="Maken en wisselen"
+          title="New feature"
+          submit="Create and switch"
           detail={(name) => (
             <>
-              Branch <span className={mono}>feature/{slugOf(name)}</span> en een plan in <span className={mono}>.rigora/plans</span>
+              Branch <span className={mono}>feature/{slugOf(name)}</span> and a plan in <span className={mono}>.rigora/plans</span>
             </>
           )}
           onSubmit={async (title) => {
@@ -176,31 +176,31 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
         />
       )}
       {d?.ci.yaml && (
-        <Dialog title={d.ci.state === "missing" ? "CI-bestand maken" : d.ci.state === "differs" ? "CI-bestand bijwerken" : "CI-bestand"} isOpen={ciOpen} isBusy={ciBusy} onClose={() => setCiOpen(false)}>
+        <Dialog title={d.ci.state === "missing" ? "Create CI file" : d.ci.state === "differs" ? "Update CI file" : "CI file"} isOpen={ciOpen} isBusy={ciBusy} onClose={() => setCiOpen(false)}>
           <p className={`mt-2 mb-0 text-(length:--text-sm) text-fg-2 ${mono}`}>{d.ci.path}</p>
           <pre className={`m-0 mt-2 max-h-[50vh] overflow-auto rounded-(--radius-sm) bg-surface p-2 text-(length:--text-xs) ${mono}`}>{d.ci.yaml}</pre>
-          {d.ci.state === "foreign" && <p className="mt-2 mb-0 text-fg-2">Dit bestand is niet door Rigora gemaakt. Rigora overschrijft het niet.</p>}
+          {d.ci.state === "foreign" && <p className="mt-2 mb-0 text-fg-2">Rigora did not create this file. Rigora does not overwrite it.</p>}
           {ciError && <ErrorLine className="mt-2">{ciError}</ErrorLine>}
           <div className="mt-5 flex justify-end gap-2">
             <Button isDisabled={ciBusy} onPress={() => setCiOpen(false)}>
-              {d.ci.state === "foreign" ? "Sluiten" : "Annuleren"}
+              {d.ci.state === "foreign" ? "Close" : "Cancel"}
             </Button>
             {d.ci.state !== "foreign" && (
               <Button variant="primary" isDisabled={ciBusy} onPress={() => saveCi(d.ci.yaml!)}>
-                {ciBusy ? "Opslaan…" : "Opslaan"}
+                {ciBusy ? "Saving…" : "Save"}
               </Button>
             )}
           </div>
         </Dialog>
       )}
       {load.state === "loading" ? (
-        <Panel title="Werkwijzen">
+        <Panel title="Workflows">
           <PanelSkeleton />
         </Panel>
       ) : load.state === "error" || !d ? (
-        <Panel title="Werkwijzen">
-          <PanelState error title="Werkwijzen konden niet worden gelezen" text={load.state === "error" ? load.message : ""}>
-            <Button onPress={() => (setLoad({ state: "loading" }), fetch())}>Opnieuw</Button>
+        <Panel title="Workflows">
+          <PanelState error title="Could not read the workflows" text={load.state === "error" ? load.message : ""}>
+            <Button onPress={() => (setLoad({ state: "loading" }), fetch())}>Try again</Button>
           </PanelState>
         </Panel>
       ) : (
@@ -212,14 +212,14 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
                   {failed}
                 </div>
               )}
-              <Panel title="Werkwijzen">
-                <PanelState title="Geen lopende feature" text="Een feature begint met een plan in .rigora/plans/. Vraag je AI-tool om met de ontwerpstap te beginnen; dan verschijnt hij hier met zijn stappen." />
+              <Panel title="Workflows">
+                <PanelState title="No running feature" text="A feature starts with a plan in .rigora/plans/. Ask your AI tool to start with the design step; then it shows up here with its steps." />
               </Panel>
             </div>
           ) : (
             <>
-              <nav aria-label="Lopende features" className="flex max-w-[260px] min-w-0 flex-[1_1_220px] flex-col gap-1.5">
-                <div className="px-1 text-(length:--text-sm) text-fg-2">Lopende features</div>
+              <nav aria-label="Running features" className="flex max-w-[260px] min-w-0 flex-[1_1_220px] flex-col gap-1.5">
+                <div className="px-1 text-(length:--text-sm) text-fg-2">Running features</div>
                 {d.features.map((f) => {
                   const on = f === current;
                   return (
@@ -232,7 +232,7 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
                     >
                       <span className={`block ${on ? "font-semibold" : "font-medium"}`}>{f.title}</span>
                       <span className="block truncate text-(length:--text-xs) text-fg-2">
-                        <span className={f.branch ? mono : ""}>{f.branch ?? "nog geen branch"}</span> · stap {f.steps.findIndex((x) => x.state === "current") + 1}
+                        <span className={f.branch ? mono : ""}>{f.branch ?? "no branch yet"}</span> · step {f.steps.findIndex((x) => x.state === "current") + 1}
                       </span>
                     </button>
                   );
@@ -247,10 +247,10 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <h1 className="m-0 text-(length:--text-lg) font-semibold">{current.title}</h1>
                   <span className="text-(length:--text-sm) text-fg-2">
-                    <span className={current.branch ? mono : ""}>{current.branch ?? "nog geen branch"}</span> · <span className={mono}>{current.plan}</span>
+                    <span className={current.branch ? mono : ""}>{current.branch ?? "no branch yet"}</span> · <span className={mono}>{current.plan}</span>
                   </span>
                 </div>
-                <section aria-label="Stappen" className={`${card} px-4 py-3.5`}>
+                <section aria-label="Steps" className={`${card} px-4 py-3.5`}>
                   <ol className="m-0 flex list-none p-0">
                     {current.steps.map((s, i) => (
                       <li key={s.id} aria-current={s.state === "current" ? "step" : undefined} className={`flex items-start ${i < current.steps.length - 1 ? "flex-auto" : "flex-none"}`}>
@@ -276,7 +276,7 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
                 </section>
                 <section className={`${card} px-4 py-3.5`}>
                   <h2 className="m-0 text-(length:--text-ui) font-semibold">
-                    Stap {current.steps.findIndex((s) => s.state === "current") + 1} · {stepLabel[current.step]}
+                    Step {current.steps.findIndex((s) => s.state === "current") + 1} · {stepLabel[current.step]}
                   </h2>
                   <ul className="m-0 mt-1.5 list-none p-0">
                     {current.checks.map((c) => (
@@ -284,10 +284,10 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
                         <CheckMark state={runningPlan === current.plan && c.id.startsWith("script:") ? "running" : c.state} />
                         <div className="min-w-0 flex-1">
                           <div className={c.id.startsWith("script:") ? mono : ""}>{c.label}</div>
-                          {c.detail && <div className={`text-(length:--text-sm) text-fg-2 ${c.state === "error" && c.detail.includes(":") ? mono : ""}`}>{runningPlan === current.plan && c.id.startsWith("script:") ? "draait…" : c.detail}</div>}
+                          {c.detail && <div className={`text-(length:--text-sm) text-fg-2 ${c.state === "error" && c.detail.includes(":") ? mono : ""}`}>{runningPlan === current.plan && c.id.startsWith("script:") ? "running…" : c.detail}</div>}
                           {c.output && (
                             <details className="mt-1">
-                              <summary className="cursor-pointer text-(length:--text-sm) text-fg-2">Uitvoer</summary>
+                              <summary className="cursor-pointer text-(length:--text-sm) text-fg-2">Output</summary>
                               <pre className={`m-0 mt-1 overflow-x-auto rounded-(--radius-sm) bg-surface p-2 text-(length:--text-xs) whitespace-pre-wrap ${mono}`}>{c.output}</pre>
                             </details>
                           )}
@@ -303,16 +303,16 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
                           onPress={() =>
                             navigator.clipboard.writeText(promptFor(project.name, current)).then(
                               () => (setCopied(true), setTimeout(() => setCopied(false), 1500)),
-                              () => setFailed("Kopiëren lukte niet."),
+                              () => setFailed("Could not copy."),
                             )
                           }
                         >
-                          {copied ? "Gekopieerd" : "Kopieer opdracht"}
+                          {copied ? "Copied" : "Copy prompt"}
                         </Button>
                       )}
                       {hasScripts && (
                         <Button isDisabled={busy !== undefined || !current.checkedOut} onPress={() => act("run", "workflow.run", { plan: current.plan })}>
-                          {busy === "run" ? "Checks draaien…" : "Draai checks opnieuw"}
+                          {busy === "run" ? "Running checks…" : "Run checks again"}
                         </Button>
                       )}
                     </div>

@@ -35,7 +35,7 @@ it("keeps the last run per source, marks what is gone as resolved, and answers i
   const gitleaks = o.runs.find((r) => r.source === "gitleaks")!;
   expect(gitleaks.resolved.map((f) => f.file)).toEqual(["b.env"]);
   const failed = o.runs.find((r) => r.source === "semgrep")!;
-  expect(failed).toMatchObject({ error: "Semgrep stopte met code 2: rules could not be fetched" });
+  expect(failed).toMatchObject({ error: "Semgrep stopped with code 2: rules could not be fetched" });
   expect(failed.findings).toHaveLength(2); // the last findings stay
 
   // An AI audit reports, then reports again with one finding fixed.
@@ -55,10 +55,10 @@ it("keeps the last run per source, marks what is gone as resolved, and answers i
 
   const text = formatSecurity(o, new Set(["scanner:gitleaks:generic-api-key:a.env:abcdef1:2"]));
   expect(text.split("\n")[0]).toBe("3 open: 0 critical, 0 high, 3 medium, 0 low.");
-  expect(text).toContain("Semgrep CE: failed (Semgrep stopte met code 2: rules could not be fetched)");
+  expect(text).toContain("Semgrep CE: failed (Semgrep stopped with code 2: rules could not be fetched)");
   expect(text).not.toContain("a.env");
-  expect(formatSecurity(o, new Set(), true)).toContain("critical Generic API Key in Git-geschiedenis  a.env:2 · commit abcdef1  (Gitleaks)");
-  await expect(scanSecurity(root, exec, { semgrep: undefined, gitleaks: undefined, osv: undefined })).rejects.toThrow("Geen scanner geïnstalleerd");
+  expect(formatSecurity(o, new Set(), true)).toContain("critical Generic API Key in Git history  a.env:2 · commit abcdef1  (Gitleaks)");
+  await expect(scanSecurity(root, exec, { semgrep: undefined, gitleaks: undefined, osv: undefined })).rejects.toThrow("No scanner installed");
 });
 
 it("leaves out files inside a nested worktree or repo", () => {

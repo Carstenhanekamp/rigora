@@ -10,23 +10,14 @@ const DAY = 86_400_000;
 export const BING_DAYS = 28;
 export const BING_KEY = "api:bing"; // the keychain account, per computer; set on Instellingen
 
-// Dutch for the screen; rigora_findability answers in English.
-export const BING_ERRORS: Record<string, string> = {
-  "Bing is niet bereikbaar": "Bing could not be reached",
-  "Bing antwoordt niet": "Bing did not answer in time",
-  "Bing weigert de API-sleutel": "Bing refused the API key",
-  "Bing: te veel verzoeken, probeer het later": "Bing: too many requests, try later",
-  "Bing gaf een onleesbaar antwoord": "Bing sent an unreadable answer",
-  "Bing gaf een foutmelding": "Bing answered with an error",
-};
 
 class Unverified extends Error {}
 
-// One API method; answers the list in `d` or throws a short Dutch message (Bing's ApiErrorCode where it sends one).
+// One API method; answers the list in `d` or throws a short message (Bing's ApiErrorCode where it sends one).
 async function ask(fetcher: typeof fetch, method: string, key: string, siteUrl?: string): Promise<any[]> {
   const query = new URLSearchParams({ ...(siteUrl ? { siteUrl } : {}), apikey: key });
   const r = await fetcher(`${API}${method}?${query}`, { redirect: "manual", signal: AbortSignal.timeout(15_000) }).catch((e: Error) => {
-    throw new Error(e.name === "TimeoutError" || e.name === "AbortError" ? "Bing antwoordt niet" : "Bing is niet bereikbaar");
+    throw new Error(e.name === "TimeoutError" || e.name === "AbortError" ? "Bing did not answer in time" : "Bing could not be reached");
   });
   let body: any;
   try {
@@ -35,11 +26,11 @@ async function ask(fetcher: typeof fetch, method: string, key: string, siteUrl?:
     body = undefined;
   }
   const code = typeof body?.ErrorCode === "number" ? body.ErrorCode : undefined;
-  if (code === 3 || code === 6 || code === 10 || r.status === 401 || r.status === 403) throw new Error("Bing weigert de API-sleutel"); // InvalidApiKey, UserBlocked, UserNotFound
-  if (code === 4 || code === 5 || r.status === 429) throw new Error("Bing: te veel verzoeken, probeer het later"); // ThrottleUser, ThrottleHost
+  if (code === 3 || code === 6 || code === 10 || r.status === 401 || r.status === 403) throw new Error("Bing refused the API key"); // InvalidApiKey, UserBlocked, UserNotFound
+  if (code === 4 || code === 5 || r.status === 429) throw new Error("Bing: too many requests, try later"); // ThrottleUser, ThrottleHost
   if (code === 11 || code === 13 || code === 14) throw new Unverified(); // NotFound, NotAllowed, NotAuthorized: the site is not the key's
-  if (!r.ok) throw new Error("Bing gaf een foutmelding"); // InvalidUrl, InvalidParameter, InternalError and the rest
-  if (!Array.isArray(body?.d)) throw new Error("Bing gaf een onleesbaar antwoord");
+  if (!r.ok) throw new Error("Bing answered with an error"); // InvalidUrl, InvalidParameter, InternalError and the rest
+  if (!Array.isArray(body?.d)) throw new Error("Bing sent an unreadable answer");
   return body.d;
 }
 

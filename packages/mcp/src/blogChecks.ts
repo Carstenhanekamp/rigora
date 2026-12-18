@@ -19,15 +19,15 @@ export function blogChecks(f: BlogFields): BlogCheck[] {
   const description = (f.description || f.excerpt || "").trim().length; // Payload sites usually fall back to the excerpt
   const c = (group: BlogCheck["group"], state: BlogCheck["state"], text: string): BlogCheck => ({ group, state, text });
   return [
-    c("seo", title >= 30 && title <= 60 ? "ok" : "warn", `Titel ${title} tekens${title > 60 ? ", wordt afgekapt in Google" : title < 30 ? ", kort" : ""}`),
-    c("seo", !description ? "bad" : description >= 50 && description <= 155 ? "ok" : "warn", !description ? "Meta-description ontbreekt" : `Meta-description ${description} tekens${description < 50 ? ", mag langer" : description > 155 ? ", te lang" : ""}`),
-    c("seo", h1 ? "bad" : "ok", h1 ? `${h1 + 1} H1-koppen; de titel is al de H1` : "Eén H1-kop"),
-    c("seo", internal >= 2 ? "ok" : "warn", `${internal} ${internal === 1 ? "interne link" : "interne links"} in de tekst${internal < 2 ? ", minstens 2" : ""}`),
-    c("geo", intro && intro <= 60 ? "ok" : "warn", intro && intro <= 60 ? "Kernantwoord in de eerste alinea" : "Geen kort antwoord bovenaan"),
-    c("geo", h2.length && questions * 2 >= h2.length ? "ok" : "warn", `${questions} van ${h2.length} koppen zijn vragen`),
-    c("geo", lists ? "ok" : "warn", lists ? "Lijsten met stappen of punten" : "Geen lijsten"),
-    c("geo", numbers >= 3 ? "ok" : "warn", numbers >= 3 ? "Concrete cijfers en termijnen" : "Weinig concrete cijfers"),
-    c("geo", external ? "ok" : "warn", external ? `${external} externe ${external === 1 ? "bron" : "bronnen"}` : "Geen externe bronnen"),
+    c("seo", title >= 30 && title <= 60 ? "ok" : "warn", `Title ${title} characters${title > 60 ? ", cut off in Google" : title < 30 ? ", short" : ""}`),
+    c("seo", !description ? "bad" : description >= 50 && description <= 155 ? "ok" : "warn", !description ? "Meta description missing" : `Meta description ${description} characters${description < 50 ? ", could be longer" : description > 155 ? ", too long" : ""}`),
+    c("seo", h1 ? "bad" : "ok", h1 ? `${h1 + 1} H1 headings; the title is already the H1` : "One H1 heading"),
+    c("seo", internal >= 2 ? "ok" : "warn", `${internal} ${internal === 1 ? "internal link" : "internal links"} in the text${internal < 2 ? ", at least 2" : ""}`),
+    c("geo", intro && intro <= 60 ? "ok" : "warn", intro && intro <= 60 ? "Core answer in the first paragraph" : "No short answer at the top"),
+    c("geo", h2.length && questions * 2 >= h2.length ? "ok" : "warn", `${questions} of ${h2.length} headings are questions`),
+    c("geo", lists ? "ok" : "warn", lists ? "Lists of steps or points" : "No lists"),
+    c("geo", numbers >= 3 ? "ok" : "warn", numbers >= 3 ? "Concrete numbers and time frames" : "Few concrete numbers"),
+    c("geo", external ? "ok" : "warn", external ? `${external} external ${external === 1 ? "source" : "sources"}` : "No external sources"),
   ];
 }
 

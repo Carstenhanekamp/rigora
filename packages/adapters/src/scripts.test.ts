@@ -20,7 +20,7 @@ it("runs a real script, and a signal ends the script's children too", async () =
 it("says so when the package manager is missing", async () => {
   const { code, output } = await runPackage("geen-pakketbeheer", ["install"], tmpdir());
   expect(code).not.toBe(0);
-  if (process.platform !== "win32") expect(output).toBe("geen-pakketbeheer niet gevonden");
+  if (process.platform !== "win32") expect(output).toBe("geen-pakketbeheer not found");
 });
 
 // A process group is a Unix idea; on Windows taskkill /F ends the tree at once.

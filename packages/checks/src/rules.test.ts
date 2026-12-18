@@ -112,7 +112,7 @@ describe("report", () => {
     expect(desc).toMatchObject({ severity: "error", paths: ["/", "/blog/eerste-post"] });
     expect(desc.file).toBeUndefined(); // two different files
     expect(r.issues.find((i) => i.rule === "status")).toMatchObject({ paths: ["/weg"], file: "app/page.tsx" });
-    expect(r.issues.find((i) => i.rule === "ai-bots")).toMatchObject({ title: "AI-zoekcrawler geblokkeerd: PerplexityBot", severity: "warning" });
+    expect(r.issues.find((i) => i.rule === "ai-bots")).toMatchObject({ title: "AI search crawler blocked: PerplexityBot", severity: "warning" });
     expect(r.issues.find((i) => i.rule === "speed")).toMatchObject({ severity: "warning" });
     expect(r.issues.findIndex((i) => i.severity === "warning")).toBeGreaterThan(r.issues.findLastIndex((i) => i.severity === "error"));
   });
@@ -121,7 +121,7 @@ describe("report", () => {
     expect(r.llms).toEqual({ found: true, linked: 1 });
     expect(r.health).toBe(Math.round((r.pages[0].seo! + r.pages[1].seo!) / 2));
     expect(r.geo).toBeDefined();
-    expect(r.passed.map((p) => p.text)).toContain("HTTP stuurt door naar HTTPS");
+    expect(r.passed.map((p) => p.text)).toContain("HTTP redirects to HTTPS");
   });
 });
 
@@ -133,9 +133,9 @@ it("a sitemap and canonicals of another domain are named once, not as missing on
     sitemap: { found: true, urls: ["https://ander.example/"] },
     pages: [{ path: "/", res: { status: 200, url: "https://voorbeeld.nl/", hops: 0, headers: {}, body: html } }],
   });
-  expect(r.issues.find((i) => i.rule === "sitemap-host")?.title).toBe("sitemap.xml noemt alleen ander.example");
+  expect(r.issues.find((i) => i.rule === "sitemap-host")?.title).toBe("sitemap.xml only names ander.example");
   expect(r.issues.some((i) => i.rule === "sitemap")).toBe(false);
-  expect(r.pages[0].rules.find((x) => x.id === "canonical-other")?.text).toBe("Canonical wijst naar https://ander.example/");
+  expect(r.pages[0].rules.find((x) => x.id === "canonical-other")?.text).toBe("Canonical points to https://ander.example/");
 });
 
 describe("scanner edge cases", () => {

@@ -3,9 +3,9 @@ import type { NavItem, NavSection } from "@rigora/ui";
 // Section headings and order from the Main board. A new page goes in by adding its id here.
 const sections: { label: string; ids: string[] }[] = [
   { label: "Project", ids: ["overview", "issues", "structure", "components", "database", "memory"] },
-  { label: "Bouwen en uitrollen", ids: ["workflows", "git", "hosting", "domains", "security"] },
-  { label: "Groei en content", ids: ["findability", "visitors", "blog", "content", "media", "packages"] }, // Vindbaarheid, Bezoekers, Blog, Content, Media, Pakketten
-  { label: "AI en koppelingen", ids: ["mcp"] },
+  { label: "Build and ship", ids: ["workflows", "git", "hosting", "domains", "security"] },
+  { label: "Growth and content", ids: ["findability", "visitors", "blog", "content", "media", "packages"] }, // Vindbaarheid, Bezoekers, Blog, Content, Media, Pakketten
+  { label: "AI and connections", ids: ["mcp"] },
 ];
 
 // Puts the items in their sections in board order. Empty sections are left out; an item

@@ -5,10 +5,10 @@ import { readNotices, saveNotices, type NoticeSettings } from "./notifications.t
 // Board Instellingen › Meldingen (plan 0036). Only the computer's own notifications: e-mail is not in this repository.
 type Row = { id: keyof NoticeSettings; label: string; aria: string; detail?: string };
 const KINDS: Row[] = [
-  { id: "build", label: "Een build mislukt", aria: "Build mislukt" },
-  { id: "claude", label: "Claude klaar is met een taak", aria: "Claude klaar" },
-  { id: "security", label: "Er een beveiligingsissue met ernst hoog is", aria: "Beveiligingsissue" },
-  { id: "domain", label: "Een domein of certificaat bijna verloopt", aria: "Domein verloopt", detail: "Domein 30 dagen, certificaat 14 dagen van tevoren" },
+  { id: "build", label: "A build fails", aria: "Build fails" },
+  { id: "claude", label: "Claude finishes a task", aria: "Claude finishes" },
+  { id: "security", label: "There is a high-severity security issue", aria: "Security issue" },
+  { id: "domain", label: "A domain or certificate is about to expire", aria: "Domain expires", detail: "Domain 30 days, certificate 14 days ahead" },
 ];
 const card = "rounded-(--radius-md) border border-line bg-bg px-4 pb-1";
 const row = "flex min-h-12 items-center gap-3 border-t border-line py-1.5";
@@ -29,12 +29,12 @@ export function NotificationSettings() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
       <section className={card}>
-        <h2 className="m-0 pt-3 pb-1 text-(length:--text-ui) font-semibold">Meld het als</h2>
+        <h2 className="m-0 pt-3 pb-1 text-(length:--text-ui) font-semibold">Notify me when</h2>
         {KINDS.map(line)}
       </section>
       <section className={card}>
-        <h2 className="m-0 pt-3 pb-1 text-(length:--text-ui) font-semibold">Waar</h2>
-        {line({ id: "os", label: "Meldingen van de computer", aria: "Meldingen van de computer" })}
+        <h2 className="m-0 pt-3 pb-1 text-(length:--text-ui) font-semibold">Where</h2>
+        {line({ id: "os", label: "Computer notifications", aria: "Computer notifications" })}
         {problem && (
           <div role="alert" className="pb-2 text-(length:--text-sm) text-error-fg">
             {problem}

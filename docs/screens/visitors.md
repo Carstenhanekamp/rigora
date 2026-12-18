@@ -1,13 +1,13 @@
-# Bezoekers
+# Visitors
 
 Visitor numbers of the project's site, from your own [Rybbit](https://rybbit.com) (open source web analytics, on Rybbit Cloud or your own server). Rigora runs no analytics service and holds no keys of its own.
 
 ## The screen
 
 - **Key figures** for the last 7, 30 or 90 days: visitors, pageviews, sessions, bounce rate and average visit duration, then visitors per day.
-- **Bronnen**: the top 10 referrers; *Direct* is traffic without one.
-- **Pagina's**: the top 10 pages.
-- **Koppeling**: whether the Rybbit tracking script is in the code, the Rybbit address and site ID, *Open in Rybbit* (opens the dashboard in your browser), *Sleutel wijzigen* and *Ontkoppelen*.
+- **Sources**: the top 10 referrers; *Direct* is traffic without one.
+- **Pages**: the top 10 pages.
+- **Connection**: whether the Rybbit tracking script is in the code, the Rybbit address and site ID, *Open in Rybbit* (opens the dashboard in your browser), *Change key* and *Disconnect*.
 
 ## Connecting
 
@@ -16,7 +16,7 @@ Fill in the Rybbit address (`https://app.rybbit.io` or your own), the site ID an
 - address and site ID in `.rigora/config.json` under `visitors` (not secret);
 - the API key in the OS keychain (macOS Keychain, Windows Credential Manager, Secret Service on Linux), never in a file or the local database.
 
-The key is only sent to the address you typed, over https, and redirects are refused. Paths and referrers come from visitors, so they are shown cut to 80 characters. *Ontkoppelen* removes both.
+The key is only sent to the address you typed, over https, and redirects are refused. Paths and referrers come from visitors, so they are shown cut to 80 characters. *Disconnect* removes both.
 
 ## Empty state
 
@@ -24,8 +24,8 @@ Without a connection the screen says which analytics script the code has. Rigora
 
 ## Not yet
 
-- *Ingebed* (the Rybbit dashboard inside Rigora with a saved login): *Open in Rybbit* opens it in the browser instead.
-- The SEO column next to the pages: comes with Vindbaarheid.
+- *Embedded* (the Rybbit dashboard inside Rigora with a saved login): *Open in Rybbit* opens it in the browser instead.
+- The SEO column next to the pages: comes with Findability.
 - Numbers from Plausible, Umami and others.
 
 ## MCP

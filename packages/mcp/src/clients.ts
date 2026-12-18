@@ -71,11 +71,11 @@ const claudeSignedIn = async (root: string): Promise<boolean | undefined> => {
 // Opens the browser sign-in of Claude Code and waits until it is done; only on the user's click.
 export async function loginClaude(root: string): Promise<void> {
   const bin = findBin("claude");
-  if (!bin) throw new Error("Claude Code is niet gevonden");
+  if (!bin) throw new Error("Claude Code was not found");
   const p = promisify(execFile)(bin, ["auth", "login"], { cwd: root, timeout: 5 * 60_000 });
   p.child.stdin?.end(); // no code can be pasted here: the browser sign-in finishes it
   await p.catch(() => {
-    throw new Error("Inloggen bij Claude Code lukte niet of duurde langer dan 5 minuten. Probeer het opnieuw.");
+    throw new Error("Signing in to Claude Code did not work or took longer than 5 minutes. Try again.");
   });
 }
 
@@ -128,14 +128,14 @@ export async function readMcpOverview(root: string): Promise<McpOverview> {
 // Diensten (plan 0046): GitHub by its CLI; then each host an environment of the project uses (Hosting, by config or
 // files). Rigora keeps no host token (decision 0070): deploys come through GitHub Deployments.
 export function serviceStates(github: "ok" | "missing" | "login", hosts: EnvironmentConfig[] | Error): McpService[] {
-  const gh: McpService = github === "ok" ? { id: "github", name: "GitHub", state: "ok" } : { id: "github", name: "GitHub", state: "error", reason: github === "missing" ? "gh niet gevonden" : "niet ingelogd bij gh" };
-  if (hosts instanceof Error) return [gh, { id: "none", name: "Hosting", state: "error", reason: ".rigora/config.json onleesbaar" }];
+  const gh: McpService = github === "ok" ? { id: "github", name: "GitHub", state: "ok" } : { id: "github", name: "GitHub", state: "error", reason: github === "missing" ? "gh not found" : "not signed in to gh" };
+  if (hosts instanceof Error) return [gh, { id: "none", name: "Hosting", state: "error", reason: ".rigora/config.json cannot be read" }];
   const used = [...new Set(hosts.map((e) => e.target))];
-  if (!used.length) return [gh, { id: "none", name: "Geen host", state: "off" }];
+  if (!used.length) return [gh, { id: "none", name: "No host", state: "off" }];
   return [
     gh,
     // A homeserver is reached through its address (health route, tunnel check); without one rigora_hosting cannot check it.
-    ...used.map((id): McpService => (id === "homeserver" && !hosts.some((e) => e.target === id && e.url) ? { id, name: targetLabel[id], state: "error", reason: "geen adres ingesteld" } : { id, name: targetLabel[id], state: "ok" })),
+    ...used.map((id): McpService => (id === "homeserver" && !hosts.some((e) => e.target === id && e.url) ? { id, name: targetLabel[id], state: "error", reason: "no address set" } : { id, name: targetLabel[id], state: "ok" })),
   ];
 }
 
@@ -143,19 +143,19 @@ export function serviceStates(github: "ok" | "missing" | "login", hosts: Environ
 export async function connectClient(id: McpClientId, root: string): Promise<void> {
   claudeStates.delete(root);
   const [command, ...args] = rigoraCommand();
-  if (temporary(command)) throw new Error("Zet Rigora eerst in de map Programma's en open het daar; van hier kan een AI-tool het later niet starten");
+  if (temporary(command)) throw new Error("Move Rigora to the Applications folder first and open it there; from here an AI tool cannot start it later");
   if (id === "cursor") {
     const json = await cursorServers().catch(() => {
-      throw new Error(`${cursorFile()} kan niet worden gelezen; los het eerst op`);
+      throw new Error(`${cursorFile()} cannot be read; fix it first`);
     });
-    if (!json) throw new Error(`${cursorFile()} kan niet worden gelezen; los het eerst op`);
+    if (!json) throw new Error(`${cursorFile()} cannot be read; fix it first`);
     const servers = (json.mcpServers ?? {}) as Record<string, unknown>;
     // ${workspaceFolder}: Cursor fills in the open project, so one entry serves every project.
     await writeJson(cursorFile(), { ...json, mcpServers: { ...servers, rigora: { command, args: [...args, "mcp", "${workspaceFolder}"] } } });
     return;
   }
   const bin = findBin(id);
-  if (!bin) throw new Error(`${NAMES[id]} is niet gevonden`);
+  if (!bin) throw new Error(`${NAMES[id]} was not found`);
   // Claude Code: local scope, per user and per project, never in Git. Codex keeps one global list and starts in the project folder.
   const add = id === "claude" ? ["mcp", "add", "--scope", "local", "rigora", "--", command, ...args, "mcp", root] : ["mcp", "add", "rigora", "--", command, ...args, "mcp"];
   await run(bin, ["mcp", "remove", ...(id === "claude" ? ["--scope", "local"] : []), "rigora"], root).catch(() => {}); // an old entry, for example after a move

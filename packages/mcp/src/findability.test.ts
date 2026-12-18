@@ -63,7 +63,7 @@ it("finds the site from Hosting or Domeinen, crawls, caches and answers in short
 
   const text = formatFindability(o);
   expect(text.split("\n")[0]).toMatch(/^https:\/\/voorbeeld\.nl · 2 pages crawled, 2 indexable · health \d+\/100/);
-  expect(text).toContain("error    Canonical wijst naar een andere pagina  /blog/hamer  CMS: posts (app/blog/[slug]/page.tsx)");
+  expect(text).toContain("error    Canonical points to another page  /blog/hamer  CMS: posts (app/blog/[slug]/page.tsx)");
   expect(text).toContain("Speed: offline");
   expect(text.split("\n").length).toBeLessThan(30);
   expect(formatFindability(o, "/blog/hamer")).toMatch(/^\/blog\/hamer · SEO \d+ · GEO \d+ · CMS posts, app\/blog\/\[slug\]\/page.tsx/);
@@ -77,7 +77,7 @@ it("finds the site from Hosting or Domeinen, crawls, caches and answers in short
 
   const issues = buildIssues([], null, [], [], [r]).filter((i) => i.source === "findability");
   expect(issues.some((i) => i.key.startsWith("findability:ai-") || i.key.startsWith("findability:links-"))).toBe(false); // screen only
-  expect(issues.find((i) => i.key === "findability:description-missing:error")).toMatchObject({ title: "Meta-description ontbreekt (2 pagina's)", area: "findability", place: { url: "https://voorbeeld.nl" } });
+  expect(issues.find((i) => i.key === "findability:description-missing:error")).toMatchObject({ title: "Meta description missing (2 pages)", area: "findability", place: { url: "https://voorbeeld.nl" } });
 });
 
 it("static routes are crawled; a dynamic route without a collection is code", () => {
@@ -90,11 +90,11 @@ it("static routes are crawled; a dynamic route without a collection is code", ()
 describe("several sites (plan 0025)", () => {
   it("validates: http(s) only, origin, no duplicates with or without www, at most 5", () => {
     expect(cleanSites(["voorbeeld.nl/blog?x=1", "https://www.Voorbeeld.nl/", "http://docs.voorbeeld.nl:8080/a"])).toEqual(["https://voorbeeld.nl", "http://docs.voorbeeld.nl:8080"]);
-    expect(() => cleanSites(["ftp://voorbeeld.nl"])).toThrow("geen adres van een site");
-    expect(() => cleanSites(["geen site"])).toThrow("geen adres van een site");
-    expect(() => cleanSites([42])).toThrow("geen adres van een site");
-    expect(() => cleanSites("https://voorbeeld.nl")).toThrow("Geen lijst");
-    expect(() => cleanSites(["a.nl", "b.nl", "c.nl", "d.nl", "e.nl", "f.nl"])).toThrow("Hoogstens 5 sites");
+    expect(() => cleanSites(["ftp://voorbeeld.nl"])).toThrow("is not the address of a site");
+    expect(() => cleanSites(["geen site"])).toThrow("is not the address of a site");
+    expect(() => cleanSites([42])).toThrow("is not the address of a site");
+    expect(() => cleanSites("https://voorbeeld.nl")).toThrow("Not a list of sites");
+    expect(() => cleanSites(["a.nl", "b.nl", "c.nl", "d.nl", "e.nl", "f.nl"])).toThrow("At most 5 sites");
     expect(cleanSites(["a.nl", "b.nl", "c.nl", "d.nl", "e.nl", "www.a.nl"])).toHaveLength(5); // a duplicate does not count
   });
 
@@ -118,15 +118,15 @@ describe("several sites (plan 0025)", () => {
     expect((await readFindability(root, "https://docs.voorbeeld.nl")).report?.site).toBe("https://docs.voorbeeld.nl");
     await refreshFindability(root, routes, web);
     expect((await readFindability(root)).report?.site).toBe("https://voorbeeld.nl");
-    await expect(readFindability(root, "ander.example")).rejects.toThrow("geen van de sites");
-    await expect(refreshFindability(root, routes, web, false, "ander.example")).rejects.toThrow("geen van de sites");
+    await expect(readFindability(root, "ander.example")).rejects.toThrow("is none of the sites");
+    await expect(refreshFindability(root, routes, web, false, "ander.example")).rejects.toThrow("is none of the sites");
 
     const reports = await readFindabilityReports(root);
     expect(reports.map((r) => r.site)).toEqual(["https://voorbeeld.nl", "https://docs.voorbeeld.nl"]);
     const issues = buildIssues([], null, [], [], reports).filter((i) => i.source === "findability");
-    expect(issues.find((i) => i.key === "findability:docs.voorbeeld.nl:description-missing:error")?.title).toBe("docs.voorbeeld.nl: Meta-description ontbreekt");
+    expect(issues.find((i) => i.key === "findability:docs.voorbeeld.nl:description-missing:error")?.title).toBe("docs.voorbeeld.nl: Meta description missing");
     // The first site keeps the keys it had alone, so an issue ignored then stays ignored.
-    expect(issues.find((i) => i.key === "findability:description-missing:error")?.title).toBe("voorbeeld.nl: Meta-description ontbreekt (2 pagina's)");
+    expect(issues.find((i) => i.key === "findability:description-missing:error")?.title).toBe("voorbeeld.nl: Meta description missing (2 pages)");
     const before = withIgnored(buildIssues([], null, [], [], [reports[0]]), [{ key: "findability:description-missing:error", at: 1 }]);
     const after = withIgnored(buildIssues([], null, [], [], reports), [{ key: "findability:description-missing:error", at: 1 }]);
     expect(before.find((i) => i.key === "findability:description-missing:error")?.ignored).toBe(true);
@@ -162,7 +162,7 @@ describe("several sites (plan 0025)", () => {
     const start = performance.now();
     expect((await readFindability(root)).sites).toEqual(["https://site0.nl", "https://site1.nl", "https://site2.nl"]);
     expect(performance.now() - start).toBeLessThan(500);
-    expect(() => cleanSites(Array.from({ length: 20_000 }, () => "a.nl"))).toThrow("Hoogstens 5 sites");
+    expect(() => cleanSites(Array.from({ length: 20_000 }, () => "a.nl"))).toThrow("At most 5 sites");
   });
 
   it("names the host of every site once two are set, even when only the second has a report", async () => {
@@ -232,29 +232,29 @@ it("saves a focus keyword per site and page; its rules count in the score, not o
   const cleared = await setKeyword(root, "https://voorbeeld.nl", "/", "");
   expect(cleared.report!.pages.find((p) => p.path === "/")!.keyword).toBeUndefined();
   expect(cleared.report!.pages.find((p) => p.path === "/blog/hamer")!.keyword).toBe("hamer");
-  await expect(setKeyword(root, undefined, "geen-pad", "x")).rejects.toThrow("Geen pad");
-  await expect(setKeyword(root, undefined, "/blog/hamer", null)).rejects.toThrow("Geen zoekterm"); // never a silent delete
-  await expect(setKeyword(root, undefined, "/", "x".repeat(101))).rejects.toThrow("hoogstens 100");
-  await expect(setKeyword(root, "ander.example", "/", "x")).rejects.toThrow("geen van de sites");
+  await expect(setKeyword(root, undefined, "geen-pad", "x")).rejects.toThrow("Not the path of a page");
+  await expect(setKeyword(root, undefined, "/blog/hamer", null)).rejects.toThrow("No keyword"); // never a silent delete
+  await expect(setKeyword(root, undefined, "/", "x".repeat(101))).rejects.toThrow("at most 100");
+  await expect(setKeyword(root, "ander.example", "/", "x")).rejects.toThrow("is none of the sites");
 });
 
 describe("AI test questions (decision 0031)", () => {
   it("cleans the list: text, at most 200 characters, at most 10, no empties or duplicates", () => {
     expect(cleanQuestions(["  Waar koop ik\n een hamer? ", "", "waar koop ik een hamer?", "Tweede"])).toEqual(["Waar koop ik een hamer?", "Tweede"]);
-    expect(() => cleanQuestions("vraag")).toThrow("Geen lijst");
-    expect(() => cleanQuestions([1])).toThrow("tekst");
-    expect(() => cleanQuestions(["x".repeat(201)])).toThrow("hoogstens 200");
-    expect(() => cleanQuestions(Array.from({ length: 11 }, (_, i) => `Vraag ${i}`))).toThrow("Hoogstens 10");
+    expect(() => cleanQuestions("vraag")).toThrow("Not a list of questions");
+    expect(() => cleanQuestions([1])).toThrow("A question is text");
+    expect(() => cleanQuestions(["x".repeat(201)])).toThrow("at most 200");
+    expect(() => cleanQuestions(Array.from({ length: 11 }, (_, i) => `Vraag ${i}`))).toThrow("At most 10");
   });
 
   it("asks every question to every provider with a key, two at a time, and keeps the last test per site", async () => {
     const root = mkdtempSync(join(tmpdir(), "rigora-find-ai-"));
     await setSites(root, ["https://voorbeeld.nl", "https://docs.voorbeeld.nl"]);
-    await expect(testAi(root, undefined, { openai: "sk-openai-12345678" }, 1000)).rejects.toThrow("Geen testvragen");
+    await expect(testAi(root, undefined, { openai: "sk-openai-12345678" }, 1000)).rejects.toThrow("No test questions");
     const o = await setQuestions(root, "voorbeeld.nl", ["Waar koop ik een hamer?", "Beste zaag?"]);
     expect(o.questions).toEqual(["Waar koop ik een hamer?", "Beste zaag?"]);
     expect((await readFindability(root, "docs.voorbeeld.nl")).questions).toBeUndefined(); // per site
-    await expect(testAi(root, undefined, { openai: "" }, 1000)).rejects.toThrow("Geen sleutels");
+    await expect(testAi(root, undefined, { openai: "" }, 1000)).rejects.toThrow("No keys");
 
     const keys = { openai: "sk-openai-12345678", anthropic: "sk-ant-12345678", gemini: 42 };
     let busy = 0;
@@ -314,7 +314,7 @@ it("adds one Bing line with clicks, impressions and the top 3 queries when a key
   expect(calls).toBe(4); // an hour from the cache
   expect(formatFindability({ ...o, report }, undefined, Date.now(), [], undefined)).toContain(process.platform === "win32" ? "Bing: not available in rigora mcp on Windows" : "Bing: no API key on this computer");
   const failed = await bingLine("https://ander.voorbeeld.nl", keychain, (async () => new Response(JSON.stringify({ ErrorCode: 3 }), { status: 400 })) as typeof fetch);
-  expect(failed).toEqual({ state: "error", message: "Bing weigert de API-sleutel" });
+  expect(failed).toEqual({ state: "error", message: "Bing refused the API key" });
   expect(formatFindability({ ...o, report }, undefined, Date.now(), [], failed)).toContain("Bing: Bing refused the API key.");
   expect(await bingLine(o.site, async () => undefined, fetcher)).toBeUndefined();
 });

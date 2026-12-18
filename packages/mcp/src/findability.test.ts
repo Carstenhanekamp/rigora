@@ -76,7 +76,8 @@ it("finds the site from Hosting or Domeinen, crawls, caches and answers in short
   expect(currentReport(other)).toBeUndefined(); // and its issues are left out
 
   const issues = buildIssues([], null, [], [], [r]).filter((i) => i.source === "findability");
-  expect(issues.some((i) => i.key.startsWith("findability:ai-") || i.key.startsWith("findability:links-"))).toBe(false); // screen only
+  expect(issues.some((i) => /^findability:(ai-(questions|lists|numbers|sources|schema)|links-|llms-)/.test(i.key))).toBe(false); // screen only
+  expect(issues.some((i) => i.key === "findability:ai-org:warning")).toBe(true); // a site signal (plan 0065)
   expect(issues.find((i) => i.key === "findability:description-missing:error")).toMatchObject({ title: "Meta description missing (2 pages)", area: "findability", place: { url: "https://voorbeeld.nl" } });
 });
 

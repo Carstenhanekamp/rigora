@@ -1,6 +1,6 @@
 import type { ClaudeTask, Finding, FindPage, GitCommit, HostingEnv, Issue } from "@rigora/protocol";
 import { expect, it } from "vitest";
-import { fixPrompt, issuePrompt } from "./Findability.tsx";
+import { fixPrompt, issuePrompt, questionPrompt } from "./Findability.tsx";
 import { commitPrompt } from "./Git.tsx";
 import { movePrompt, promptFor } from "./Hosting.tsx";
 import { batchOf, issuesPrompt, sendTitle } from "./Issues.tsx";
@@ -57,6 +57,7 @@ it("quotes text from a scan or a crawl, because Claude runs these tasks on its o
     securityPrompt(evil, [finding]),
     issuePrompt(evil, evil, { rule: "title", category: "content", severity: "error", title: evil, paths: [evil], file: evil, cms: evil } as never),
     fixPrompt(evil, evil, page, { id: "title", text: evil, state: "error" } as never),
+    questionPrompt(evil, evil, evil, [{ provider: "openai", others: [evil, "rival.example"] }], [page]),
   ];
   for (const p of prompts) {
     expect(p).not.toMatch(/[\u2028\u{e0041}]/u);
@@ -65,6 +66,8 @@ it("quotes text from a scan or a crawl, because Claude runs these tasks on its o
   }
   expect(prompts[0]).toContain("do not rewrite the Git history");
   expect(securityPrompt("x", [{ ...finding, source: "semgrep" }])).not.toContain("Leaked keys");
+  expect(prompts[3]).toContain('"rival.example"');
+  expect(prompts[3]).toContain("Never invent facts");
 });
 
 it("sends leaks in packages as a task of their own, code first", () => {

@@ -1,4 +1,4 @@
-import type { AiProvider, BingStats, FindabilityOverview, FindabilityReport, FindCategory, FindIssue, FindPage, FindRule, Project } from "@rigora/protocol";
+import type { AiAnswer, AiProvider, BingStats, FindabilityOverview, FindabilityReport, FindCategory, FindIssue, FindPage, FindRule, Project } from "@rigora/protocol";
 import { Badge, Button, Dialog, ErrorLine, MenuButton, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { findabilityKey } from "@rigora/core/issue-keys";
 import { promptData } from "@rigora/mcp/task-prompt";
@@ -72,7 +72,14 @@ export function Card({ title, detail, children }: { title: string; detail?: Reac
 }
 
 // What a Naar Claude button needs. keyOf: the key of the same problem on Issues, so its task shows on both.
-type ToClaude = { project: string; host: string; tasks: ReturnType<typeof useTasks>; keyOf: (i: Pick<FindIssue, "rule" | "severity">) => string; onFail: (message?: string) => void };
+export type ToClaude = { project: string; host: string; tasks: ReturnType<typeof useTasks>; keyOf: (i: Pick<FindIssue, "rule" | "severity">) => string; onFail: (message?: string) => void };
+
+// A problem's button: its task when there is one, else Send to Claude.
+function IssueSend({ issue, claude, small }: { issue: FindIssue; claude: ToClaude; small?: boolean }) {
+  const task = taskOf(claude.tasks.load, claude.keyOf(issue));
+  if (task) return <TaskChip task={task} onRetry={claude.tasks.retry} />;
+  return <SendButton aria-label={`Send to Claude: ${issue.title}`} className={small ? "h-6 px-2.5 text-(length:--text-sm)" : undefined} tasks={claude.tasks} title={issue.title} prompt={() => issuePrompt(claude.project, claude.host, issue)} issues={[claude.keyOf(issue)]} onFail={claude.onFail} />;
+}
 
 // One problem: what, how many pages, where to change it; the pages fold open.
 function IssueRows({ issues, onOpen, claude, showCategory }: { issues: FindIssue[]; onOpen: (file: string) => void; claude: ToClaude; showCategory?: boolean }) {
@@ -82,7 +89,6 @@ function IssueRows({ issues, onOpen, claude, showCategory }: { issues: FindIssue
       {issues.map((i) => {
         const key = `${i.rule}:${i.severity}`;
         const on = open === key;
-        const task = taskOf(claude.tasks.load, claude.keyOf(i));
         return (
           <li key={key} className="border-t border-line first:border-t-0">
             <div className="flex items-start gap-3 px-4 py-2.5">
@@ -99,11 +105,7 @@ function IssueRows({ issues, onOpen, claude, showCategory }: { issues: FindIssue
                     <Button onPress={() => onOpen(i.file!)}>Open in editor</Button>
                   </>
                 )}
-                {task ? (
-                  <TaskChip task={task} onRetry={claude.tasks.retry} />
-                ) : (
-                  <SendButton aria-label={`Send to Claude: ${i.title}`} tasks={claude.tasks} title={i.title} prompt={() => issuePrompt(claude.project, claude.host, i)} issues={[claude.keyOf(i)]} onFail={claude.onFail} />
-                )}
+                <IssueSend issue={i} claude={claude} />
               </div>
             </div>
             {on && (
@@ -400,6 +402,24 @@ export const fixPrompt = (project: string, host: string, p: FindPage, x: FindRul
     ...FIND_END,
   ].join("\n");
 
+// A test question no model answered with the site (plan 0065). The question is the user's, the domains come from the models' answers: data in quotes.
+export const questionPrompt = (project: string, host: string, question: string, answers: AiAnswer[], pages: FindPage[]) => {
+  const others = [...new Set(answers.flatMap((a) => a.others ?? []))].slice(0, 10);
+  const ok = pages.filter((p) => p.state === "ok");
+  return [
+    `Make ${promptData(project, 80)}, on ${promptData(host, 100)}, the site AI assistants name for this question: ${promptData(question, 200)}.`,
+    `In Rigora's last test, none of the ${answers.length === 1 ? "AI model" : `${answers.length} AI models`} named the site or gave it as a source.`,
+    ...(others.length ? [`They cited instead: ${others.map((d) => promptData(d, 100)).join(", ")}.`] : []),
+    `Pages of the site: ${ok.slice(0, 30).map((p) => promptData(p.path, 200) + (p.source ? ` (${promptData(p.source.file, 200)})` : "")).join(", ")}${ok.length > 30 ? ` and ${ok.length - 30} more` : ""}.`,
+    "1. Find the page that should answer this question. If none fits, add a page or a section where the structure of the site allows it.",
+    "2. Put the question as a heading on that page and answer it directly in the paragraph below, in the language of the site. Name the site and what it offers.",
+    "3. Back the answer with concrete facts from the project: features, prices, figures. Never invent facts: leave out what the project does not say and ask for it in your report.",
+    "4. Add the question and its answer to an FAQ block with FAQPage JSON-LD on that page, and add the page to llms.txt if the site has one.",
+    "5. Not everything is in the code: end your report with at most 5 other sites that should mention this site, starting with the domains the models cited.",
+    ...FIND_END,
+  ].join("\n");
+};
+
 function PageDetail({ p, site, claude, onOpen, onKeyword }: { p: FindPage; site: string; claude: ToClaude; onOpen: (file: string) => void; onKeyword: (path: string, kw: string) => Promise<void> }) {
   const t = p.title?.length ?? 0;
   const m = p.description?.length ?? 0;
@@ -586,7 +606,7 @@ const kindLabel = { search: "Search", user: "On request", training: "Training" }
 
 type Testing = { site: string; done: number; total: number };
 
-function Ai({ r, d, keys, usage, testing, failed, onSaved, onNavigate }: { r: FindabilityReport; d: FindabilityOverview; keys?: AiProvider[]; usage?: AiUsage; testing?: Testing; failed?: string; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
+function Ai({ r, d, claude, keys, usage, testing, failed, onSaved, onNavigate }: { r: FindabilityReport; d: FindabilityOverview; claude: ToClaude; keys?: AiProvider[]; usage?: AiUsage; testing?: Testing; failed?: string; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
   const ok = r.pages.filter((p) => p.state === "ok");
   const search = r.bots.filter((b) => b.kind !== "training");
   const has = (p: FindPage, id: string) => p.rules.find((x) => x.id === id || x.id.startsWith(`${id}-`));
@@ -594,13 +614,16 @@ function Ai({ r, d, keys, usage, testing, failed, onSaved, onNavigate }: { r: Fi
   const faqs = ok.filter((p) => has(p, "ai-faq"));
   const withSchema = ok.filter((p) => p.schema.length).length;
   const home = r.pages.find((p) => p.path === "/");
-  const signals: [string, string, boolean][] = [
-    ["llms.txt", r.llms.found ? `${r.llms.linked} of ${pagesText(ok.length)}` : "missing", r.llms.found],
-    ["Organization schema", home?.schema.includes("Organization") ? "on the homepage" : "not on the homepage", !!home?.schema.includes("Organization")],
-    ["Article schema", articles.length ? `${articles.filter((p) => p.schema.some((s) => /Article|BlogPosting/.test(s))).length} of ${articles.length} ${articles.length === 1 ? "article" : "articles"}` : "no articles found", articles.every((p) => p.schema.some((s) => /Article|BlogPosting/.test(s)))],
-    ["FAQPage schema", faqs.length ? `${faqs.filter((p) => p.schema.includes("FAQPage")).length} of ${faqs.length} ${faqs.length === 1 ? "question page" : "question pages"}` : "no question pages", faqs.every((p) => p.schema.includes("FAQPage"))],
-    ["Author and date", articles.length ? `${articles.filter((p) => has(p, "ai-author")?.state === "ok").length} of ${articles.length} ${articles.length === 1 ? "article" : "articles"}` : "no articles found", articles.every((p) => has(p, "ai-author")?.state === "ok")],
+  // Name, detail, good, and the rules of the issue that fixes it (plan 0065).
+  const signals: [string, string, boolean, string[]][] = [
+    ["llms.txt", r.llms.found ? `${r.llms.linked} of ${pagesText(ok.length)}` : "missing", r.llms.found && r.llms.linked === ok.length, ["llms-missing", "llms-pages"]],
+    ["Organization schema", home?.schema.includes("Organization") ? "on the homepage" : "not on the homepage", !!home?.schema.includes("Organization"), ["ai-org"]],
+    ["Article schema", articles.length ? `${articles.filter((p) => p.schema.some((s) => /Article|BlogPosting/.test(s))).length} of ${articles.length} ${articles.length === 1 ? "article" : "articles"}` : "no articles found", articles.every((p) => p.schema.some((s) => /Article|BlogPosting/.test(s))), ["ai-article"]],
+    ["FAQPage schema", faqs.length ? `${faqs.filter((p) => p.schema.includes("FAQPage")).length} of ${faqs.length} ${faqs.length === 1 ? "question page" : "question pages"}` : "no question pages", faqs.every((p) => p.schema.includes("FAQPage")), ["ai-faq"]],
+    ["Author and date", articles.length ? `${articles.filter((p) => has(p, "ai-author")?.state === "ok").length} of ${articles.length} ${articles.length === 1 ? "article" : "articles"}` : "no articles found", articles.every((p) => has(p, "ai-author")?.state === "ok"), ["ai-author"]],
   ];
+  const issueOf = (rules: string[]) => r.issues.find((i) => rules.includes(i.rule));
+  const blocked = issueOf(["ai-bots"]);
   return (
     <>
       <Tiles
@@ -612,10 +635,10 @@ function Ai({ r, d, keys, usage, testing, failed, onSaved, onNavigate }: { r: Fi
           aiTile(d.aitest, testing?.site === d.site ? testing : undefined),
         ]}
       />
-      <AiQuestions key={d.site} d={d} keys={keys} usage={usage} failed={failed} onSaved={onSaved} onNavigate={onNavigate} />
+      <AiQuestions key={d.site} d={d} pages={r.pages} claude={claude} keys={keys} usage={usage} failed={failed} onSaved={onSaved} onNavigate={onNavigate} />
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-[1_1_320px]">
-          <Card title="AI crawlers" detail={<span className={mono}>robots.txt</span>}>
+          <Card title="AI crawlers" detail={blocked ? <IssueSend issue={blocked} claude={claude} /> : <span className={mono}>robots.txt</span>}>
             <ul className="m-0 list-none p-0">
               {r.bots.map((b) => (
                 <li key={b.name} className="flex items-center gap-3 border-t border-line px-4 py-2 first:border-t-0">
@@ -634,14 +657,18 @@ function Ai({ r, d, keys, usage, testing, failed, onSaved, onNavigate }: { r: Fi
         <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-3">
           <Card title="Signals for AI">
             <ul className="m-0 list-none p-0">
-              {signals.map(([name, sub, good]) => (
-                <li key={name} className="flex items-center gap-3 border-t border-line px-4 py-2 first:border-t-0">
-                  <Mark state={good ? "ok" : "warning"}>
-                    <span className="text-fg">{name}</span>
-                  </Mark>
-                  <span className="ml-auto text-(length:--text-sm) text-fg-2">{sub}</span>
-                </li>
-              ))}
+              {signals.map(([name, sub, good, rules]) => {
+                const issue = good ? undefined : issueOf(rules);
+                return (
+                  <li key={name} className="flex items-center gap-3 border-t border-line px-4 py-2 first:border-t-0">
+                    <Mark state={good ? "ok" : "warning"}>
+                      <span className="text-fg">{name}</span>
+                    </Mark>
+                    <span className="ml-auto text-(length:--text-sm) text-fg-2">{sub}</span>
+                    {issue && <IssueSend issue={issue} claude={claude} small />}
+                  </li>
+                );
+              })}
             </ul>
           </Card>
         </div>
@@ -956,7 +983,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
           <div className="shrink-0 min-[1400px]:hidden">
             <Segmented label="View" value={tab} onChange={setTab} options={tabs} />
           </div>
-          {tab === "overview" ? <Overview r={r} onOpen={onOpen} claude={claude} hasKey={hasKey} onNavigate={onNavigate} /> : tab === "pages" ? <Pages key={r.site} r={r} claude={claude} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} claude={claude} hasKey={hasKey} /> : <Ai r={r} d={d} keys={aiKeys} usage={usage} testing={testing} failed={aiFailed} onSaved={(data) => shown.current === data.site && setLoad({ state: "ready", data })} onNavigate={onNavigate} />}
+          {tab === "overview" ? <Overview r={r} onOpen={onOpen} claude={claude} hasKey={hasKey} onNavigate={onNavigate} /> : tab === "pages" ? <Pages key={r.site} r={r} claude={claude} onOpen={onOpen} onKeyword={keyword} /> : tab === "tech" ? <Tech r={r} onOpen={onOpen} claude={claude} hasKey={hasKey} /> : <Ai r={r} d={d} claude={claude} keys={aiKeys} usage={usage} testing={testing} failed={aiFailed} onSaved={(data) => shown.current === data.site && setLoad({ state: "ready", data })} onNavigate={onNavigate} />}
         </div>
       )}
     </>

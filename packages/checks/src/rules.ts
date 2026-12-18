@@ -53,6 +53,10 @@ const TITLES: Record<string, string> = {
   "ai-faq": "FAQPage missing on an FAQ page",
   "ai-author": "Author or date missing",
   "schema-modified": "Article without dateModified",
+  "ai-org": "No Organization schema on the homepage",
+  "ai-article": "Articles without Article schema",
+  "llms-missing": "No llms.txt",
+  "llms-pages": "Pages missing from llms.txt",
 };
 
 const rule = (id: string, group: FindGroup, category: FindCategory, ok: boolean, okText: string, bad: { id?: string; state?: "warning" | "error"; text: string }): FindRule =>
@@ -64,7 +68,8 @@ const same = (a: string, b: string) => {
   return sameHost(x.hostname, y.hostname) && x.pathname.replace(/(.)\/$/, "$1") === y.pathname.replace(/(.)\/$/, "$1");
 };
 // Content heuristics: on the screen and in MCP, not on the Issues page (too much noise there).
-const SCREEN_ONLY = new Set(["ai-questions", "ai-lists", "ai-numbers", "ai-sources", "ai-schema", "links-in", "links-out"]);
+// llms.txt is optional: its problems stay on the screen too.
+const SCREEN_ONLY = new Set(["ai-questions", "ai-lists", "ai-numbers", "ai-sources", "ai-schema", "links-in", "links-out", "llms-missing", "llms-pages"]);
 const ARTICLE = ["Article", "BlogPosting", "NewsArticle", "TechArticle"];
 export const isFaqPath = (path: string) => /(^|\/)(faqs?|veelgestelde-vragen|frequently-asked-questions)(\/|$)/i.test(path);
 
@@ -175,9 +180,23 @@ export function buildReport(crawl: Crawl, sourceOf: SourceOf = () => undefined):
       issue.paths.push(page.path);
       grouped.set(key, issue);
     }
+  // AI signals of the site as a whole, as Signals for AI shows them (plan 0065): issues, so they can go to Claude.
+  const indexable = pages.filter((p) => p.state === "ok");
+  const llmsText = crawl.llms?.status === 200 && !/<html/i.test(crawl.llms.body) ? crawl.llms.body : undefined;
+  const llmsLinks = new Set([...(llmsText ?? "").matchAll(/\]\((\S+?)\)/g)].map((m) => (URL.canParse(m[1], crawl.site) ? pathOf(new URL(m[1], crawl.site).href) : "")));
+  const home = indexable.find((p) => p.path === "/");
+  const articles = indexable.filter((p) => p.rules.some((x) => x.id === "ai-author"));
+  const aiIssue = (rule: string, category: FindCategory, paths: string[]) =>
+    grouped.set(`${rule}:warning`, { rule, category, severity: "warning", title: TITLES[rule], paths, ...(SCREEN_ONLY.has(rule) ? { screenOnly: true } : {}) });
+  if (home && !home.schema.includes("Organization")) aiIssue("ai-org", "schema", ["/"]);
+  const bare = articles.filter((p) => !p.schema.some((s) => ARTICLE.includes(s))).map((p) => p.path);
+  if (bare.length) aiIssue("ai-article", "schema", bare);
+  if (indexable.length && !llmsText) aiIssue("llms-missing", "robots", []);
+  const unlinked = indexable.filter((p) => !llmsLinks.has(p.path)).map((p) => p.path);
+  if (llmsText && unlinked.length) aiIssue("llms-pages", "robots", unlinked);
   for (const issue of grouped.values()) {
     const sources = issue.paths.map((p) => pages.find((x) => x.path === p)?.source);
-    if (sources.every((s) => s && s.file === sources[0]!.file)) Object.assign(issue, { file: sources[0]!.file }, sources[0]!.collection ? { cms: sources[0]!.collection } : {});
+    if (sources.length && sources.every((s) => s && s.file === sources[0]!.file)) Object.assign(issue, { file: sources[0]!.file }, sources[0]!.collection ? { cms: sources[0]!.collection } : {});
   }
 
   // The site as a whole.
@@ -204,9 +223,6 @@ export function buildReport(crawl: Crawl, sourceOf: SourceOf = () => undefined):
 
   const rank = { error: 0, warning: 1 };
   const issues = [...site, ...grouped.values()].sort((a, b) => rank[a.severity] - rank[b.severity] || b.paths.length - a.paths.length);
-  const indexable = pages.filter((p) => p.state === "ok");
-  const llmsText = crawl.llms?.status === 200 && !/<html/i.test(crawl.llms.body) ? crawl.llms.body : undefined;
-  const llmsLinks = new Set([...(llmsText ?? "").matchAll(/\]\((\S+?)\)/g)].map((m) => (URL.canParse(m[1], crawl.site) ? pathOf(new URL(m[1], crawl.site).href) : "")));
   return {
     site: crawl.site,
     checkedAt: crawl.at,

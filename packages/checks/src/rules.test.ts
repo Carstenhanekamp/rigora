@@ -123,6 +123,16 @@ describe("report", () => {
     expect(r.geo).toBeDefined();
     expect(r.passed.map((p) => p.text)).toContain("HTTP redirects to HTTPS");
   });
+  it("AI signals of the site are issues: Organization on the homepage, Article schema, pages missing from llms.txt", () => {
+    expect(r.issues.find((i) => i.rule === "ai-org")).toMatchObject({ paths: ["/"], file: "app/page.tsx", severity: "warning" });
+    expect(r.issues.find((i) => i.rule === "ai-org")?.screenOnly).toBeUndefined();
+    expect(r.issues.find((i) => i.rule === "llms-pages")).toMatchObject({ paths: ["/"], screenOnly: true });
+    expect(r.issues.some((i) => i.rule === "ai-article" || i.rule === "llms-missing")).toBe(false); // both pages carry BlogPosting; llms.txt is there
+    const org = buildReport({ ...crawl, llms: undefined, pages: [page("/", good({ ld: '{"@type":"Organization"}', head: '<meta property="og:type" content="article">' }))] });
+    expect(org.issues.find((i) => i.rule === "ai-article")).toMatchObject({ paths: ["/"] });
+    expect(org.issues.some((i) => i.rule === "ai-org")).toBe(false);
+    expect(org.issues.find((i) => i.rule === "llms-missing")).toMatchObject({ paths: [], screenOnly: true });
+  });
 });
 
 it("a sitemap and canonicals of another domain are named once, not as missing on every page", () => {
@@ -163,7 +173,7 @@ describe("scanner edge cases", () => {
 
 it("content heuristics are marked screen-only; the rest reach the Issues page", () => {
   const r = buildReport({ site: "https://voorbeeld.nl", at: 1, sitemap: { found: false, urls: [] }, pages: [{ path: "/a", res: { status: 200, url: "https://voorbeeld.nl/a", hops: 0, headers: {}, body: "<html><head></head><body><main><h1>x</h1></main></body></html>" } }] });
-  expect(r.issues.filter((i) => i.screenOnly).map((i) => i.rule).sort()).toEqual(["ai-lists", "ai-numbers", "ai-questions", "ai-schema", "ai-sources", "links-in", "links-out"]);
+  expect(r.issues.filter((i) => i.screenOnly).map((i) => i.rule).sort()).toEqual(["ai-lists", "ai-numbers", "ai-questions", "ai-schema", "ai-sources", "links-in", "links-out", "llms-missing"]);
   expect(r.issues.find((i) => i.rule === "title-missing")?.screenOnly).toBeUndefined();
 });
 

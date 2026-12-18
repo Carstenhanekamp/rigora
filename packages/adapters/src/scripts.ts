@@ -50,12 +50,12 @@ export const runPackage = (pm: string, args: string[], cwd: string, signal?: Abo
     // Asks first, then forces, and never waits for what does not go.
     const stop = () => {
       killTree(child.pid);
-      timers.push(setTimeout(() => (killTree(child.pid, "SIGKILL"), end(1, "\nGestopt")), 3000));
+      timers.push(setTimeout(() => (killTree(child.pid, "SIGKILL"), end(1, "\nStopped")), 3000));
     };
     const timers = [setTimeout(stop, 10 * 60_000)];
     if (signal?.aborted) stop();
     signal?.addEventListener("abort", stop, { once: true });
-    child.on("error", (e: NodeJS.ErrnoException) => end(127, e.code === "ENOENT" ? `${pm} niet gevonden` : e.message));
+    child.on("error", (e: NodeJS.ErrnoException) => end(127, e.code === "ENOENT" ? `${pm} not found` : e.message));
     child.on("close", (code) => end(code ?? 1));
     // Ended, but a process it left behind holds the output: do not wait for that one.
     child.on("exit", (code) => timers.push(setTimeout(() => end(code ?? 1), 2000)));
@@ -74,7 +74,7 @@ export function placeOf(output: string): string | undefined {
 }
 
 export async function runScript(root: string, script: string, run: RunScript = liveRun, signal?: AbortSignal): Promise<ScriptResult> {
-  if (!/^[\w:-]+$/.test(script)) throw new Error(`Onbekend script: ${script}`);
+  if (!/^[\w:-]+$/.test(script)) throw new Error(`Unknown script: ${script}`);
   const start = Date.now();
   const { code, output } = await run(packageManager(root), script, root, signal);
   const clean = output.replace(/\u001b\[[0-9;]*m/g, "").trim();

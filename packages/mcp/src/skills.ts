@@ -10,13 +10,13 @@ export { applyTemplate, folderOf, kindOf, parseSkill, renderSkill, templateOf, t
 
 // Werkwijze bewerken (plan 0013): SKILL.md as fields and back. Text the editor does not know is kept.
 
-const SCRIPT_LABELS: Record<string, string> = { lint: "Lint", typecheck: "Typecheck", "type-check": "Typecheck", "check-types": "Typecheck", tsc: "Typecheck", test: "Unit-tests", "test:unit": "Unit-tests", e2e: "E2e-tests", "test:e2e": "E2e-tests", build: "Build", "generate:types": "Payload-types" };
+const SCRIPT_LABELS: Record<string, string> = { lint: "Lint", typecheck: "Typecheck", "type-check": "Typecheck", "check-types": "Typecheck", tsc: "Typecheck", test: "Unit tests", "test:unit": "Unit tests", e2e: "E2E tests", "test:e2e": "E2E tests", build: "Build", "generate:types": "Payload types" };
 const FIXED = [
-  { id: "semgrep", label: "Code-scan", command: "semgrep scan" },
-  { id: "gitleaks", label: "Geheimen-scan", command: "gitleaks detect" },
+  { id: "semgrep", label: "Code scan", command: "semgrep scan" },
+  { id: "gitleaks", label: "Secrets scan", command: "gitleaks detect" },
   { id: "osv", label: "Dependencies", command: "osv-scanner" },
   { id: "security-review", label: "Security review", command: "/security-review" },
-  { id: "review", label: "Review door jou", command: "handmatig" },
+  { id: "review", label: "Review by you", command: "by hand" },
 ];
 
 export async function checkCatalog(root: string): Promise<WorkflowEditData["catalog"]> {
@@ -53,14 +53,14 @@ export async function saveSteps(root: string, steps: WorkflowStep[], changed: st
   const folders = steps.map((s) => s.folder);
   // New folders get a plain name; an existing folder keeps its own, as long as it stays inside .claude/skills.
   const bad = steps.filter((s) => changed.includes(s.folder)).find((s) => (s.source === undefined ? !FOLDER.test(s.folder) : /[\\/]|^\.\.?$/.test(s.folder)))?.folder;
-  if (bad !== undefined) throw new Error(`Ongeldige mapnaam: ${bad}`);
-  if (new Set(folders).size !== folders.length) throw new Error("Twee stappen hebben dezelfde naam");
+  if (bad !== undefined) throw new Error(`Invalid folder name: ${bad}`);
+  if (new Set(folders).size !== folders.length) throw new Error("Two steps have the same name");
   const writes = steps.filter((s) => changed.includes(s.folder));
   for (const s of writes) {
     const file = join(skillsDir(root), s.folder, "SKILL.md");
     const now = await readFile(file, "utf8").catch(() => undefined);
-    if (s.source === undefined && (now !== undefined || existsSync(join(skillsDir(root), s.folder)))) throw new Error(`De map .claude/skills/${s.folder} bestaat al; kies een andere naam`);
-    if (s.source !== undefined && now !== s.source) throw new Error(`${s.name} is intussen buiten de app gewijzigd; herlaad en probeer opnieuw`);
+    if (s.source === undefined && (now !== undefined || existsSync(join(skillsDir(root), s.folder)))) throw new Error(`The folder .claude/skills/${s.folder} already exists; choose another name`);
+    if (s.source !== undefined && now !== s.source) throw new Error(`${s.name} has changed outside the app in the meantime; reload and try again`);
   }
   for (const s of writes) await writeText(join(skillsDir(root), s.folder, "SKILL.md"), renderSkill(s, catalog));
   await updateConfig(root, "workflow", (w) => ({ ...(w && typeof w === "object" ? w : {}), order: folders }));

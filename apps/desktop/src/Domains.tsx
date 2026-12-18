@@ -15,7 +15,7 @@ const mono = "font-(family-name:--font-mono)";
 const DAY = 86_400_000;
 const STALE = DAY; // project document 2.8: checked daily
 const daysTo = (at: number) => Math.floor((at - Date.now()) / DAY);
-const daysText = (d: number) => (d === 1 ? "1 dag" : `${d} dagen`);
+const daysText = (d: number) => (d === 1 ? "1 day" : `${d} days`);
 const tone: Record<CheckState, string> = { ok: "", warning: "text-warning-fg", error: "text-error-fg", none: "text-fg-2" };
 
 export function Mark({ state, children }: { state: CheckState; children: ReactNode }) {
@@ -26,7 +26,7 @@ export function Mark({ state, children }: { state: CheckState; children: ReactNo
       <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className={ok ? "text-live-fg" : undefined}>
         {ok ? <path d="m3.5 8.5 3 3 6-7" /> : state === "warning" ? <path d="M8 4v5M8 11.5v.1" /> : <path d="m4.5 4.5 7 7M11.5 4.5l-7 7" />}
       </svg>
-      <span className="sr-only">{ok ? "in orde:" : state === "warning" ? "let op:" : "fout:"}</span>
+      <span className="sr-only">{ok ? "ok:" : state === "warning" ? "warning:" : "error:"}</span>
       {children}
     </span>
   );
@@ -35,7 +35,7 @@ export function Mark({ state, children }: { state: CheckState; children: ReactNo
 type Note = { title: string; text?: string; state?: CheckState };
 const dnsText = (c: DomainCheck) => (c.dns.state === "ok" ? `${c.dns.type} → ${c.dns.target ?? c.dns.values[0]}` : (c.dns.error ?? "–"));
 const sslText = (c: DomainCheck) => (c.ssl.state === "none" ? "–" : c.ssl.error ?? (c.ssl.expires ? daysText(daysTo(c.ssl.expires)) : "–"));
-const regText = (c: DomainCheck) => (c.registration.state === "none" && !c.registration.error ? "–" : c.registration.error ?? (c.registration.expires ? daysText(daysTo(c.registration.expires)) : "in orde"));
+const regText = (c: DomainCheck) => (c.registration.state === "none" && !c.registration.error ? "–" : c.registration.error ?? (c.registration.expires ? daysText(daysTo(c.registration.expires)) : "ok"));
 
 // Board Domeinen (4.6): per domain whether DNS, SSL, registration and mail are right. Only checks; never changes DNS.
 export function DomainsPage({ project, onChange }: { project: Project; onChange: () => void }) {
@@ -92,34 +92,34 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
   const copy = (key: string, text: string) =>
     navigator.clipboard.writeText(text).then(
       () => (setCopied(key), setTimeout(() => setCopied(undefined), 1500)),
-      () => setFailed("Kopiëren lukte niet; selecteer de waarde en kopieer hem zelf."),
+      () => setFailed("Copying did not work; select the value and copy it yourself."),
     );
 
   const d = load.state === "ready" ? load.domains : undefined;
   const checks = d?.checks ?? [];
   const name = d?.names.includes(selected ?? "") ? selected! : d?.names[0];
   const current = checks.find((c) => c.name === name);
-  const detail = d && (d.names.length ? `${d.names.length === 1 ? "1 domein" : `${d.names.length} domeinen`}${stale ? ` · ${staleText(stale, d.checkedAt)}` : d.checkedAt ? ` · gecontroleerd ${ago(d.checkedAt)}` : ""}` : undefined);
+  const detail = d && (d.names.length ? `${d.names.length === 1 ? "1 domain" : `${d.names.length} domains`}${stale ? ` · ${staleText(stale, d.checkedAt)}` : d.checkedAt ? ` · checked ${ago(d.checkedAt)}` : ""}` : undefined);
 
   const addForm = (
     <form onSubmit={add} className={`${card} flex flex-wrap items-center gap-2 px-4 py-3`}>
       <label htmlFor="domain-input" className="font-medium">
-        Domein
+        Domain
       </label>
       <input
         id="domain-input"
         autoFocus
         value={input}
         onChange={(e) => setInput(e.target.value)}
-        placeholder="voorbeeld.nl"
+        placeholder="example.com"
         spellCheck={false}
         autoCapitalize="off"
         className={`h-(--size-button) min-w-0 flex-1 rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4 ${mono}`}
       />
       <Button type="submit" variant="primary" isDisabled={!input.trim() || busy !== undefined}>
-        {busy === "add" ? "Toevoegen…" : "Toevoegen"}
+        {busy === "add" ? "Adding…" : "Add"}
       </Button>
-      <Button onPress={() => (setAdding(false), setInput(""))}>Annuleren</Button>
+      <Button onPress={() => (setAdding(false), setInput(""))}>Cancel</Button>
     </form>
   );
 
@@ -129,45 +129,45 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
   const withMail = checks.filter((c) => c.mail.state !== "none");
   const dnsOk = checks.filter((c) => c.dns.state === "ok").length;
   const tiles = [
-    { label: "DNS", value: `${dnsOk} van ${checks.length}`, sub: "wijzen naar een doel", state: (dnsOk < checks.length ? "error" : "ok") as CheckState },
+    { label: "DNS", value: `${dnsOk} of ${checks.length}`, sub: "point to a target", state: (dnsOk < checks.length ? "error" : "ok") as CheckState },
     ssl
-      ? { label: "SSL", value: daysText(daysTo(ssl.ssl.expires!)), sub: "eerstvolgende verlenging", state: ssl.ssl.state }
-      : { label: "SSL", value: "–", sub: "nog geen certificaat gelezen", state: "none" as CheckState },
+      ? { label: "SSL", value: daysText(daysTo(ssl.ssl.expires!)), sub: "next renewal", state: ssl.ssl.state }
+      : { label: "SSL", value: "–", sub: "no certificate read yet", state: "none" as CheckState },
     reg
-      ? { label: "Registratie", value: daysText(daysTo(reg.registration.expires!)), sub: `${reg.name} verloopt`, state: reg.registration.state }
-      : { label: "Registratie", value: "–", sub: "geen vervaldatum bekend", state: "none" as CheckState },
+      ? { label: "Registration", value: daysText(daysTo(reg.registration.expires!)), sub: `${reg.name} expires`, state: reg.registration.state }
+      : { label: "Registration", value: "–", sub: "no expiry date known", state: "none" as CheckState },
     mailBad
       ? {
           label: "Mail",
-          value: mailBad.mail.error ? "Fout" : mailBad.mail.dmarc === false ? "DMARC mist" : mailBad.mail.spf === false ? "SPF mist" : "DKIM niet gevonden",
+          value: mailBad.mail.error ? "Error" : mailBad.mail.dmarc === false ? "DMARC missing" : mailBad.mail.spf === false ? "SPF missing" : "DKIM not found",
           sub: mailBad.name,
           state: mailBad.mail.state,
         }
-      : { label: "Mail", value: withMail.length ? "In orde" : "–", sub: withMail.length ? "SPF, DKIM en DMARC" : "geen mail op deze domeinen", state: "ok" as CheckState },
+      : { label: "Mail", value: withMail.length ? "OK" : "–", sub: withMail.length ? "SPF, DKIM and DMARC" : "no mail on these domains", state: "ok" as CheckState },
   ];
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Domeinen"]} detail={detail}>
+      <TopBar crumbs={[project.name, "Domains"]} detail={detail}>
         {d && d.names.length > 0 && (
           <Button isDisabled={busy !== undefined} onPress={() => act("check", "domains.check")}>
-            {busy === "check" ? "Controleren…" : stale ? "Opnieuw" : "Controleer nu"}
+            {busy === "check" ? "Checking…" : stale ? "Try again" : "Check now"}
           </Button>
         )}
         {d && (
           <Button variant="primary" isDisabled={adding} onPress={() => setAdding(true)}>
-            Domein toevoegen
+            Add domain
           </Button>
         )}
       </TopBar>
       {load.state === "loading" ? (
-        <Panel title="Domeinen">
+        <Panel title="Domains">
           <PanelSkeleton />
         </Panel>
       ) : load.state === "error" || !d ? (
-        <Panel title="Domeinen">
-          <PanelState error title="Domeinen konden niet worden gelezen" text={load.state === "error" ? load.message : ""}>
-            <Button onPress={() => (setLoad({ state: "loading" }), fetch())}>Opnieuw</Button>
+        <Panel title="Domains">
+          <PanelState error title="Domains could not be read" text={load.state === "error" ? load.message : ""}>
+            <Button onPress={() => (setLoad({ state: "loading" }), fetch())}>Try again</Button>
           </PanelState>
         </Panel>
       ) : !d.names.length ? (
@@ -176,10 +176,10 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
           {adding ? (
             addForm
           ) : (
-            <Panel title="Domeinen">
-              <PanelState title="Nog geen domeinen" text="Voeg het domein van je site toe. Rigora controleert DNS, SSL, registratie en mail, en wijzigt zelf nooit iets.">
+            <Panel title="Domains">
+              <PanelState title="No domains yet" text="Add the domain of your site. Rigora checks DNS, SSL, registration and mail, and never changes anything itself.">
                 <Button variant="primary" onPress={() => setAdding(true)}>
-                  Domein toevoegen
+                  Add domain
                 </Button>
               </PanelState>
             </Panel>
@@ -204,10 +204,10 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
               <table className="w-full min-w-[700px] border-collapse text-left">
                 <thead>
                   <tr className="text-(length:--text-sm) text-fg-2">
-                    <th scope="col" className="w-[26%] px-4 py-2 font-medium">Domein</th>
+                    <th scope="col" className="w-[26%] px-4 py-2 font-medium">Domain</th>
                     <th scope="col" className="w-[20%] px-4 py-2 font-medium">DNS</th>
-                    <th scope="col" className="w-[14%] px-4 py-2 font-medium">SSL verloopt</th>
-                    <th scope="col" className="w-[15%] px-4 py-2 font-medium">Registratie</th>
+                    <th scope="col" className="w-[14%] px-4 py-2 font-medium">SSL expires</th>
+                    <th scope="col" className="w-[15%] px-4 py-2 font-medium">Registration</th>
                     <th scope="col" className="w-[25%] px-4 py-2 font-medium">Mail</th>
                   </tr>
                 </thead>
@@ -224,7 +224,7 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
                         </th>
                         {!c ? (
                           <td colSpan={4} className="px-4 py-2 text-fg-2">
-                            {busy ? "Wordt gecontroleerd…" : "Nog niet gecontroleerd"}
+                            {busy ? "Checking…" : "Not checked yet"}
                           </td>
                         ) : (
                           <>
@@ -263,20 +263,20 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
           {current && (
             <aside aria-label={current.name} className={`${card} flex max-w-[320px] min-w-0 flex-[1_1_280px] flex-col gap-3.5 p-4`}>
               <div>
-                <div className="text-(length:--text-sm) font-medium text-fg-2">Domein</div>
+                <div className="text-(length:--text-sm) font-medium text-fg-2">Domain</div>
                 <h2 className={`m-0 mt-0.5 text-(length:--text-md) font-semibold break-all ${mono}`}>{current.name}</h2>
                 <div className="text-fg-2">
-                  {[current.registration.registrar && `registrar ${current.registration.registrar}`, current.provider && `DNS bij ${current.provider.name}`].filter(Boolean).join(" · ") || (current.name !== current.apex ? `onderdeel van ${current.apex}` : "")}
+                  {[current.registration.registrar && `registrar ${current.registration.registrar}`, current.provider && `DNS at ${current.provider.name}`].filter(Boolean).join(" · ") || (current.name !== current.apex ? `part of ${current.apex}` : "")}
                 </div>
               </div>
               {current.fixes.map((f) => {
                 const key = `${current.name}:${f.title}`;
-                const where = current.provider?.name ?? "je DNS-provider";
+                const where = current.provider?.name ?? "your DNS provider";
                 return (
                   <div key={key} className="border-t border-line pt-3">
-                    <div className="mb-1 font-semibold">{f.title}: voeg dit record toe bij {where}</div>
+                    <div className="mb-1 font-semibold">{f.title}: add this record at {where}</div>
                     <dl className="m-0 grid grid-cols-[64px_1fr] overflow-hidden rounded-(--radius-sm) border border-line text-(length:--text-sm)">
-                      {(["type", "naam", "waarde"] as const).map((label, i) => (
+                      {(["type", "name", "value"] as const).map((label, i) => (
                         <div key={label} className="contents">
                           <dt className={`bg-surface px-2.5 py-1.5 font-(family-name:--font-sans) text-fg-2 ${i ? "border-t border-line" : ""}`}>{label}</dt>
                           <dd className={`m-0 px-2.5 py-1.5 break-all ${mono} ${i ? "border-t border-line" : ""}`}>{[f.record.type, f.record.name, f.record.value][i]}</dd>
@@ -284,8 +284,8 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
                       ))}
                     </dl>
                     <div className="mt-2.5 flex flex-wrap gap-2">
-                      <Button onPress={() => copy(key, f.record.value)}>{copied === key ? "Gekopieerd" : "Kopieer record"}</Button>
-                      {current.provider?.url && <Button onPress={() => openUrl(current.provider!.url!).catch((e) => setFailed(String(e)))}>Open DNS bij {current.provider.name}</Button>}
+                      <Button onPress={() => copy(key, f.record.value)}>{copied === key ? "Copied" : "Copy record"}</Button>
+                      {current.provider?.url && <Button onPress={() => openUrl(current.provider!.url!).catch((e) => setFailed(String(e)))}>Open DNS at {current.provider.name}</Button>}
                     </div>
                   </div>
                 );
@@ -294,16 +294,16 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
                 [
                 current.dns.state === "error" && { title: "DNS", text: current.dns.error },
                 current.ssl.state !== "none" && {
-                  title: current.ssl.error ? "SSL" : `SSL verloopt over ${daysText(daysTo(current.ssl.expires!))}`,
-                  text: current.ssl.error ?? (current.ssl.issuer ? `uitgegeven door ${current.ssl.issuer}` : undefined),
+                  title: current.ssl.error ? "SSL" : `SSL expires in ${daysText(daysTo(current.ssl.expires!))}`,
+                  text: current.ssl.error ?? (current.ssl.issuer ? `issued by ${current.ssl.issuer}` : undefined),
                   state: current.ssl.state,
                 },
                 (current.registration.expires || current.registration.error) && {
-                  title: current.registration.error ? "Registratie" : `Registratie verloopt over ${daysText(daysTo(current.registration.expires!))}`,
-                  text: current.registration.error ?? new Date(current.registration.expires!).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" }),
+                  title: current.registration.error ? "Registration" : `Registration expires in ${daysText(daysTo(current.registration.expires!))}`,
+                  text: current.registration.error ?? new Date(current.registration.expires!).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }),
                   state: current.registration.state,
                 },
-                current.mail.dkim === false && { title: "DKIM niet gevonden", text: "Niet onder de gangbare selectors; staat de sleutel onder een eigen naam, dan is dit in orde.", state: "warning" as CheckState },
+                current.mail.dkim === false && { title: "DKIM not found", text: "Not under the common selectors; if the key is under a name of its own, this is fine.", state: "warning" as CheckState },
               ] as (Note | false | 0 | undefined)[]
               )
                 .filter((x): x is Note => !!x)
@@ -314,12 +314,12 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
                   </div>
                 ))}
               <label className="flex items-center justify-between gap-2 border-t border-line pt-3">
-                Melding bij problemen
+                Notify me of problems
                 <input type="checkbox" checked={notice} onChange={(e) => void toggleNotice(e.target.checked)} className="size-4 accent-fg" />
               </label>
               <div className="border-t border-line pt-3">
                 <Button variant="ghost" isDisabled={busy !== undefined} onPress={() => act("remove", "domains.remove", { name: current.name }).then(() => setSelected(undefined))}>
-                  {busy === "remove" ? "Verwijderen…" : "Verwijderen"}
+                  {busy === "remove" ? "Deleting…" : "Delete"}
                 </Button>
               </div>
             </aside>
@@ -327,13 +327,13 @@ export function DomainsPage({ project, onChange }: { project: Project; onChange:
           {!current && name && (
             <aside aria-label={name} className={`${card} flex max-w-[320px] min-w-0 flex-[1_1_280px] flex-col gap-3.5 p-4`}>
               <div>
-                <div className="text-(length:--text-sm) font-medium text-fg-2">Domein</div>
+                <div className="text-(length:--text-sm) font-medium text-fg-2">Domain</div>
                 <h2 className={`m-0 mt-0.5 text-(length:--text-md) font-semibold break-all ${mono}`}>{name}</h2>
-                <div className="text-fg-2">{busy === "check" || busy === "add" ? "Wordt gecontroleerd…" : "Nog niet gecontroleerd"}</div>
+                <div className="text-fg-2">{busy === "check" || busy === "add" ? "Checking…" : "Not checked yet"}</div>
               </div>
               <div className="border-t border-line pt-3">
                 <Button variant="ghost" isDisabled={busy !== undefined} onPress={() => act("remove", "domains.remove", { name }).then(() => setSelected(undefined))}>
-                  {busy === "remove" ? "Verwijderen…" : "Verwijderen"}
+                  {busy === "remove" ? "Deleting…" : "Delete"}
                 </Button>
               </div>
             </aside>

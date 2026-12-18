@@ -27,24 +27,24 @@ const PAD = 16;
 type Live = { t: Target; secret?: Secret; content?: Content; error?: string }; // content undefined: loading
 const counted = new Map<string, { at: number; content: Content }>();
 const COUNT_MS = 60_000;
-const nl = (n: number) => n.toLocaleString("nl-NL");
-const moved = (e: unknown) => /adres van Payload is gewijzigd/.test((e as Error).message);
+const num = (n: number) => n.toLocaleString("en-GB");
+const moved = (e: unknown) => /adres van Payload is gewijzigd|Payload address has changed/.test((e as Error).message);
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
 const kindLabel = { collection: "Collection", global: "Global", model: "Model" } as const;
-const changeText = (c: FieldChange, ref: string) => (c.change === "only-here" ? "alleen hier" : c.change === "only-there" ? `alleen op ${ref}` : `${c.here} hier, ${c.there} op ${ref}`);
+const changeText = (c: FieldChange, ref: string) => (c.change === "only-here" ? "only here" : c.change === "only-there" ? `only on ${ref}` : `${c.here} here, ${c.there} on ${ref}`);
 function rules(f: Field): string {
-  const parts = [f.relationTo ? `relatie → ${f.relationTo.join(", ")}` : f.options ? f.options.join(" · ") : f.type];
-  if (f.list) parts.push("lijst");
-  if (f.unique) parts.push("uniek");
-  if (f.required) parts.push("verplicht");
+  const parts = [f.relationTo ? `relation → ${f.relationTo.join(", ")}` : f.options ? f.options.join(" · ") : f.type];
+  if (f.list) parts.push("list");
+  if (f.unique) parts.push("unique");
+  if (f.required) parts.push("required");
   return parts.join(" · ");
 }
 const promptFor = (project: string, t: DataTable) =>
   [
-    `Ik wil ${kindLabel[t.kind].toLowerCase()} ${t.name} in ${project} wijzigen (${t.file}).`,
-    `Velden nu: ${t.fields.map((f) => `${f.name} (${rules(f)})`).join(", ") || "geen"}.`,
-    `Pas alleen de code aan (schema en, als het project die gebruikt, een migratie); raak de database zelf niet aan. Gebruik rigora_get_db_schema (table: "${t.name}") voor de details. Wat ik wil veranderen:`,
+    `I want to change ${kindLabel[t.kind].toLowerCase()} ${t.name} in ${project} (${t.file}).`,
+    `Fields now: ${t.fields.map((f) => `${f.name} (${rules(f)})`).join(", ") || "none"}.`,
+    `Change only the code (the schema and, if the project uses them, a migration); do not touch the database itself. Use rigora_get_db_schema (table: "${t.name}") for the details. What I want to change:`,
   ].join("\n");
 const shortType = (f: Field) => (f.relationTo ? `→ ${f.relationTo[0]}${f.relationTo.length > 1 ? " …" : ""}` : f.type);
 
@@ -108,7 +108,7 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
       const model = await call<DataModel | null>("database.get", { compare: ref });
       if (mine !== ticket.current) return;
       if (model) setLoad({ state: "ready", model });
-      else setLoad({ state: "error", message: "De projectindex is nog niet klaar." });
+      else setLoad({ state: "error", message: "The project index is not ready yet." });
     } catch (e) {
       if (mine !== ticket.current) return;
       if (load.state === "ready" && ref) {
@@ -174,7 +174,7 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
   const byName = new Map(boxes.map((b) => [b.t.name, b]));
   const n = model?.tables.length ?? 0;
   const payload = !!n && model!.tables.every((t) => t.source === "payload");
-  const detail = model && `${n} ${payload ? (n === 1 ? "collection" : "collections") : n === 1 ? "tabel" : "tabellen"} · alleen lezen`;
+  const detail = model && `${n} ${payload ? (n === 1 ? "collection" : "collections") : n === 1 ? "table" : "tables"} · read only`;
   const here = git.state === "ready" ? git.git?.branches.find((b) => b.current)?.name : undefined;
   const changeOf = (table: string, field: string) => changes[table]?.find((c) => c.field === field);
 
@@ -200,23 +200,23 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
       },
     );
   }, [col?.slug, live]);
-  const rowsOf = (n: number) => `${nl(n)} ${n === 1 ? "rij" : "rijen"}`;
+  const rowsOf = (n: number) => `${num(n)} ${n === 1 ? "row" : "rows"}`;
   const liveTable = current && current.t.source === "payload" && current.t.kind === "collection" && !current.there;
 
   return (
     <>
       <TopBar crumbs={[project.name, "Database"]} detail={detail}>
-        {hasPayload && targets && targets.length > 1 && <Segmented label="Omgeving" value={target} onChange={choose} options={targets.map((t) => ({ id: t.id, label: targetLabel[t.id] }))} />}
+        {hasPayload && targets && targets.length > 1 && <Segmented label="Environment" value={target} onChange={choose} options={targets.map((t) => ({ id: t.id, label: targetLabel[t.id] }))} />}
         {model && model.tables.length > 0 && (
           <label className="flex items-center gap-2 text-fg-2">
-            <span className="sr-only sm:not-sr-only">Vergelijk met</span>
+            <span className="sr-only sm:not-sr-only">Compare with</span>
             <select
               value={compare}
               disabled={comparing}
               onChange={(e) => (setCompare(e.target.value), fetch(e.target.value))}
               className="h-(--size-button) rounded-full border-0 bg-bg px-3 text-(length:--text-ui) font-medium text-fg shadow-[0_0_0_1px_var(--color-line)] outline-none focus-visible:ring-2 focus-visible:ring-accent-4"
             >
-              <option value="">Geen branch</option>
+              <option value="">No branch</option>
               {branches.map((b) => (
                 <option key={b} value={b}>
                   {b}
@@ -232,21 +232,21 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
         </Panel>
       ) : load.state === "error" || !model ? (
         <Panel title="Database">
-          <PanelState error title="Het datamodel kon niet worden gelezen" text={load.state === "error" ? load.message : ""}>
-            <Button onPress={() => (setLoad({ state: "loading" }), fetch(""))}>Opnieuw</Button>
+          <PanelState error title="The data model could not be read" text={load.state === "error" ? load.message : ""}>
+            <Button onPress={() => (setLoad({ state: "loading" }), fetch(""))}>Try again</Button>
           </PanelState>
         </Panel>
       ) : !boxes.length ? (
         <Panel title="Database">
-          <PanelState title="Geen datamodel gevonden" text="Rigora leest Payload-collections en Prisma-schema's (prisma/schema.prisma). Voeg er een toe, dan verschijnt hier het diagram." />
+          <PanelState title="No data model found" text="Rigora reads Payload collections and Prisma schemas (prisma/schema.prisma). Add one and the diagram shows here." />
         </Panel>
       ) : (
         <div className="flex min-h-0 flex-1 flex-wrap content-start items-start gap-3 overflow-y-auto">
           <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-3">
             {failed && <ErrorLine>{failed}</ErrorLine>}
-            {comparing && <div className="text-(length:--text-sm) text-fg-2">Vergelijken…</div>}
+            {comparing && <div className="text-(length:--text-sm) text-fg-2">Comparing…</div>}
             <section
-              aria-label="Datamodel"
+              aria-label="Data model"
               className="overflow-x-auto rounded-(--radius-md) border border-line bg-surface bg-[radial-gradient(var(--color-line)_1px,transparent_1px)] bg-size-[16px_16px] py-2"
             >
               <div className="relative mx-auto" style={{ width, height }}>
@@ -278,9 +278,9 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
                       <span className="flex h-7.5 items-center justify-between gap-2 border-b border-line px-2.5 font-semibold">
                         <span className="truncate">{b.t.name}</span>
                         {tableChanged ? (
-                          <span className="text-(length:--text-xs) font-normal text-warning-fg">{b.there ? `op ${diff?.ref}` : diff?.onlyHere.includes(b.t.name) ? "nieuw" : "gewijzigd"}</span>
+                          <span className="text-(length:--text-xs) font-normal text-warning-fg">{b.there ? `on ${diff?.ref}` : diff?.onlyHere.includes(b.t.name) ? "new" : "changed"}</span>
                         ) : (
-                          liveOf(b)?.count !== undefined && <span className="text-(length:--text-xs) font-normal text-fg-2 tabular-nums">{nl(liveOf(b)!.count!)}</span>
+                          liveOf(b)?.count !== undefined && <span className="text-(length:--text-xs) font-normal text-fg-2 tabular-nums">{num(liveOf(b)!.count!)}</span>
                         )}
                       </span>
                       <span className={`block px-2.5 pb-2 text-(length:--text-xs) ${mono}`}>
@@ -290,7 +290,7 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
                             <span className="truncate text-fg-2">{shortType(f)}</span>
                           </span>
                         ))}
-                        {b.more > 0 && <span className="flex h-4.5 items-center font-(family-name:--font-sans) text-fg-2">+ {b.more} meer</span>}
+                        {b.more > 0 && <span className="flex h-4.5 items-center font-(family-name:--font-sans) text-fg-2">+ {b.more} more</span>}
                       </span>
                     </button>
                   );
@@ -333,44 +333,44 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
               </ul>
               {diff && (current.there || changes[current.t.name] || diff.onlyHere.includes(current.t.name)) && (
                 <div className="rounded-(--radius-sm) bg-warning-bg px-3 py-2.5 text-warning-fg">
-                  <span className="font-semibold">Verschil met {diff.ref}:</span>{" "}
+                  <span className="font-semibold">Difference with {diff.ref}:</span>{" "}
                   {current.there
-                    ? `deze tabel bestaat alleen op ${diff.ref}.`
+                    ? `this table exists only on ${diff.ref}.`
                     : diff.onlyHere.includes(current.t.name)
-                      ? `deze tabel bestaat niet op ${diff.ref}.`
+                      ? `this table does not exist on ${diff.ref}.`
                       : changes[current.t.name].slice(0, 3).map((c, i) => (
                           <Fragment key={c.field}>
-                            {i ? ", " : ""}veld <span className={mono}>{c.field}</span>{" "}
-                            {c.change === "only-here" ? `bestaat alleen op ${here ?? "deze branch"}` : c.change === "only-there" ? `bestaat alleen op ${diff.ref}` : `is ${c.here} hier en ${c.there} op ${diff.ref}`}
+                            {i ? ", " : ""}field <span className={mono}>{c.field}</span>{" "}
+                            {c.change === "only-here" ? `exists only on ${here ?? "this branch"}` : c.change === "only-there" ? `exists only on ${diff.ref}` : `is ${c.here} here and ${c.there} on ${diff.ref}`}
                           </Fragment>
                         ))}
                   {!current.there && !diff.onlyHere.includes(current.t.name) && (changes[current.t.name].length > 3 ? ` +${changes[current.t.name].length - 3}.` : ".")}
                 </div>
               )}
               {liveTable && live && !current.t.auth && (
-                <section aria-label="Voorbeeldrijen" className="flex flex-col gap-1">
-                  <h3 className="m-0 text-(length:--text-sm) font-medium text-fg-2">Voorbeeldrijen{target === "local" ? "" : ` · ${targetLabel[target].toLowerCase()}`}</h3>
+                <section aria-label="Sample rows" className="flex flex-col gap-1">
+                  <h3 className="m-0 text-(length:--text-sm) font-medium text-fg-2">Sample rows{target === "local" ? "" : ` · ${targetLabel[target].toLowerCase()}`}</h3>
                   {!live.content && !live.error ? (
                     <PanelSkeleton rows={2} />
                   ) : live.error ? (
                     <div className="text-(length:--text-sm) text-fg-2">{live.error}</div>
                   ) : live.content!.state === "login" ? (
                     <div>
-                      <Button onPress={onLogin}>Inloggen</Button>
+                      <Button onPress={onLogin}>Sign in</Button>
                     </div>
                   ) : live.content!.state === "offline" ? (
-                    <div className="text-(length:--text-sm) text-fg-2">{target === "local" ? "De dev-server draait niet." : `${targetLabel[target]} antwoordt niet.`}</div>
+                    <div className="text-(length:--text-sm) text-fg-2">{target === "local" ? "The dev server is not running." : `${targetLabel[target]} does not answer.`}</div>
                   ) : !col ? null : sample?.table !== col.slug || sample.rows.state === "loading" ? (
                     <PanelSkeleton rows={2} />
                   ) : sample.rows.state === "error" ? (
                     <div className="text-(length:--text-sm) text-fg-2">{sample.rows.message}</div>
                   ) : !sample.rows.page.docs.length ? (
-                    <div className="text-(length:--text-sm) text-fg-2">Nog geen rijen.</div>
+                    <div className="text-(length:--text-sm) text-fg-2">No rows yet.</div>
                   ) : (
                     <ul className="m-0 list-none p-0">
                       {sample.rows.page.docs.map((d) => (
                         <li key={String(d.id)} className="truncate border-b border-line py-1.5">
-                          <span className="font-medium">{oneLine(col.title === "id" ? String(d.id) : cellText(undefined, d[col.title])) || "Zonder naam"}</span>
+                          <span className="font-medium">{oneLine(col.title === "id" ? String(d.id) : cellText(undefined, d[col.title])) || "Untitled"}</span>
                           {col.columns.map((f) => (
                             <span key={f.name} className="text-fg-2">
                               {" · "}
@@ -388,9 +388,9 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
                   <Button onPress={() => openFile(project.path, current.t.file).catch((e) => setFailed(String(e)))}>Open in editor</Button>
                   <Button
                     variant="primary"
-                    onPress={() => navigator.clipboard.writeText(promptFor(project.name, current.t)).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), () => setFailed("Kopiëren lukte niet."))}
+                    onPress={() => navigator.clipboard.writeText(promptFor(project.name, current.t)).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), () => setFailed("Copy failed."))}
                   >
-                    {copied ? "Gekopieerd" : "Kopieer opdracht"}
+                    {copied ? "Copied" : "Copy prompt"}
                   </Button>
                 </div>
               )}

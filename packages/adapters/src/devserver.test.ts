@@ -32,18 +32,18 @@ describe("dev script and port", () => {
     expect(urlInOutput("Payload at http://localhost:3000/admin\n   - Local:        http://localhost:3001\n")).toBe("http://localhost:3001");
     expect(busyPort("Error: listen EADDRINUSE: address already in use :::3000")).toBe(3000);
     expect(busyPort("error: Port 5173 is already in use")).toBe(5173);
-    expect(stopMessage("Error: listen EADDRINUSE: address already in use :::3000\n")).toBe("Poort 3000 is al in gebruik.");
-    expect(stopMessage("> next dev\n\nError: Cannot find module 'next'\n")).toMatch(/^De pakketten van het project zijn niet geïnstalleerd/);
-    expect(stopMessage("sh: next: command not found\n")).toMatch(/^De pakketten/);
-    expect(stopMessage("'next' is not recognized as an internal or external command,\r\noperable program or batch file.")).toMatch(/^De pakketten/);
-    expect(stopMessage("Error: Cannot find module './x'\n")).toBe("De dev-server is gestopt: Error: Cannot find module './x'");
-    expect(stopMessage("sh: git: command not found\n" + "ok\n".repeat(20) + "Error: boom\n")).toBe("De dev-server is gestopt: Error: boom"); // an early error from another tool
-    expect(stopMessage("Error: Cannot find module 'next/dist/bin/next'\n")).toMatch(/^De pakketten/);
-    expect(stopMessage("")).toBe("De dev-server is gestopt.");
+    expect(stopMessage("Error: listen EADDRINUSE: address already in use :::3000\n")).toBe("Port 3000 is already in use.");
+    expect(stopMessage("> next dev\n\nError: Cannot find module 'next'\n")).toMatch(/^The project's packages are not installed/);
+    expect(stopMessage("sh: next: command not found\n")).toMatch(/^The project's packages/);
+    expect(stopMessage("'next' is not recognized as an internal or external command,\r\noperable program or batch file.")).toMatch(/^The project's packages/);
+    expect(stopMessage("Error: Cannot find module './x'\n")).toBe("The dev server stopped: Error: Cannot find module './x'");
+    expect(stopMessage("sh: git: command not found\n" + "ok\n".repeat(20) + "Error: boom\n")).toBe("The dev server stopped: Error: boom"); // an early error from another tool
+    expect(stopMessage("Error: Cannot find module 'next/dist/bin/next'\n")).toMatch(/^The project's packages/);
+    expect(stopMessage("")).toBe("The dev server stopped.");
     // Next.js moved to another port and then failed for another reason: not a busy port.
     const moved = " ⚠ Port 3000 is in use by process 812, using available port 3001 instead.\n - Local: http://localhost:3001\nError: Cannot find module 'payload'\n";
     expect(busyPort(moved)).toBeUndefined();
-    expect(stopMessage(moved)).toMatch(/^De pakketten/);
+    expect(stopMessage(moved)).toMatch(/^The project's packages/);
     expect(busyPort("Error: listen EADDRINUSE: address already in use\nready in 12 ms")).toBeUndefined();
   });
 });

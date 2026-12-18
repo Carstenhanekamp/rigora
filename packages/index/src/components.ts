@@ -89,13 +89,13 @@ export function typeProps(c: Component): PreviewProps {
     const [, name, optional, type = ""] = /^(\w+)(\??)(?:: (.*))?$/.exec(t) ?? [];
     if (!name) continue;
     const first = /^["']([^"']*)["']/.exec(type)?.[1];
-    if (name === "children") out.children = "Tekst";
+    if (name === "children") out.children = "Text";
     else if (type === "string") out[name] = name;
     else if (first !== undefined) out[name] = first;
     else if (/\[\]$|^(readonly\s+)?(Readonly)?Array</.test(type)) out[name] = [];
     else if (type === "boolean" && !optional) out[name] = false;
     else if (type === "number" && !optional) out[name] = 0;
   }
-  if (c.props.includes("children") && !("children" in out)) out.children = "Tekst";
+  if (c.props.includes("children") && !("children" in out)) out.children = "Text";
   return out;
 }

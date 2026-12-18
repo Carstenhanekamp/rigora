@@ -55,26 +55,26 @@ export function OverviewPage({
   const head = overview?.branches.find((b) => b.current);
   const detail = [
     head && `${head.name} @ ${head.head.slice(0, 7)}`,
-    summary?.changedAt && `laatste wijziging ${ago(summary.changedAt)}`,
+    summary?.changedAt && `last change ${ago(summary.changedAt)}`,
   ]
     .filter(Boolean)
     .join(" · ");
   const stats: [string, number | undefined, string | undefined][] = [
-    ["Routes", summary?.routes, summary?.pages !== undefined ? `${summary.pages} pagina's · ${summary.api ?? 0} API` : undefined],
-    ["Componenten", summary?.components, near ? `${near} bijna-dubbel` : undefined],
-    ["Branches", git.state === "ready" ? (overview?.branches.length ?? 0) : undefined, failing ? `${failing} CI-run${failing === 1 ? "" : "s"} mislukt` : undefined],
-    ["Besluiten", decisions?.length, latest ? `laatste ${ago(latest)}` : undefined],
+    ["Routes", summary?.routes, summary?.pages !== undefined ? `${summary.pages} ${summary.pages === 1 ? "page" : "pages"} · ${summary.api ?? 0} API` : undefined],
+    ["Components", summary?.components, near ? `${near} near-duplicate${near === 1 ? "" : "s"}` : undefined],
+    ["Branches", git.state === "ready" ? (overview?.branches.length ?? 0) : undefined, failing ? `${failing} CI run${failing === 1 ? "" : "s"} failed` : undefined],
+    ["Decisions", decisions?.length, latest ? `latest ${ago(latest)}` : undefined],
   ];
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Overzicht"]} detail={detail || undefined}>
-        {claude && <Badge tone="live">Claude Code verbonden</Badge>}
+      <TopBar crumbs={[project.name, "Overview"]} detail={detail || undefined}>
+        {claude && <Badge tone="live">Claude Code connected</Badge>}
         <Button onPress={() => (setOpenFailed(undefined), openFile(project.path, "").catch((e) => setOpenFailed(String(e))))}>Open in editor</Button>
         <SendButton
           variant="primary"
           tasks={tasks}
-          title={sendTitle(toClaude, "Issue", "issues")}
+          title={sendTitle(toClaude, "issue", "issues")}
           prompt={() => issuesPrompt(project.name, toClaude)}
           issues={toClaude.flatMap(keysOf)}
           why={toClaude.length ? undefined : whyNot(tasks.load, open.flatMap(keysOf))}
@@ -92,11 +92,11 @@ export function OverviewPage({
             {sendFailed}
           </div>
         )}
-        <section aria-label="Kerncijfers" className={`${card} grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))]`}>
+        <section aria-label="Key figures" className={`${card} grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))]`}>
           {stats.map(([label, value, sub], i) => (
             <div key={label} className={`px-4 py-3.5 ${i ? "border-l border-line" : ""}`}>
               <div className="text-(length:--text-sm) text-fg-2">{label}</div>
-              <div className="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums">{value === undefined ? <span className="text-fg-3">–</span> : value.toLocaleString("nl-NL")}</div>
+              <div className="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums">{value === undefined ? <span className="text-fg-3">–</span> : value.toLocaleString("en-GB")}</div>
               {sub && <div className={`truncate text-(length:--text-sm) ${label === "Branches" ? "text-error-fg" : "text-fg-2"}`}>{sub}</div>}
             </div>
           ))}
@@ -105,10 +105,10 @@ export function OverviewPage({
         <div className="flex flex-wrap items-stretch gap-3">
           <section className={`${card} min-w-0 flex-[2_1_520px] p-4`}>
             <div className="flex items-center justify-between">
-              <h2 className="m-0 text-(length:--text-ui) font-semibold">Activiteit</h2>
-              <span className="text-(length:--text-sm) text-fg-2">laatste {DAYS} dagen</span>
+              <h2 className="m-0 text-(length:--text-ui) font-semibold">Activity</h2>
+              <span className="text-(length:--text-sm) text-fg-2">last {DAYS} days</span>
             </div>
-            {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <CommitChart git={overview} /> : <Empty text="Geen Git-repository" />}
+            {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <CommitChart git={overview} /> : <Empty text="No Git repository" />}
           </section>
           <TasksCard load={tasks.load} onAll={onOpenIssues} />
         </div>
@@ -117,17 +117,17 @@ export function OverviewPage({
         <section className={`${card} min-w-0 flex-[2_1_520px] p-4`}>
           <div className="flex items-center justify-between pb-2">
             <div>
-              <h2 className="m-0 text-(length:--text-ui) font-semibold">Aandacht nodig</h2>
-              {issues.state === "ready" && open.length > 0 && <div className="text-(length:--text-sm) text-fg-2">{Math.min(3, open.length)} van {open.length} open issues</div>}
+              <h2 className="m-0 text-(length:--text-ui) font-semibold">Needs attention</h2>
+              {issues.state === "ready" && open.length > 0 && <div className="text-(length:--text-sm) text-fg-2">{Math.min(3, open.length)} of {open.length} open {open.length === 1 ? "issue" : "issues"}</div>}
             </div>
-            <Button onPress={onOpenIssues}>Alle issues</Button>
+            <Button onPress={onOpenIssues}>All issues</Button>
           </div>
           {issues.state === "loading" ? (
             <PanelSkeleton />
           ) : issues.state === "error" ? (
             <Empty text={issues.message} />
           ) : open.length === 0 ? (
-            <Empty text="Niets dat aandacht nodig heeft." />
+            <Empty text="Nothing needs attention." />
           ) : (
             <ul className="m-0 list-none p-0">
               {open.slice(0, 3).map((i: Issue) => (
@@ -138,15 +138,15 @@ export function OverviewPage({
                     {placeOf(i) && <div className="truncate text-(length:--text-sm) text-fg-2">{placeOf(i)}</div>}
                   </div>
                   {taskOf(tasks.load, keysOf(i)) && <TaskChip task={taskOf(tasks.load, keysOf(i))!} />}
-                  {i.source === "memory" && i.place.file && <Button onPress={() => onOpenMemory(i.place.file!)}>Aanvullen</Button>}
+                  {i.source === "memory" && i.place.file && <Button onPress={() => onOpenMemory(i.place.file!)}>Fill in</Button>}
                 </li>
               ))}
             </ul>
           )}
         </section>
           <section className={`${card} flex min-w-0 flex-[1_1_320px] flex-col p-4`}>
-            <h2 className="m-0 mb-2 text-(length:--text-ui) font-semibold">Omgevingen</h2>
-            {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <Environments git={overview} hosts={hosts} /> : <Empty text="Geen Git-repository" />}
+            <h2 className="m-0 mb-2 text-(length:--text-ui) font-semibold">Environments</h2>
+            {git.state === "loading" ? <PanelSkeleton /> : git.state === "error" ? <Empty text={git.message} /> : overview ? <Environments git={overview} hosts={hosts} /> : <Empty text="No Git repository" />}
             {tools && <McpTools tools={tools} />}
           </section>
         </div>
@@ -169,9 +169,9 @@ function McpTools({ tools }: { tools: Pick<McpOverview, "profile" | "tools" | "a
         <circle cx="28" cy="28" r={r} fill="none" stroke={active > tools.advisedMax ? "var(--color-error-fg)" : "var(--color-fg)"} strokeWidth="6" strokeLinecap="round" strokeDasharray={`${Math.min(1, active / tools.advisedMax) * full} ${full}`} transform="rotate(-90 28 28)" />
       </svg>
       <div className="min-w-0">
-        <div className="font-semibold">MCP-tools</div>
+        <div className="font-semibold">MCP tools</div>
         <div className="truncate text-(length:--text-sm) text-fg-2">
-          {active} van max. {tools.advisedMax} actief · profiel {profileLabel[tools.profile]}
+          {active} active, max {tools.advisedMax} · profile {profileLabel[tools.profile]}
         </div>
       </div>
     </div>
@@ -180,7 +180,7 @@ function McpTools({ tools }: { tools: Pick<McpOverview, "profile" | "tools" | "a
 
 function Environments({ git, hosts }: { git: GitOverview; hosts: EnvironmentConfig[] }) {
   const rows = [
-    ["Productie", "production", git.branches.find((b) => b.name === git.defaultBranch)],
+    ["Production", "production", git.branches.find((b) => b.name === git.defaultBranch)],
     ["Staging", "staging", git.branches.find((b) => b.name === "staging")],
   ] as const;
   const host = (kind: EnvKind) => {
@@ -188,7 +188,7 @@ function Environments({ git, hosts }: { git: GitOverview; hosts: EnvironmentConf
     return target ? ` · ${targetLabel[target]}` : "";
   };
   const tone = { passed: "live", failed: "error", running: "warning" } as const;
-  const label = { passed: "Geslaagd", failed: "Mislukt", running: "Bezig" };
+  const label = { passed: "Passed", failed: "Failed", running: "Running" };
   return (
     <ul className="m-0 list-none rounded-(--radius-sm) bg-surface p-1">
       {rows.map(([name, kind, b]) =>
@@ -197,7 +197,7 @@ function Environments({ git, hosts }: { git: GitOverview; hosts: EnvironmentConf
             <div className="min-w-0 flex-1">
               <div className="font-medium">{name}</div>
               <div className="truncate text-(length:--text-sm) text-fg-2">
-                {b.name} · {b.head.slice(0, 7)} · {name === "Staging" ? `${b.ahead} ${b.ahead === 1 ? "commit" : "commits"} voor` : ago(b.date)}
+                {b.name} · {b.head.slice(0, 7)} · {name === "Staging" ? `${b.ahead} ${b.ahead === 1 ? "commit" : "commits"} ahead` : ago(b.date)}
                 {host(kind)}
               </div>
             </div>
@@ -225,7 +225,7 @@ function CommitChart({ git }: { git: GitOverview }) {
   const step = W / (DAYS - 1);
   const y = (v: number) => H - 8 - (v / max) * (H - 20);
   const line = (vals: number[]) => vals.map((v, i) => (i ? `C${(i - 0.5) * step} ${y(vals[i - 1])} ${(i - 0.5) * step} ${y(v)} ${i * step} ${y(v)}` : `M0 ${y(v)}`)).join(" ");
-  const fmt = (d: number) => new Date(d).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+  const fmt = (d: number) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   const total = you.reduce((a, b) => a + b, 0) + claude.reduce((a, b) => a + b, 0);
   const change = git.before === undefined ? undefined : changeText(total, git.before);
 
@@ -236,7 +236,7 @@ function CommitChart({ git }: { git: GitOverview }) {
         {change && (
           <>
             <Badge tone={change.startsWith("↑") ? "live" : "neutral"}>{change}</Badge>
-            <span className="text-(length:--text-sm) text-fg-2">t.o.v. de {DAYS} dagen ervoor</span>
+            <span className="text-(length:--text-sm) text-fg-2">vs. the {DAYS} days before</span>
           </>
         )}
       </div>
@@ -256,18 +256,18 @@ function CommitChart({ git }: { git: GitOverview }) {
           >
             <div className="text-(length:--text-sm) text-fg-2">{fmt(days[hover])}</div>
             <div className="flex gap-2.5 font-medium tabular-nums">
-              <span>{you[hover]} jij</span>
+              <span>{you[hover]} you</span>
               <span>{claude[hover]} Claude</span>
             </div>
           </div>
         )}
       </div>
       <table className="sr-only">
-        <caption>Commits per dag</caption>
+        <caption>Commits per day</caption>
         <thead>
           <tr>
-            <th scope="col">Dag</th>
-            <th scope="col">Jij en anderen</th>
+            <th scope="col">Day</th>
+            <th scope="col">You and others</th>
             <th scope="col">Claude Code</th>
           </tr>
         </thead>
@@ -289,7 +289,7 @@ function CommitChart({ git }: { git: GitOverview }) {
       <div className="flex gap-3.5 pt-2 text-(length:--text-sm) text-fg-2">
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden="true" className="size-2 rounded-full bg-fg" />
-          Jij en anderen
+          You and others
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden="true" className="size-2 rounded-full" style={{ background: CLAUDE }} />

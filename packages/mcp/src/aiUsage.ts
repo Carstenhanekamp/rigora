@@ -19,7 +19,7 @@ export async function aiUsed(): Promise<number> {
     return v.month === month() ? v.requests : 0;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return 0;
-    throw new Error(`Het aantal verzoeken van deze maand is onleesbaar. Verwijder ${file()} om opnieuw te tellen.`);
+    throw new Error(`This month's request count cannot be read. Delete ${file()} to count again.`);
   }
 }
 
@@ -27,9 +27,9 @@ export async function aiUsed(): Promise<number> {
 let chain: Promise<unknown> = Promise.resolve();
 export function takeAiRequests(count: number, limit: unknown): Promise<void> {
   const next = chain.then(async () => {
-    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 0) throw new Error("Geen maandlimiet");
+    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 0) throw new Error("No monthly limit");
     const used = await aiUsed();
-    if (used + count > limit) throw new Error(`Maandlimiet: deze test kost ${count} verzoeken en er zijn er nog ${Math.max(0, limit - used)} van ${limit} over`);
+    if (used + count > limit) throw new Error(`Monthly limit: this test costs ${count} requests and ${Math.max(0, limit - used)} of ${limit} are left`);
     await writeJson(file(), { month: month(), requests: used + count });
   });
   chain = next.catch(() => {});

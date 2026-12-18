@@ -22,25 +22,25 @@ Everything runs on your own machine, and nothing merges, deploys or publishes wi
   <img alt="Node 22.18+" src="https://img.shields.io/badge/node-22.18%2B-3f3f46?logo=node.js&logoColor=white">
 </p>
 
-> **Status: pre-alpha.** There is no installer yet: you build it from source (below). The interface is in Dutch for now.
+> **Status: pre-alpha.** There is no installer yet: you build it from source (below).
 
 ## The app
 
-**Overzicht** opens with what changed in the last two weeks, split between you and Claude Code, what needs attention, and where each environment stands.
+**Overview** opens with what changed in the last two weeks, split between you and Claude Code, what needs attention, and where each environment stands.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
-  <img alt="The overview: routes, components, branches and decisions, a chart of commits by you and by Claude Code over 14 days, three open issues, and the production and staging environments" src="docs/screenshots/overview-light.png">
+  <img alt="The overview: routes, components, branches and decisions, a chart of commits by you and by Claude Code over 14 days, the open issues, and the production and staging environments" src="docs/screenshots/overview-light.png">
 </picture>
 
-**Issues** gathers every problem in one list: from the code, the build, security scans, domains and findability. Each one has a fix that **Naar Claude** hands to Claude Code or Codex as a task, in its own worktree, ending in a pull request you review.
+**Issues** gathers every problem in one list: from the code, the build, security scans, domains and findability. Each one has a fix that **Send to Claude** hands to Claude Code or Codex as a task, in its own worktree, ending in a pull request you review.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/issues-dark.png">
-  <img alt="The Issues page: two errors (anyone can edit posts, the Payload secret falls back to a fixed text) and one warning (alt text is not required), each with Naar Claude and Negeren" src="docs/screenshots/issues-light.png">
+  <img alt="The Issues page: four errors and two warnings from the crawl and the Payload config (a page returns an error code, anyone can update posts, the Payload secret falls back to a fixed text), each with Send to Claude and Ignore" src="docs/screenshots/issues-light.png">
 </picture>
 
-**Structuur** shows every route with the components and data it uses, read from the code with the TypeScript compiler.
+**Structure** shows every route with the components and data it uses, read from the code with the TypeScript compiler.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/structure-dark.png">
@@ -51,10 +51,10 @@ Everything runs on your own machine, and nothing merges, deploys or publishes wi
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/content-dark.png">
-  <img alt="The Content page: the Projecten collection with filters and status, and the project Duinzicht open in the editor beside it" src="docs/screenshots/content-light.png">
+  <img alt="The Content page: the Projects collection with filters and status, and the project Harbour Hotel open in the editor beside it" src="docs/screenshots/content-light.png">
 </picture>
 
-<sub>The demo project is invented: "voorbeeldsite", a studio site on Next.js and Payload, with `example.com` as its domain.</sub>
+<sub>The demo project is invented: "studio-site", a design studio's site on Next.js and Payload, with `example.com` as its domain.</sub>
 
 ## What it does
 
@@ -63,7 +63,7 @@ Everything runs on your own machine, and nothing merges, deploys or publishes wi
 | **Understand** | Routes, components and their near-duplicates, the database schema, Payload collections, and the decisions in `.rigora/memory/` |
 | **Ship safely** | Git and environments, a staging wizard, workflows, hosting, domain checks and a security dashboard |
 | **Grow** | Findability (SEO and answers in AI search), visitor stats, a blog editor, content and media for Payload, and package updates |
-| **Work with AI** | A local MCP server with `rigora_` tools in three profiles (Ontwerpen, Bouwen, Uitrollen), and **Naar Claude** on every issue |
+| **Work with AI** | A local MCP server with `rigora_` tools in three profiles (Design, Build, Ship), and **Send to Claude** on every issue |
 
 First target stack: Next.js and React, with Payload as an optional CMS.
 
@@ -90,7 +90,7 @@ pnpm tauri dev
 
 ### Connect your AI tool
 
-Open your project in Rigora, go to **MCP en AI-tools** and press **Verbinden** for Claude Code, Codex or Cursor. Or add it by hand, from your own project folder, with the path to your Rigora checkout:
+Open your project in Rigora, go to **MCP and AI tools** and press **Connect** for Claude Code, Codex or Cursor. Or add it by hand, from your own project folder, with the path to your Rigora checkout:
 
 ```bash
 claude mcp add rigora -- pnpm -s --dir /path/to/rigora rigora mcp
@@ -103,8 +103,8 @@ Then ask Claude about your project; it can call `rigora_project_info`, `rigora_l
 | Guide | What's in it |
 |---|---|
 | [Screens](docs/screens/) | One page per screen: what it shows and the MCP tool behind it |
-| [MCP en AI-tools](docs/screens/mcp.md) | The tools, the profiles and how connecting works |
-| [Tasks](docs/tasks.md) | How Naar Claude runs a task, and what comes back |
+| [MCP and AI tools](docs/screens/mcp.md) | The tools, the profiles and how connecting works |
+| [Tasks](docs/tasks.md) | How Send to Claude runs a task, and what comes back |
 | [Windows](docs/windows.md) | Building and testing on Windows |
 | [Roadmap](docs/roadmap.md) | What is built and what comes next |
 

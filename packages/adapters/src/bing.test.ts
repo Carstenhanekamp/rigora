@@ -43,14 +43,14 @@ it("answers unverified for a site that is not in the account, not verified, or r
   expect((await bingStats("https://voorbeeld.nl", KEY, refused.fetcher, NOW)).state).toBe("unverified");
 });
 
-it("fails in short Dutch without the key", async () => {
+it("fails in short words without the key", async () => {
   const cases: [() => Response | Promise<Response>, string][] = [
-    [() => new Response(JSON.stringify({ ErrorCode: 3, Message: `ERROR!!! InvalidApiKey ${KEY}` }), { status: 400 }), "Bing weigert de API-sleutel"],
-    [() => new Response(JSON.stringify({ ErrorCode: 4, Message: "ThrottleUser" }), { status: 400 }), "Bing: te veel verzoeken, probeer het later"],
-    [() => new Response("<html>oops</html>", { status: 500 }), "Bing gaf een foutmelding"],
-    [() => new Response("not json"), "Bing gaf een onleesbaar antwoord"],
-    [() => Promise.reject(new TypeError(`fetch failed for https://ssl.bing.com/?apikey=${KEY}`)), "Bing is niet bereikbaar"],
-    [() => Promise.reject(Object.assign(new Error(`timeout ${KEY}`), { name: "TimeoutError" })), "Bing antwoordt niet"],
+    [() => new Response(JSON.stringify({ ErrorCode: 3, Message: `ERROR!!! InvalidApiKey ${KEY}` }), { status: 400 }), "Bing refused the API key"],
+    [() => new Response(JSON.stringify({ ErrorCode: 4, Message: "ThrottleUser" }), { status: 400 }), "Bing: too many requests, try later"],
+    [() => new Response("<html>oops</html>", { status: 500 }), "Bing answered with an error"],
+    [() => new Response("not json"), "Bing sent an unreadable answer"],
+    [() => Promise.reject(new TypeError(`fetch failed for https://ssl.bing.com/?apikey=${KEY}`)), "Bing could not be reached"],
+    [() => Promise.reject(Object.assign(new Error(`timeout ${KEY}`), { name: "TimeoutError" })), "Bing did not answer in time"],
   ];
   for (const [answer, message] of cases) {
     const error = await bingStats("https://voorbeeld.nl", KEY, (async () => answer()) as typeof fetch, NOW).catch((e: Error) => e);

@@ -30,10 +30,10 @@ export function PlaceSwitch({ targets, value, onChoose, onTargets }: { targets?:
   };
   return (
     <>
-      {targets && targets.length > 1 && <Segmented label="Omgeving" value={value} onChange={(id) => onChoose(targets.find((t) => t.id === id)!)} options={targets.map((t) => ({ id: t.id, label: targetLabel[t.id] }))} />}
+      {targets && targets.length > 1 && <Segmented label="Environment" value={value} onChange={(id) => onChoose(targets.find((t) => t.id === id)!)} options={targets.map((t) => ({ id: t.id, label: targetLabel[t.id] }))} />}
       {missing && live && (
         <Button isDisabled={state === "busy"} onPress={link}>
-          {state === "failed" ? "Koppelen mislukt, opnieuw" : `Koppel live site ${new URL(live).host}`}
+          {state === "failed" ? "Linking failed, try again" : `Link live site ${new URL(live).host}`}
         </Button>
       )}
     </>
@@ -43,9 +43,9 @@ export function PlaceSwitch({ targets, value, onChoose, onTargets }: { targets?:
 // A hosted address comes from a file in the repo: confirmed once on this computer before a login is asked or sent.
 export function TrustPlace({ target, url, onTrust }: { target: ContentTarget; url: string; onTrust: () => void }) {
   return (
-    <PanelState title={`${targetLabel[target]} op ${url}`} text="Dit adres komt uit de Hosting-instellingen van het project. Vertrouw je het, dan vraagt Rigora je Payload-login voor dit adres.">
+    <PanelState title={`${targetLabel[target]} at ${url}`} text="This address comes from the project's Hosting settings. If you trust it, Rigora asks for your Payload login for this address.">
       <Button variant="primary" onPress={() => (trust(url), onTrust())}>
-        Adres vertrouwen
+        Trust address
       </Button>
     </PanelState>
   );

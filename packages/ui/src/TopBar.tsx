@@ -5,7 +5,7 @@ import { Fragment, type ReactNode } from "react";
 export function TopBar({ crumbs, detail, children }: { crumbs: string[]; detail?: string; children?: ReactNode }) {
   return (
     <header data-tauri-drag-region className="flex min-h-(--size-topbar) shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-2">
-      <nav aria-label="Kruimelpad" data-tauri-drag-region className="whitespace-nowrap text-(length:--text-md) text-fg-2">
+      <nav aria-label="Breadcrumb" data-tauri-drag-region className="whitespace-nowrap text-(length:--text-md) text-fg-2">
         {crumbs.map((crumb, i) => (
           <Fragment key={i}>
             {i > 0 && <span aria-hidden="true"> › </span>}

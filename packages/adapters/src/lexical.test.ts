@@ -53,10 +53,10 @@ it("rebuilds only what changed and keeps ids, fields, alignment and list numbers
 
 it("refuses placeholders that are moved into text, unknown or doubled", () => {
   const { markdown } = toMarkdown(content);
-  expect(() => fromMarkdown(markdown.replace("\n\n<!-- upload 1 -->", " <!-- upload 1 -->"), content)).toThrow("op een eigen regel");
-  expect(() => fromMarkdown(markdown + "\n\n<!-- upload 7 -->", content)).toThrow("geen blok uit deze post");
-  expect(() => fromMarkdown(markdown.replace("<!-- upload 1 -->", "<!-- table 1 -->"), content)).toThrow("geen blok uit deze post");
-  expect(() => fromMarkdown(markdown + "\n\n<!-- upload 1 -->", content)).toThrow("twee keer");
+  expect(() => fromMarkdown(markdown.replace("\n\n<!-- upload 1 -->", " <!-- upload 1 -->"), content)).toThrow("on a line of its own");
+  expect(() => fromMarkdown(markdown + "\n\n<!-- upload 7 -->", content)).toThrow("not a block from this post");
+  expect(() => fromMarkdown(markdown.replace("<!-- upload 1 -->", "<!-- table 1 -->"), content)).toThrow("not a block from this post");
+  expect(() => fromMarkdown(markdown + "\n\n<!-- upload 1 -->", content)).toThrow("appears twice");
   expect(fromMarkdown("tekst \\<!-- upload 1 --> als tekst").root.children![0].children![0]).toMatchObject({ text: "tekst <!-- upload 1 --> als tekst" });
 });
 

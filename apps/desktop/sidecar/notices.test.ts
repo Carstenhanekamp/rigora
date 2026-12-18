@@ -31,15 +31,15 @@ it("runs neither costly check while switched off", async () => {
 });
 
 it("tells only new high or critical findings that are not ignored", () => {
-  const f = (key: string, severity: Finding["severity"]) => ({ key, severity, title: `Titel ${key}` }) as Finding;
+  const f = (key: string, severity: Finding["severity"]) => ({ key, severity, title: `Title ${key}` }) as Finding;
   const overview = (...findings: Finding[]) => ({ runs: [{ source: "semgrep", findings, resolved: [] }], installed: {} }) as unknown as SecurityOverview;
   const before = overview(f("old", "high"));
   const after = overview(f("old", "high"), f("new", "critical"), f("low", "low"), f("fp", "high"), f("two", "high"));
-  expect(securityNotices(before, after, ["scanner:fp"])).toEqual([{ kind: "security", title: "2 nieuwe beveiligingsissues", body: "Titel new en 1 meer" }]);
+  expect(securityNotices(before, after, ["scanner:fp"])).toEqual([{ kind: "security", title: "2 new security issues", body: "Title new and 1 more" }]);
   expect(securityNotices(after, after, [])).toEqual([]);
 });
 
-it("tells domains by the Domeinen warnings, with a key per expiry date", () => {
+it("tells domains by the Domains warnings, with a key per expiry date", () => {
   const now = Date.UTC(2026, 11, 15);
   const check = (name: string, ssl: Partial<DomainCheck["ssl"]>, registration: Partial<DomainCheck["registration"]>) => ({ name, ssl: { state: "ok", ...ssl }, registration: { state: "ok", ...registration } }) as DomainCheck;
   const notices = domainNotices(
@@ -47,15 +47,15 @@ it("tells domains by the Domeinen warnings, with a key per expiry date", () => {
     now,
   );
   expect(notices.map((n) => [n.title, n.body])).toEqual([
-    ["Certificaat verloopt bijna", "a.nl · over 10 dagen"],
-    ["Domein verloopt bijna", "a.nl · over 20 dagen"],
-    ["Domein verloopt bijna", "b.nl · verlopen"],
+    ["Certificate expires soon", "a.nl · in 10 days"],
+    ["Domain expires soon", "a.nl · in 20 days"],
+    ["Domain expires soon", "b.nl · expired"],
   ]);
   expect(notices[0].key).toBe(`ssl:a.nl:${now + 10 * DAY}`);
 });
 
 it("names the task and how it ended", () => {
-  expect(taskNotice({ title: "Fix de meta-titel", state: "failed" } as never)).toMatchObject({ kind: "claude", title: "Claude is vastgelopen", body: "Fix de meta-titel" });
-  expect(taskNotice({ title: "X", state: "pr" } as never)).toMatchObject({ title: "Claude is klaar", body: "X · klaar voor review" });
-  expect(taskNotice({ title: "X", state: "draft", note: "test faalt" } as never)).toMatchObject({ title: "Jij bent aan zet", body: "X · test faalt" });
+  expect(taskNotice({ title: "Fix the meta title", state: "failed" } as never)).toMatchObject({ kind: "claude", title: "Claude got stuck", body: "Fix the meta title" });
+  expect(taskNotice({ title: "X", state: "pr" } as never)).toMatchObject({ title: "Claude is done", body: "X · ready for review" });
+  expect(taskNotice({ title: "X", state: "draft", note: "test fails" } as never)).toMatchObject({ title: "Your turn", body: "X · test fails" });
 });

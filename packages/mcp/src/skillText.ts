@@ -3,12 +3,23 @@ import type { WorkflowEditData, WorkflowStep } from "@rigora/protocol";
 // SKILL.md as fields and back (plan 0013). No Node imports: the edit screen uses it for its live preview.
 
 const FAIL_TEXT = {
+  fix: (tries: number) => `Try to fix the error yourself and run the checks again, at most ${tries} ${tries === 1 ? "time" : "times"}. Then report what went wrong and what you changed. If it does not work, stop and report the error.`,
+  block: () => "Stop and report the error. Only go on when everything is green.",
+  warn: () => "Report the error, but go on.",
+};
+const APPROVE_TEXT = "Wait for the user's approval before you start the next step.";
+const SECTIONS = { checks: "## Checks", fail: "## If a check fails", approve: "## Approval" };
+// The Dutch texts from before plan 0064: a SKILL.md written with them still reads as fields.
+const OLD_FAIL_TEXT: typeof FAIL_TEXT = {
   fix: (tries: number) => `Probeer de fout zelf te repareren en draai de checks opnieuw, maximaal ${tries} keer. Meld daarna wat er misging en wat je hebt aangepast. Lukt het niet, stop en meld de fout.`,
   block: () => "Stop en meld de fout. Ga pas verder als alles groen is.",
   warn: () => "Meld de fout, maar ga door.",
 };
-const APPROVE_TEXT = "Wacht op goedkeuring van de gebruiker voordat je aan de volgende stap begint.";
-const SECTIONS = { checks: "## Checks", fail: "## Als een check faalt", approve: "## Goedkeuring" };
+const OLD_APPROVE_TEXT = "Wacht op goedkeuring van de gebruiker voordat je aan de volgende stap begint.";
+const OLD_SECTIONS = { fail: "## Als een check faalt", approve: "## Goedkeuring" };
+// The review check's command before plan 0064.
+const OLD_COMMANDS: Record<string, string> = { handmatig: "by hand" };
+const failText = (kind: keyof typeof FAIL_TEXT, content: string, tries = 0) => content === FAIL_TEXT[kind](tries) || content === OLD_FAIL_TEXT[kind](tries);
 
 const unquote = (v: string) => (/^".*"$/.test(v) ? v.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\") : /^'.*'$/.test(v) ? v.slice(1, -1).replace(/''/g, "'") : v);
 // Plain YAML unless the value would be read as something else.
@@ -58,17 +69,18 @@ export function parseSkill(folder: string, text: string, catalog: WorkflowEditDa
   for (const part of parts.slice(1)) {
     const [title, ...rest] = part.replace(/\n+$/, "").split("\n");
     const content = rest.join("\n").trim();
+    const fail = [SECTIONS.fail, OLD_SECTIONS.fail].includes(title.trim());
     if (title.trim() === SECTIONS.checks) {
       for (const line of content.split("\n").filter((l) => l.trim())) {
         const m = /^-\s+(.+?):\s+`(.+)`$/.exec(line.trim());
-        const hit = m && catalog.find((c) => c.command === m[2]) // on the command only: a hand-written `- Build: `make build`` stays as it is;
+        const hit = m && catalog.find((c) => c.command === (OLD_COMMANDS[m[2]] ?? m[2])) // on the command only: a hand-written `- Build: `make build`` stays as it is;
         if (hit && !step.checks.includes(hit.id)) step.checks.push(hit.id);
         else step.keep.checks.push(line);
       }
-    } else if (title.trim() === SECTIONS.fail && content === FAIL_TEXT.block()) step.fail = "block";
-    else if (title.trim() === SECTIONS.fail && content === FAIL_TEXT.warn()) step.fail = "warn";
-    else if (title.trim() === SECTIONS.fail && [1, 2, 3].some((n) => content === FAIL_TEXT.fix(n))) (step.fail = "fix"), (step.tries = Number(/maximaal (\d)/.exec(content)![1]));
-    else if (title.trim() === SECTIONS.approve && content === APPROVE_TEXT) step.approve = true;
+    } else if (fail && failText("block", content)) step.fail = "block";
+    else if (fail && failText("warn", content)) step.fail = "warn";
+    else if (fail && [1, 2, 3].some((n) => failText("fix", content, n))) (step.fail = "fix"), (step.tries = Number(/(?:at most|maximaal) (\d)/.exec(content)![1]));
+    else if ([SECTIONS.approve, OLD_SECTIONS.approve].includes(title.trim()) && [APPROVE_TEXT, OLD_APPROVE_TEXT].includes(content)) step.approve = true;
     else otherSections.push(part.replace(/\n+$/, ""));
   }
   step.keep.extra = [extra.join("\n"), ...otherSections].filter(Boolean).join("\n\n");
@@ -97,17 +109,17 @@ export const folderOf = (name: string) =>
     .replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")
-    .slice(0, 40) || "stap";
+    .slice(0, 40) || "step";
 
 
 // Templates per kind of project (plan 0045): the same five steps, with the checks that fit. Only scripts the project has (the catalog).
 export type TemplateKind = "payload" | "frontend" | "api";
 export const TEMPLATES: { id: TemplateKind; label: string; build: boolean; e2e: boolean; payloadTypes: boolean }[] = [
   { id: "payload", label: "Next.js + Payload", build: true, e2e: true, payloadTypes: true },
-  { id: "frontend", label: "Alleen frontend", build: true, e2e: true, payloadTypes: false },
-  { id: "api", label: "API-service", build: false, e2e: false, payloadTypes: false },
+  { id: "frontend", label: "Frontend only", build: true, e2e: true, payloadTypes: false },
+  { id: "api", label: "API service", build: false, e2e: false, payloadTypes: false },
 ];
-// shortcut: the index only knows Next.js, so a Vite or Remix frontend gets API-service; add frameworks to the index when that bites.
+// shortcut: the index only knows Next.js, so a Vite or Remix frontend gets API service; add frameworks to the index when that bites.
 export const kindOf = (p: { framework: string; payload: boolean }): TemplateKind => (p.payload ? "payload" : p.framework === "nextjs" ? "frontend" : "api");
 
 // Skill folders by their place in the five steps, English or Dutch names.
@@ -115,7 +127,8 @@ export const stepOfSkill: Record<string, number> = { design: 0, ontwerpen: 0, bu
 const placeOf = (s: WorkflowStep) => (Object.hasOwn(stepOfSkill, s.folder.toLowerCase()) ? stepOfSkill[s.folder.toLowerCase()] : -1);
 
 // A build often fails on a missing env var; the agent must not "repair" code for that, so a step with build warns.
-const BUILD_RULE = "Faalt build door een ontbrekende env-variabele, meld dat en verander geen code.";
+const BUILD_RULE = "If build fails on a missing env variable, report that and change no code.";
+const OLD_BUILD_RULE = "Faalt build door een ontbrekende env-variabele, meld dat en verander geen code."; // before plan 0064
 
 // The standard workflow (board WerkwijzeBewerken) for the kind of project.
 export function templateSteps(catalog: WorkflowEditData["catalog"], kind: TemplateKind = "frontend"): WorkflowStep[] {
@@ -126,11 +139,11 @@ export function templateSteps(catalog: WorkflowEditData["catalog"], kind: Templa
   const types = script("typecheck", "type-check", "check-types", "tsc");
   const build = t.build ? script("build") : [];
   return [
-    { folder: "ontwerpen", name: "Ontwerpen", when: "Bij elke nieuwe feature, voordat er code geschreven wordt", on: true, rules: ["Schrijf een plan in .rigora/plans/ met doel, schermen, bestanden en datamodel", "Hergebruik bestaande componenten; zoek ze op met rigora_list_components", "Leg echte keuzes vast met rigora_log_decision", "Laat het plan goedkeuren voordat je code schrijft"], checks: [], approve: true, keep: keep() },
-    { folder: "bouwen", name: "Bouwen", when: "Na een goedgekeurd plan", on: true, rules: ["Maak een eigen branch vanaf main", "Commit in kleine stappen met duidelijke berichten", "Werk de stap in het plan bij"], checks: [...(t.payloadTypes ? script("generate:types") : []), ...types], fail: "warn", approve: false, keep: keep() },
-    { folder: "checken", name: "Checken", when: "Na het bouwen, voordat iemand de code bekijkt", on: true, rules: ["Open een concept-PR, zodat er een preview komt", "Draai de checks en de beveiligingsscans", "Lees de diff zelf door voordat je hem aanbiedt", ...(build.length ? [BUILD_RULE] : [])], checks: [...types, ...script("lint"), ...build, ...has("semgrep", "gitleaks", "osv", "security-review")], ...(build.length ? { fail: "warn" as const } : { fail: "fix" as const, tries: 3 }), approve: false, keep: keep() },
-    { folder: "testen", name: "Testen", when: "Na groene checks, op de preview en op staging", on: true, rules: ["Draai de unit-tests", ...(t.e2e ? ["Draai de e2e-tests op staging"] : []), "Test handmatig de belangrijkste flow"], checks: [...script("test", "test:unit"), ...(t.e2e ? script("e2e", "test:e2e") : [])], fail: "fix", tries: 2, approve: false, keep: keep() },
-    { folder: "uitrollen", name: "Uitrollen", when: "Als alle checks en tests groen zijn", on: true, rules: ["Zet de concept-PR op klaar voor review", "Merge na goedkeuring en groene checks", "Controleer productie na de uitrol"], checks: has("review"), fail: "block", approve: true, keep: keep() },
+    { folder: "design", name: "Design", when: "For every new feature, before any code is written", on: true, rules: ["Write a plan in .rigora/plans/ with the goal, screens, files and data model", "Reuse existing components; look them up with rigora_list_components", "Record real choices with rigora_log_decision", "Get the plan approved before you write code"], checks: [], approve: true, keep: keep() },
+    { folder: "build", name: "Build", when: "After an approved plan", on: true, rules: ["Make a branch of your own from main", "Commit in small steps with clear messages", "Update the step in the plan"], checks: [...(t.payloadTypes ? script("generate:types") : []), ...types], fail: "warn", approve: false, keep: keep() },
+    { folder: "check", name: "Check", when: "After building, before anyone reviews the code", on: true, rules: ["Open a draft PR, so a preview is made", "Run the checks and the security scans", "Read the diff yourself before you offer it", ...(build.length ? [BUILD_RULE] : [])], checks: [...types, ...script("lint"), ...build, ...has("semgrep", "gitleaks", "osv", "security-review")], ...(build.length ? { fail: "warn" as const } : { fail: "fix" as const, tries: 3 }), approve: false, keep: keep() },
+    { folder: "test", name: "Test", when: "After green checks, on the preview and on staging", on: true, rules: ["Run the unit tests", ...(t.e2e ? ["Run the e2e tests on staging"] : []), "Test the main flow by hand"], checks: [...script("test", "test:unit"), ...(t.e2e ? script("e2e", "test:e2e") : [])], fail: "fix", tries: 2, approve: false, keep: keep() },
+    { folder: "ship", name: "Ship", when: "When all checks and tests are green", on: true, rules: ["Mark the draft PR ready for review", "Merge after approval and green checks", "Check production after the release"], checks: has("review"), fail: "block", approve: true, keep: keep() },
   ];
 }
 
@@ -141,7 +154,7 @@ export function applyTemplate(steps: WorkflowStep[], template: WorkflowStep[]): 
     if (placeOf(s) < 0) return s;
     const checks = template[placeOf(s)].checks;
     if (!checks.includes("script:build") || s.checks.includes("script:build")) return { ...s, checks };
-    return { ...s, checks, fail: "warn", tries: undefined, rules: s.rules.includes(BUILD_RULE) ? s.rules : [...s.rules, BUILD_RULE] };
+    return { ...s, checks, fail: "warn", tries: undefined, rules: s.rules.includes(BUILD_RULE) || s.rules.includes(OLD_BUILD_RULE) ? s.rules : [...s.rules, BUILD_RULE] };
   });
 }
 

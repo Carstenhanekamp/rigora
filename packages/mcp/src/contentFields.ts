@@ -68,14 +68,14 @@ export function fromDateInput(value: string, old?: unknown): string | null {
 // One short line per value, for the table and the read-only fields.
 export function cellText(f: Field | undefined, v: unknown): string {
   if (v === null || v === undefined || v === "") return "";
-  if (f?.type === "checkbox" || typeof v === "boolean") return v ? "Ja" : "Nee";
-  if (f?.type === "date" && valid(v)) return new Date(v).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" });
+  if (f?.type === "checkbox" || typeof v === "boolean") return v ? "Yes" : "No";
+  if (f?.type === "date" && valid(v)) return new Date(v).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   if (f?.type === "relationship" || f?.type === "upload") {
     const id = (x: unknown) => (x && typeof x === "object" ? ((x as { value?: unknown; id?: unknown }).value ?? (x as { id?: unknown }).id) : x); // depth 0: an id, or { relationTo, value }
     return Array.isArray(v) ? v.map((x) => `#${String(id(x))}`).join(", ") : `#${String(id(v))}`;
   }
   if (Array.isArray(v)) return v.length === 1 ? "1 item" : `${v.length} items`;
-  if (typeof v === "object") return f?.type === "richText" ? "Opgemaakte tekst" : "Samengesteld veld";
+  if (typeof v === "object") return f?.type === "richText" ? "Rich text" : "Compound field";
   return String(v);
 }
 
@@ -94,7 +94,7 @@ export function pathLabel(fields: Field[], path: string): string {
   }
   return out.join(" › ");
 }
-// What Payload would refuse on Opslaan (plan 0059), checked before the save so the form says it at the field.
+// What Payload would refuse on Save (plan 0059), checked before the save so the form says it at the field.
 // Only the editable fields: the rest cannot be fixed here. Payload checks again, and its answer stays the last word.
 // shortcut: no custom validate functions, unique values or conditions; Payload's answer covers those.
 const empty = (v: unknown) => v == null || v === "" || (Array.isArray(v) && !v.length);
@@ -112,21 +112,21 @@ export function problems(fields: Field[], values: Record<string, unknown>, at = 
       continue;
     }
     if (f.required && !f.filled && f.type !== "checkbox" && empty(v)) {
-      add(f.type === "array" ? "minstens 1 rij" : f.type === "blocks" ? "minstens 1 blok" : "verplicht");
+      add(f.type === "array" ? "at least 1 row" : f.type === "blocks" ? "at least 1 block" : "required");
       continue;
     }
     if (empty(v)) continue;
-    const unit = f.type === "array" ? "rijen" : f.type === "blocks" ? "blokken" : "keuzes";
-    if (f.minRows !== undefined && rows < f.minRows) add(`minstens ${f.minRows} ${unit}`);
-    if (f.maxRows !== undefined && rows > f.maxRows) add(`hoogstens ${f.maxRows} ${unit}`);
-    if (typeof v === "string" && f.minLength !== undefined && v.length < f.minLength) add(`minstens ${f.minLength} tekens`);
-    if (typeof v === "string" && f.maxLength !== undefined && v.length > f.maxLength) add(`hoogstens ${f.maxLength} tekens (nu ${v.length})`);
-    if (f.type === "email" && typeof v === "string" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) add("geen geldig e-mailadres");
+    const unit = f.type === "array" ? "rows" : f.type === "blocks" ? "blocks" : "choices";
+    if (f.minRows !== undefined && rows < f.minRows) add(`at least ${f.minRows} ${unit}`);
+    if (f.maxRows !== undefined && rows > f.maxRows) add(`at most ${f.maxRows} ${unit}`);
+    if (typeof v === "string" && f.minLength !== undefined && v.length < f.minLength) add(`at least ${f.minLength} characters`);
+    if (typeof v === "string" && f.maxLength !== undefined && v.length > f.maxLength) add(`at most ${f.maxLength} characters (now ${v.length})`);
+    if (f.type === "email" && typeof v === "string" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) add("not a valid email address");
     if (f.type === "number") {
       const n = Number(String(v).replace(",", ".")); // as cleanValue reads "1,5"
-      if (Number.isNaN(n)) add("geen getal");
-      else if (f.min !== undefined && n < f.min) add(`minstens ${f.min}`);
-      else if (f.max !== undefined && n > f.max) add(`hoogstens ${f.max}`);
+      if (Number.isNaN(n)) add("not a number");
+      else if (f.min !== undefined && n < f.min) add(`at least ${f.min}`);
+      else if (f.max !== undefined && n > f.max) add(`at most ${f.max}`);
     }
     if (f.type === "array" && Array.isArray(v)) v.forEach((row, i) => out.push(...problems(f.fields ?? [], (row && typeof row === "object" ? row : {}) as Record<string, unknown>, `${path}.${i}.`)));
     if (f.type === "blocks" && Array.isArray(v)) v.forEach((row, i) => out.push(...problems(blockOf(f, row)?.fields ?? [], row as Record<string, unknown>, `${path}.${i}.`)));

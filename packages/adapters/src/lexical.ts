@@ -175,13 +175,13 @@ function checkPlaceholders(lines: string[], kept: LexNode[]) {
     const m = KEPT.exec(line);
     if (!m) {
       const stray = PLACEHOLDER.exec(line);
-      if (stray) throw new Error(`Zet ${stray[0]} op een eigen regel.`);
+      if (stray) throw new Error(`Put ${stray[0]} on a line of its own.`);
       continue;
     }
     const n = Number(m[2]);
     const node = kept[n - 1];
-    if (!node || keptLine(node, n) !== line) throw new Error(`${line} is geen blok uit deze post. Zet de regel terug zoals hij was of haal hem weg.`);
-    if (seen.has(n)) throw new Error(`${line} staat er twee keer in; een blok uit Payload kan maar één keer voorkomen.`);
+    if (!node || keptLine(node, n) !== line) throw new Error(`${line} is not a block from this post. Put the line back as it was or remove it.`);
+    if (seen.has(n)) throw new Error(`${line} appears twice; a block from Payload can only appear once.`);
     seen.add(n);
   }
 }

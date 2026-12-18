@@ -37,21 +37,21 @@ async function reason(r: Response, key: string): Promise<string> {
   return typeof text === "string" ? text.split(key).join("…").replace(/\s+/g, " ").trim().slice(0, 160) : "";
 }
 
-// Ok, or throws a short Dutch error. The key is never logged or echoed.
+// Ok, or throws a short error. The key is never logged or echoed.
 export async function testKey(service: string, key: string, http: typeof fetch = fetch): Promise<true> {
-  if (!Object.hasOwn(API_KEYS, service)) throw new Error("Onbekende dienst");
+  if (!Object.hasOwn(API_KEYS, service)) throw new Error("Unknown service");
   const s = service as KeyService;
   key = key.trim();
-  if (!key || key.length > 500 || /\s/.test(key)) throw new Error("Dit is geen geldige sleutel");
+  if (!key || key.length > 500 || /\s/.test(key)) throw new Error("This is not a valid key");
   const [url, init] = probe(s, key);
   const r = await http(url, { ...init, signal: AbortSignal.timeout(s === "pagespeed" ? 90_000 : 20_000) }).catch(() => undefined);
-  if (!r) throw new Error(`${LABEL[s]} is niet bereikbaar`);
+  if (!r) throw new Error(`${LABEL[s]} is not reachable`);
   if (r.ok) return (await r.body?.cancel(), true);
   const why = await reason(r, key);
   const tail = why ? `: ${why}` : "";
   // Google and Bing answer 400 for an unknown key; the others 401 or 403.
-  if (r.status === 401 || r.status === 403 || (r.status === 400 && /key/i.test(why))) throw new Error(`${LABEL[s]} weigert deze sleutel${tail}`);
-  if (r.status === 402) throw new Error(`${LABEL[s]}: geen tegoed op dit account${tail}`);
-  if (r.status === 429) throw new Error(`${LABEL[s]}: te veel verzoeken of geen tegoed${tail}`);
-  throw new Error(`${LABEL[s]} gaf ${r.status}${tail}`);
+  if (r.status === 401 || r.status === 403 || (r.status === 400 && /key/i.test(why))) throw new Error(`${LABEL[s]} refuses this key${tail}`);
+  if (r.status === 402) throw new Error(`${LABEL[s]}: no credit on this account${tail}`);
+  if (r.status === 429) throw new Error(`${LABEL[s]}: too many requests or no credit${tail}`);
+  throw new Error(`${LABEL[s]} returned ${r.status}${tail}`);
 }

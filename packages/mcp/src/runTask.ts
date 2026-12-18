@@ -14,7 +14,7 @@ import { branchOf, isOurs, isPackageTask, RUN_DEFAULTS, runOptionsOf, TASK_ID, t
 import { readTasks, recheckTask, reportTask, retryTask, updateCheck, waitNote } from "./tasks.ts";
 import { git, isClean, verifyTask, type Pkg, type Review } from "./verifyTask.ts";
 
-// Naar Claude starts Claude Code (plan 0033, decision 0035): `claude -p` in its own worktree, with a fixed list of allowed tools.
+// Send to Claude starts Claude Code (plan 0033, decision 0035): `claude -p` in its own worktree, with a fixed list of allowed tools.
 
 const prefixOf = (root: string) => `${createHash("sha256").update(root).digest("hex").slice(0, 16)}-`;
 export const worktreeOf = (root: string, id: string) => join(cacheDir(), "worktrees", prefixOf(root) + id);
@@ -29,7 +29,7 @@ export function logLines(line: string): string[] {
   } catch {
     return short(line) ? [short(line)] : [];
   }
-  if (e?.type === "result") return [e.is_error ? short(e.result || e.subtype, 300) || "Gestopt met een fout" : "Klaar"];
+  if (e?.type === "result") return [e.is_error ? short(e.result || e.subtype, 300) || "Stopped with an error" : "Done"];
   if (e?.type === "system" && e.subtype === "init" && e.model) return [`Model: ${short(e.model)}`];
   if (e?.type !== "assistant") return [];
   return (e.message?.content ?? []).flatMap((c: any): string[] => {
@@ -38,7 +38,7 @@ export function logLines(line: string): string[] {
     const i = c.input ?? {};
     const name = String(c.name).replace(/^mcp__rigora__/, "");
     if (name === "StructuredOutput") return []; // the answer of the second review, shown as what is open
-    if (name === "rigora_task") return i.step ? [`Stap ${i.step}`] : i.steps ? [`Plan: ${short(i.steps.join(" · "))}`] : [];
+    if (name === "rigora_task") return i.step ? [`Step ${i.step}`] : i.steps ? [`Plan: ${short(i.steps.join(" · "))}`] : [];
     const what = i.command ?? i.file_path ?? i.path ?? i.pattern ?? i.description;
     return [what ? `${name}: ${short(what, 160)}` : name];
   });
@@ -114,18 +114,18 @@ export const runPrompt = (task: { id: string; prompt: string; issues?: string[] 
   const branch = branchOf(task.id);
   return `${taskPrompt(task)}
 
-Rigora heeft je zelf gestart; er kijkt niemand mee, dus vraag niets en kies zelf. Roep rigora_task aan zonder path${isContentTask(task) ? "" : ", en rigora_list_security_issues met als path het volledige pad van je eigen werkmap: zonder path lees je de map van de gebruiker, waar jouw wijziging niet in zit"}. Je werkt in een eigen worktree op branch ${branch}.
+Rigora started you itself; nobody is watching, so ask nothing and choose for yourself. Call rigora_task without path${isContentTask(task) ? "" : ", and rigora_list_security_issues with the full path of your own working folder as path: without path you read the user's folder, which does not have your change"}. You work in a worktree of your own on branch ${branch}.
 
-Zo werk je:
-- Installeer eerst de dependencies volgens de lockfile (bijvoorbeeld \`npm ci\` of \`pnpm install\`).
-- Toegestaan zijn: bestanden lezen en bewerken, \`git status/diff/log/show/add/commit/restore\`, installeren, ${isPackageTask({ issues: task.issues ?? [] }) ? "pakketten opzoeken en bijwerken (\`npm view/outdated/audit/update/install\` of hetzelfde met pnpm, yarn of bun), " : ""}en de scripts uit package.json. Elk ander commando wordt geweigerd, ook als deel van een samengesteld commando. Probeer het dan niet op een andere manier.
-- Draai daarna lint, typecheck, tests en build, voor zover het project ze heeft, en los op wat jouw wijziging stukmaakt.
-- Laat niets ongecommit achter: zet bestanden die een build of installatie heeft veranderd terug met \`git restore\`.
-- Commit je werk, push met \`git push -u origin ${branch}\` en open de pull request als concept met \`gh pr create --draft\`. Kent de repository geen concepten, open dan een gewone. Merge niet en zet de PR niet zelf op klaar: dat doet Rigora na de eigen checks.
-- Gebruik in de PR-tekst geen regels die met # beginnen: Claude Code weigert het commando dan.
-- Zet in de PR-tekst per punt uit de opdracht: opgelost, niet opgelost (waarom) of bewust zo gelaten (waarom). Schrijf niet dat een check slaagt als je hem niet hebt gedraaid.
-- Moet iemand iets doen voordat dit live gaat (een migratie, rechten op een map, een nieuwe variabele)? Zet het in de PR-tekst én geef het bij done mee in deploy.
-- Lukt pushen of de PR niet, meld dan done met branch ${branch} zonder pr.`;
+How you work:
+- First install the dependencies from the lockfile (for example \`npm ci\` or \`pnpm install\`).
+- Allowed are: reading and editing files, \`git status/diff/log/show/add/commit/restore\`, installing, ${isPackageTask({ issues: task.issues ?? [] }) ? "looking up and updating packages (\`npm view/outdated/audit/update/install\` or the same with pnpm, yarn or bun), " : ""}and the scripts from package.json. Every other command is refused, also as part of a compound command. Do not then try it another way.
+- Then run lint, typecheck, tests and build, as far as the project has them, and fix what your change breaks.
+- Leave nothing uncommitted: put files that a build or install changed back with \`git restore\`.
+- Commit your work, push with \`git push -u origin ${branch}\` and open the pull request as a draft with \`gh pr create --draft\`. If the repository has no drafts, open a normal one. Do not merge and do not mark the PR ready yourself: Rigora does that after its own checks.
+- Use no lines that start with # in the PR text: Claude Code then refuses the command.
+- In the PR text, put per point of the task: solved, not solved (why) or left like this on purpose (why). Do not write that a check passes if you did not run it.
+- Must someone do something before this goes live (a migration, permissions on a folder, a new variable)? Put it in the PR text and also put it in deploy when you call done.
+- If pushing or the PR does not work, report done with branch ${branch} without pr.`;
 };
 
 // output: the last log lines, readable; status: only the result and lines that are not Claude's events (errors of Claude Code
@@ -189,7 +189,7 @@ type Deps = { bin?: string; spawn?: Spawn; signedIn?: (bin: string) => Promise<b
 
 // Queues a task for Claude. Returns false when Claude Code or Git is missing, or Claude Code is signed out: the task then
 // waits (with a note when signed out) and starts after Inloggen, or a client the user starts takes it.
-const SIGNED_OUT = "Wacht tot je inlogt bij Claude Code (MCP en AI-tools)";
+const SIGNED_OUT = "Waiting until you sign in to Claude Code (MCP and AI tools)";
 // `claude auth status` can say signed in while the login has expired; the run then stops with one of these.
 export const isSignedOut = (output: string) => /failed to authenticate|not logged in|claude (auth )?login|invalid api key|oauth token (has )?expired/i.test(output);
 
@@ -217,7 +217,7 @@ function enqueue(root: string, id: string, work: () => Promise<void>) {
   if (scheduled.has(id)) return;
   scheduled.add(id);
   const failed = async (e: Error) => {
-    const note = lastLine(e.message) || "Onbekende fout";
+    const note = lastLine(e.message) || "Unknown error";
     const { task, closed } = await reportTask(root, id, { failed: note });
     tellEnd(root, closed && task.state === "check" ? await updateCheck(root, id, { state: "draft", note }) : task);
   };
@@ -228,7 +228,7 @@ function enqueue(root: string, id: string, work: () => Promise<void>) {
 // When a project opens: a run Rigora started that is not running now was cut off by closing the app; waiting tasks start.
 export async function pickUpTasks(root: string, deps?: Deps): Promise<void> {
   for (const t of await readTasks(root)) {
-    if (t.state === "run" && (t.own || t.branch === branchOf(t.id)) && !scheduled.has(t.id)) await reportTask(root, t.id, { failed: "Onderbroken: Rigora werd gesloten. Het werk tot dan staat op de branch." });
+    if (t.state === "run" && (t.own || t.branch === branchOf(t.id)) && !scheduled.has(t.id)) await reportTask(root, t.id, { failed: "Interrupted: Rigora was closed. The work up to then is on the branch." });
     if (t.state === "queue") await startTask(root, t.id, deps);
     if (t.state === "check") enqueue(root, t.id, () => checkOnce(root, t.id, deps ?? {})); // cut off while Rigora checked: again
   }
@@ -267,7 +267,7 @@ async function folderOf(root: string, id: string, base: string): Promise<string>
   await git(root, ["worktree", "prune"]).catch(() => {}); // a folder removed by hand
   const known = await git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).then(() => true, () => false);
   await git(root, ["worktree", "add", ...(known ? [dir, branch] : ["--no-track", "-b", branch, dir, base])]).catch((e: { stderr?: string; message: string }) => {
-    throw new Error(`Geen worktree: ${lastLine(String(e.stderr || e.message))}`);
+    throw new Error(`No worktree: ${lastLine(String(e.stderr || e.message))}`);
   });
   return dir;
 }
@@ -275,8 +275,8 @@ async function folderOf(root: string, id: string, base: string): Promise<string>
 // Verder in Claude Code: the folder to open, made again when it was removed after Klaar voor review.
 export async function taskFolder(root: string, id: string): Promise<string> {
   const task = (await readTasks(root)).find((t) => t.id === id);
-  if (!task) throw new Error(`Geen taak ${id}`);
-  if (!isOurs(task)) throw new Error(`Deze taak staat op een eigen branch (${task.branch ?? "onbekend"}), niet in een map van Rigora`);
+  if (!task) throw new Error(`No task ${id}`);
+  if (!isOurs(task)) throw new Error(`This task is on a branch of its own (${task.branch ?? "unknown"}), not in a folder of Rigora`);
   return folderOf(root, id, await baseOf(root));
 }
 
@@ -296,15 +296,15 @@ async function runTaskOnce(root: string, id: string, bin: string, deps: Deps): P
   // Running from here on, so no other client takes it as "next"; a stop click during `worktree add` ends it here.
   if ((await reportTask(root, id, { start: true, branch, own: true }, "claude-code")).closed) return;
   const log = logger(root, id);
-  void log(`— ${new Date().toLocaleString("nl-NL")} gestart`);
+  void log(`— ${new Date().toLocaleString("en-GB")} started`);
   const child = (deps.spawn ?? liveSpawn)(bin, claudeArgs(root, branch, isPackageTask(task), undefined, isContentTask(task) ? "design" : undefined), dir, runPrompt(task), log);
   running.set(id, child.kill);
   const { code, output, status } = await child.done.finally(() => running.delete(id));
-  await log("— Claude Code is gestopt");
+  await log("— Claude Code stopped");
   let after = (await readTasks(root)).find((t) => t.id === id);
   // Claude ended well and left commits but forgot to report: the work counts, so Rigora checks it.
   if (after?.state === "run" && code === 0 && (await aheadOf(dir, await baseOf(root)))) after = (await reportTask(root, id, { done: true })).task;
-  if (after && (after.state === "queue" || after.state === "run")) after = (await reportTask(root, id, { failed: lastLine(output.replace(/^Klaar$/gm, "")) || `Claude Code stopte zonder te melden (code ${code})` })).task;
+  if (after && (after.state === "queue" || after.state === "run")) after = (await reportTask(root, id, { failed: lastLine(output.replace(/^Done$/gm, "")) || `Claude Code stopped without reporting (code ${code})` })).task;
   // Signed out: not the task's fault. It waits again and starts after Inloggen, like a task sent while signed out.
   if (after?.state === "failed" && code !== 0 && isSignedOut(status ?? output)) {
     await retryTask(root, id);
@@ -332,7 +332,7 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
   const branch = branchOf(id);
   const log = logger(root, id);
   const end = async (state: "pr" | "done" | "draft", note?: string, checks?: ClaudeTask["checks"]) => {
-    await log(state === "draft" ? `Rigora: concept, ${note}` : "Rigora: klaar");
+    await log(state === "draft" ? `Rigora: draft, ${note}` : "Rigora: ready");
     return updateCheck(root, id, { state, note, checks });
   };
   try {
@@ -357,7 +357,7 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
       // Claude did not name a PR; there may be one, and then it is still a draft. Without GitHub or a login there is none:
       // Claude uses the same gh.
       const found = await gh(["pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // \"\""], dir).catch((e: Error) => {
-        if (!(e instanceof GhMissing) && !/no git remotes|none of the git remotes|auth login|GH_TOKEN/i.test(e.message)) unsure = "niet zeker of er een PR is: GitHub antwoordt niet";
+        if (!(e instanceof GhMissing) && !/no git remotes|none of the git remotes|auth login|GH_TOKEN/i.test(e.message)) unsure = "not certain whether there is a PR: GitHub does not answer";
         return "";
       });
       task.pr = found.trim() || undefined;
@@ -365,9 +365,9 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
     }
     // A fresh Claude that only reads, on the commit the checks just passed on.
     const review: Review = async (at, _commit, checks) => {
-      const none = (why: string) => ({ ok: false, deploy: [], open: [`de tweede review lukte niet: ${why}`] });
+      const none = (why: string) => ({ ok: false, deploy: [], open: [`the second review did not work: ${why}`] });
       const bin = deps.bin ?? findBin("claude");
-      if (!bin) return none("Claude Code niet gevonden");
+      if (!bin) return none("Claude Code not found");
       const from = (await git(at, ["merge-base", base, "HEAD"])).stdout.trim();
       const body = task.pr ? await gh(["pr", "view", branch, "--json", "body", "--jq", ".body"], at).catch(() => "") : "";
       const child = (deps.spawn ?? liveSpawn)(bin, reviewArgs(options, DENIED), at, reviewPrompt(task, from, checks, body), log);
@@ -375,7 +375,7 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
       if (stop.signal.aborted) child.kill();
       const { output, status, result } = await child.done;
       const found = parseReview(result);
-      if (!found) return none(isSignedOut(status ?? output) ? "log eerst in bij Claude Code" : lastLine((status ?? output).replace(/^Klaar$/gm, "")) || "geen antwoord");
+      if (!found) return none(isSignedOut(status ?? output) ? "sign in to Claude Code first" : lastLine((status ?? output).replace(/^Done$/gm, "")) || "no answer");
       return { ok: !found.blocking.length, open: found.blocking, deploy: found.deploy };
     };
     const { checks, open, deploy } = await verifyTask(dir, { base, branch, pr: !!task.pr, prefix }, say, deps.pkg, stop.signal, options.review ? review : undefined);
@@ -385,7 +385,7 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
     const before = (await readTasks(root)).find((t) => t.id === id)?.deploy ?? [];
     const all = [...new Set([...before, ...deploy])].slice(0, 12);
     if (all.length) await updateCheck(root, id, { deploy: all });
-    if (!open.length && task.pr) await mark().catch((e: Error) => open.push(`de checks zijn groen, maar de PR op klaar zetten lukte niet: ${lastLine(e.message)}`));
+    if (!open.length && task.pr) await mark().catch((e: Error) => open.push(`the checks are green, but marking the PR ready did not work: ${lastLine(e.message)}`));
     else if (task.pr) await mark("--undo").catch(() => {}); // a repository without drafts; the task says it is not ready
     return await end(open.length ? "draft" : task.pr ? "pr" : "done", open.length ? open.join(" · ") : undefined, checks);
   } finally {

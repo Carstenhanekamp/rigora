@@ -11,7 +11,7 @@ import { activeTools, ADVISED_MAX, PROFILES, readMcpConfig, setDefaultProfile, s
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-mcp-"));
 
 describe("profiles", () => {
-  it("defaults to Bouwen with at most the advised number of tools, and keeps only real choices", async () => {
+  it("defaults to Build with at most the advised number of tools, and keeps only real choices", async () => {
     const root = mkdtempSync(join(tmpdir(), "rigora-profile-"));
     const config = await readMcpConfig(root);
     expect(config).toEqual({ profile: "build", overrides: {} });
@@ -41,7 +41,7 @@ describe("profiles", () => {
 
     writeFileSync(join(root, ".rigora", "config.json"), '{ "other": 1, }');
     expect(await readMcpConfig(root)).toEqual({ profile: "build", overrides: {} }); // reading: defaults
-    await expect(updateMcpConfig(root, (c) => c)).rejects.toThrow("kan niet worden gelezen");
+    await expect(updateMcpConfig(root, (c) => c)).rejects.toThrow("cannot be read");
     expect(readFileSync(join(root, ".rigora", "config.json"), "utf8")).toBe('{ "other": 1, }');
     await expect(startMcpServer(join(root, "${workspaceFolder}"))).rejects.toThrow("folder not found");
   });
@@ -92,7 +92,7 @@ describe("profiles", () => {
       expect(json.mcpServers.rigora.args.slice(-2)).toEqual(["mcp", "${workspaceFolder}"]);
 
       writeFileSync(file, "{ broken");
-      await expect(connectClient("cursor", home)).rejects.toThrow("kan niet worden gelezen");
+      await expect(connectClient("cursor", home)).rejects.toThrow("cannot be read");
       expect(readFileSync(file, "utf8")).toBe("{ broken");
     } finally {
       [process.env.HOME, process.env.USERPROFILE] = saved;

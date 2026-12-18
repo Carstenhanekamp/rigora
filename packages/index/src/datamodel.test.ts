@@ -82,7 +82,7 @@ export const Invoices: CollectionConfig = {
       { name: "status", type: "select", options: ["concept", "open"] },
       { name: "note", type: "textarea" },
       { name: "meta", type: "group" },
-      { name: "story", type: "group", label: "Het verhaal", fields: [{ name: "heading", type: "text", label: "Kop" }, { name: "body", type: "richText" }] },
+      { name: "story", type: "group", label: "Het verhaal", fields: [{ name: "heading", type: "text", label: "Heading" }, { name: "body", type: "richText" }] },
       { name: "gallery", type: "array", maxRows: 4, fields: [{ name: "image", type: "upload", relationTo: ["media"], required: true }] },
       { name: "slug", type: "text", required: true, filled: true, maxLength: 60 },
       { name: "url", type: "text", required: true, filled: true },

@@ -49,19 +49,19 @@ export function Sidebar(props: SidebarProps) {
   const current = props.recent.find((p) => p.current)?.path;
   return (
     <aside
-      aria-label="Hoofdnavigatie"
+      aria-label="Main navigation"
       className="flex w-(--size-sidebar) shrink-0 flex-col gap-3 rounded-(--radius-sidebar) bg-surface p-3 text-(length:--text-ui-shell) shadow-(--shadow-sidebar)"
     >
       <div data-tauri-drag-region className="h-3.5" />
 
       <MenuTrigger>
-        <Button aria-label="Project wisselen" className="flex items-center gap-2.5 rounded-(--radius-card) p-1.5 text-left outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4 data-pressed:bg-surface-hover">
+        <Button aria-label="Switch project" className="flex items-center gap-2.5 rounded-(--radius-card) p-1.5 text-left outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4 data-pressed:bg-surface-hover">
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-linear-to-b from-accent-6 to-black font-semibold text-white">
             {(project?.name ?? "?")[0].toLowerCase()}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-semibold">{project?.name ?? "Geen project"}</span>
-            <span className="block truncate text-(length:--text-sm) text-fg-2">{project?.detail ?? "Open een map"}</span>
+            <span className="block truncate font-semibold">{project?.name ?? "No project"}</span>
+            <span className="block truncate text-(length:--text-sm) text-fg-2">{project?.detail ?? "Open a folder"}</span>
           </span>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="var(--text-3)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="m6 8 4-4 4 4M6 12l4 4 4-4" />
@@ -75,7 +75,7 @@ export function Sidebar(props: SidebarProps) {
             {props.recent.length > 0 && (
               // Single selection only for the check mark and aria-checked on the open project; picking one switches.
               <MenuSection selectionMode="single" selectedKeys={current ? [current] : []}>
-                <Header className="px-2 pt-2 pb-0.5 text-(length:--text-sm) font-medium text-fg-3">Projecten</Header>
+                <Header className="px-2 pt-2 pb-0.5 text-(length:--text-sm) font-medium text-fg-3">Projects</Header>
                 {props.recent.map((p) => (
                   <MenuItem key={p.path} id={p.path} textValue={p.name} className={menuItem}>
                     <span className="min-w-0 flex-1">
@@ -98,7 +98,7 @@ export function Sidebar(props: SidebarProps) {
                   <path d="M10 4.5v11M4.5 10h11" />
                 </svg>
               </span>
-              Project toevoegen…
+              Add project…
             </MenuItem>
           </Menu>
         </Popover>
@@ -114,7 +114,7 @@ export function Sidebar(props: SidebarProps) {
             <circle cx="9" cy="9" r="5.5" />
             <path d="m13.2 13.2 4 4" />
           </svg>
-          <span className="text-(length:--text-md)">Zoeken</span>
+          <span className="text-(length:--text-md)">Search</span>
           <kbd className="ml-auto rounded-(--radius-sm) bg-tile px-1.5 py-px font-sans text-(length:--text-xs) text-fg-2 shadow-[0_1px_1px_rgb(0_0_0/.05)]">{props.search.shortcut}</kbd>
         </button>
       )}
@@ -151,7 +151,7 @@ export function Sidebar(props: SidebarProps) {
       {(props.status || !!props.running?.length) && (
         <div className="flex shrink-0 flex-col rounded-(--radius-md) bg-inner">
           {!!props.running?.length && (
-            <section aria-label="Bezig" className="flex max-h-32 flex-col overflow-y-auto p-1 pb-0">
+            <section aria-label="Running" className="flex max-h-32 flex-col overflow-y-auto p-1 pb-0">
               {props.running.map((r) => (
                 <button key={r.id} type="button" title={`${r.label}: ${r.detail}`} onClick={r.onPress} className="flex shrink-0 items-center gap-2.5 rounded-(--radius-sm) px-2 py-1 text-left outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent-4">
                   <span aria-hidden="true" className="orbit-dot size-2 shrink-0 rounded-full bg-tile" />
@@ -189,14 +189,14 @@ export function Sidebar(props: SidebarProps) {
             </span>
           )}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-(length:--text-ui) font-medium">{user ?? "Lokaal"}</span>
-            {user && <span className="block truncate text-(length:--text-sm) text-fg-2">Lokaal</span>}
+            <span className="block truncate text-(length:--text-ui) font-medium">{user ?? "Local"}</span>
+            {user && <span className="block truncate text-(length:--text-sm) text-fg-2">Local</span>}
           </span>
           {props.onSettings && (
             <button
               type="button"
-              aria-label="Instellingen"
-              title="Instellingen"
+              aria-label="Settings"
+              title="Settings"
               aria-current={props.active === "settings" ? "page" : undefined}
               onClick={props.onSettings}
               className={`grid size-7 shrink-0 place-items-center rounded-full outline-none hover:bg-surface-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-accent-4 ${props.active === "settings" ? "bg-surface-hover text-fg" : "text-fg-2"}`}

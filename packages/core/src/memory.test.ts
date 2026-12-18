@@ -44,11 +44,11 @@ describe("memory", () => {
     expect(withLoad("---\nstatus: x\nload: always\n---\n\n# A\n", "request")).toBe("---\nstatus: x\n---\n\n# A\n");
     expect(frontmatter(withLoad("---\nstatus: x\n---\n# A", "always"))).toEqual({ status: "x", load: "always" });
     expect(withLoad("---\r\nstatus: x\r\n---\r\n# A\r\n", "always")).toBe("---\r\nstatus: x\r\nload: always\r\n---\r\n# A\r\n");
-    expect(addNote("# Shop\r\n", "Use pnpm")).toBe("# Shop\r\n\r\n## Notities\r\n\r\n- Use pnpm\r\n");
+    expect(addNote("# Shop\r\n", "Use pnpm")).toBe("# Shop\r\n\r\n## Notes\r\n\r\n- Use pnpm\r\n");
   });
 
-  it("adds a note under Notities in AGENTS.md", () => {
-    expect(addNote("# Shop\n", "Use pnpm")).toBe("# Shop\n\n## Notities\n\n- Use pnpm\n");
+  it("adds a note under Notes (or the older Notities) in AGENTS.md", () => {
+    expect(addNote("# Shop\n", "Use pnpm")).toBe("# Shop\n\n## Notes\n\n- Use pnpm\n");
     expect(addNote("# Shop\n\n## Notities\n\n- One\n\n## Stack\n", "Two")).toBe("# Shop\n\n## Notities\n\n- One\n- Two\n\n## Stack\n");
     expect(noteOf('---\nname: x\ndescription: "Use pnpm"\n---\nbody')).toBe("Use pnpm");
     expect(noteOf("# Title\n\nFirst line\n")).toBe("First line");
@@ -68,7 +68,7 @@ describe("memory", () => {
     writeFileSync(join(root, ".rigora", "memory", "0021a-split.md"), "# 0021a\n"); // a letter after the number still counts
     const today = new Date(2026, 11, 15);
     expect(await newMemoryFile(root, "decision", "  Rybbit voor   bezoekers ", undefined, today)).toBe(".rigora/memory/0022-rybbit-voor-bezoekers.md");
-    expect(readFileSync(join(root, ".rigora", "memory", "0022-rybbit-voor-bezoekers.md"), "utf8")).toBe("---\ndate: 2026-12-15\n---\n\n# 0022 Rybbit voor bezoekers\n\n## Choice\n\n[NOG INVULLEN]\n\n## Options\n\n- [NOG INVULLEN]\n");
+    expect(readFileSync(join(root, ".rigora", "memory", "0022-rybbit-voor-bezoekers.md"), "utf8")).toBe("---\ndate: 2026-12-15\n---\n\n# 0022 Rybbit voor bezoekers\n\n## Choice\n\n[TO FILL IN]\n\n## Options\n\n- [TO FILL IN]\n");
     const plan = await newMemoryFile(root, "plan", "Blog-overzicht", "feature/blog-overzicht", today);
     expect(plan).toBe(".rigora/plans/0002-blog-overzicht.md");
     const m = await readMemory(root);
@@ -76,7 +76,7 @@ describe("memory", () => {
     expect(readFileSync(join(root, plan), "utf8")).not.toContain("branch:\n");
     expect(await newMemoryFile(root, "plan", "Zonder branch")).toBe(".rigora/plans/0003-zonder-branch.md");
     expect(readFileSync(join(root, ".rigora", "plans", "0003-zonder-branch.md"), "utf8")).not.toContain("branch:");
-    expect(() => newMemoryFile(root, "decision", "  ")).toThrow("Geef een titel");
+    expect(() => newMemoryFile(root, "decision", "  ")).toThrow("Give a title");
   });
 
   it("makes file and branch names from a title", () => {

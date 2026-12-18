@@ -20,7 +20,7 @@ const liveExec: Exec = (bin, args, cwd) =>
     execFile(bin, args, { cwd, timeout: 15 * 60_000, maxBuffer: 256 * 1024 * 1024 }, (error, stdout, stderr) => {
       const code = typeof error?.code === "number" ? error.code : error ? -1 : 0;
       if (code !== -1) resolve({ code, stdout, stderr });
-      else reject(new Error(error?.killed ? `${bin} duurde langer dan 15 minuten en is gestopt` : tooLong(`${bin} kon niet starten: ${error?.message ?? ""}`, 200))); // not started, or killed by the timeout
+      else reject(new Error(error?.killed ? `${bin} took longer than 15 minutes and was stopped` : tooLong(`${bin} could not start: ${error?.message ?? ""}`, 200))); // not started, or killed by the timeout
     }),
   );
 
@@ -108,22 +108,22 @@ async function install(s: Scanner, opts: { fetch?: typeof fetch; asset?: Asset }
   if (s === "semgrep") {
     await mkdir(dir, { recursive: true });
     const python = await findPython(dir);
-    if (!python) throw new Error("Semgrep CE heeft Python 3.10 of nieuwer nodig. Installeer Python en probeer opnieuw.");
+    if (!python) throw new Error("Semgrep CE needs Python 3.10 or newer. Install Python and try again.");
     const ok = join(dir, "semgrep", ".ok");
     await rm(ok, { force: true });
     await run(python[0], [...python.slice(1), "-m", "venv", "--clear", join(dir, "semgrep")], dir).catch(() => {
-      throw new Error("Python kon geen eigen omgeving (venv) maken. Op Ubuntu en Debian: installeer python3-venv en probeer opnieuw.");
+      throw new Error("Python could not make its own environment (venv). On Ubuntu and Debian: install python3-venv and try again.");
     });
     // Wheels only: no build code from PyPI runs on this computer.
     await run(join(venvBin(), process.platform === "win32" ? "python.exe" : "python"), ["-m", "pip", "install", "--disable-pip-version-check", "--quiet", "--only-binary=:all:", `semgrep==${SEMGREP}`], dir);
     await writeFile(ok, SEMGREP);
   } else {
     const asset = opts.asset ?? assetFor(s);
-    if (!asset) throw new Error(`${BIN[s]} is er niet voor ${process.platform} op ${process.arch}`);
+    if (!asset) throw new Error(`${BIN[s]} is not available for ${process.platform} on ${process.arch}`);
     const res = await (opts.fetch ?? fetch)(asset.url, { signal: AbortSignal.timeout(5 * 60_000) });
-    if (!res.ok) throw new Error(`Downloaden van ${BIN[s]} mislukt (${res.status})`);
+    if (!res.ok) throw new Error(`Downloading ${BIN[s]} failed (${res.status})`);
     const bytes = Buffer.from(await res.arrayBuffer());
-    if (createHash("sha256").update(bytes).digest("hex") !== asset.sha256) throw new Error(`Download van ${BIN[s]} klopt niet met de checksum; niets geïnstalleerd`);
+    if (createHash("sha256").update(bytes).digest("hex") !== asset.sha256) throw new Error(`Download of ${BIN[s]} does not match the checksum; nothing installed`);
     const name = process.platform === "win32" ? `${BIN[s]}.exe` : BIN[s];
     const tmp = await mkdtemp(join(tmpdir(), "rigora-tool-"));
     try {
@@ -140,7 +140,7 @@ async function install(s: Scanner, opts: { fetch?: typeof fetch; asset?: Asset }
     }
   }
   const bin = scannerPath(s);
-  if (!bin) throw new Error(`${BIN[s]} is geïnstalleerd maar niet gevonden`);
+  if (!bin) throw new Error(`${BIN[s]} is installed but not found`);
   return bin;
 }
 
@@ -180,12 +180,12 @@ export function parseGitleaks(text: string): Finding[] {
     key: `gitleaks:${l.RuleID}:${l.File}:${String(l.Commit).slice(0, 7)}:${l.StartLine}`,
     source: "gitleaks",
     rule: String(l.RuleID),
-    title: `${l.Description || l.RuleID} in Git-geschiedenis`,
+    title: `${l.Description || l.RuleID} in Git history`,
     severity: "critical",
     file: String(l.File).split(sep).join("/"),
     line: l.StartLine,
     commit: String(l.Commit).slice(0, 7),
-    fix: "Trek de sleutel in bij de dienst en maak een nieuwe; de oude blijft in de Git-geschiedenis staan.",
+    fix: "Revoke the key at the service and make a new one; the old one stays in the Git history.",
   }));
 }
 
@@ -223,12 +223,12 @@ export function parseOsv(text: string, root: string): Finding[] {
           key: n === 1 ? base : `${base}:${n}`,
           source: "osv",
           rule: v.id,
-          title: tooLong(v.summary || `Bekend lek in ${name}`, 120),
+          title: tooLong(v.summary || `Known vulnerability in ${name}`, 120),
           severity: LEVELS[String(v.database_specific?.severity).toUpperCase()] ?? (Number.isFinite(score) ? fromScore(score) : "medium"),
           file,
           package: `${name}@${version}`,
           detail: tooLong(`${v.id}${v.aliases?.length ? ` (${v.aliases.join(", ")})` : ""}: ${v.summary ?? v.details ?? ""}`),
-          ...(fixed ? { fix: `Werk ${name} bij naar ${fixed} of nieuwer.` } : {}),
+          ...(fixed ? { fix: `Update ${name} to ${fixed} or newer.` } : {}),
         });
       }
     }
@@ -236,10 +236,10 @@ export function parseOsv(text: string, root: string): Finding[] {
   return out;
 }
 
-const failed = (name: string, r: { code: number; stderr: string }) => new Error(`${name} stopte met code ${r.code}: ${tooLong(r.stderr.trim().split("\n").pop() ?? "", 200)}`);
+const failed = (name: string, r: { code: number; stderr: string }) => new Error(`${name} stopped with code ${r.code}: ${tooLong(r.stderr.trim().split("\n").pop() ?? "", 200)}`);
 
 export async function runScanner(scanner: Scanner, root: string, exec: Exec = liveExec, bin = scannerPath(scanner)): Promise<Finding[]> {
-  if (!bin) throw new Error(`${BIN[scanner]} is niet geïnstalleerd`);
+  if (!bin) throw new Error(`${BIN[scanner]} is not installed`);
   if (scanner === "semgrep") {
     // p/default: rules come from the registry; no code is sent (metrics off).
     const r = await exec(bin, ["scan", "--config", "p/default", "--json", "--metrics=off", "--quiet", "."], root);

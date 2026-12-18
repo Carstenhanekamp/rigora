@@ -12,8 +12,8 @@ export type TasksLoad = { state: "loading" } | { state: "ready"; tasks: ClaudeTa
 
 const POLL = 3000; // the MCP server writes the file from another process, so the app looks again every few seconds
 const ORDER: Record<ClaudeTask["state"], number> = { run: 0, check: 1, queue: 2, draft: 3, pr: 4, failed: 5, done: 6, stopped: 7 };
-export const STATE_LABEL: Record<ClaudeTask["state"], string> = { run: "Bezig", check: "Rigora controleert", queue: "In wachtrij", draft: "Jij bent aan zet", pr: "Klaar voor review", done: "Klaar", failed: "Mislukt", stopped: "Gestopt" };
-const labelOf = (t: ClaudeTask) => (t.merged ? "Gemerged" : STATE_LABEL[t.state]);
+export const STATE_LABEL: Record<ClaudeTask["state"], string> = { run: "Running", check: "Rigora is checking", queue: "Queued", draft: "Your turn", pr: "Ready for review", done: "Done", failed: "Failed", stopped: "Stopped" };
+const labelOf = (t: ClaudeTask) => (t.merged ? "Merged" : STATE_LABEL[t.state]);
 // Merged but not in the user's folder: something to do, so above a failed task.
 const orderOf = (t: ClaudeTask) => (t.behind ? ORDER.pr : ORDER[t.state]);
 
@@ -74,26 +74,26 @@ export const taskOf = (load: TasksLoad, key: string | string[]) => {
 };
 // Packages change together on one lockfile, so a second task waits until this one is merged or gone.
 export const packageTaskOf = (load: TasksLoad) => (load.state === "ready" ? load.tasks.find((t) => isPackageTask(t) && t.state !== "failed" && t.state !== "done" && t.state !== "stopped") : undefined);
-const missing = (t: ClaudeTask) => `nog niet in je map, haal ${t.behind} binnen`;
+const missing = (t: ClaudeTask) => `not in your folder yet, pull ${t.behind}`;
 // Why nothing of this list can be sent, for a button that is off.
 export const whyNot = (load: TasksLoad, keys: string[]) => {
   const tasks = keys.flatMap((k) => taskOf(load, k) ?? []);
   const merged = tasks.find((t) => t.behind);
-  if (tasks.some((t) => t.state === "failed")) return "De taak hiervoor is mislukt. Klik op Opnieuw.";
-  return merged ? `Gemerged, maar ${missing(merged)}.` : tasks.length ? "Alles is al naar Claude gestuurd." : "Er is niets te versturen.";
+  if (tasks.some((t) => t.state === "failed")) return "The task for this failed. Click Try again.";
+  return merged ? `Merged, but ${missing(merged)}.` : tasks.length ? "Everything is already sent to Claude." : "There is nothing to send.";
 };
-const chipLabel = { run: "Claude bezig", check: "Rigora controleert", draft: "Jij bent aan zet", queue: "In wachtrij", failed: "Claude mislukt", done: "Gemerged" } as Partial<Record<ClaudeTask["state"], string>>;
+const chipLabel = { run: "Claude running", check: "Rigora is checking", draft: "Your turn", queue: "Queued", failed: "Claude failed", done: "Merged" } as Partial<Record<ClaudeTask["state"], string>>;
 // Mislukt: Opnieuw right on the issue, so it is not only in the Bij Claude list above a long list.
 export function TaskChip({ task, onRetry }: { task: ClaudeTask; onRetry?: (id: string) => Promise<unknown> }) {
   if (task.state === "failed" && onRetry)
     return (
-      <Button variant="ghost" className="min-w-26 gap-2" aria-label={`Claude mislukt, opnieuw: ${task.title}`} onPress={() => onRetry(task.id).catch(console.error)}>
+      <Button variant="ghost" className="min-w-26 gap-2" aria-label={`Claude failed, try again: ${task.title}`} onPress={() => onRetry(task.id).catch(console.error)}>
         <TaskDot state="failed" />
-        Opnieuw
+        Try again
       </Button>
     );
   return (
-    <span title={task.behind && `Gemerged, ${missing(task)}`} className="flex min-w-26 shrink-0 items-center gap-2 text-(length:--text-sm) text-fg-2">
+    <span title={task.behind && `Merged, ${missing(task)}`} className="flex min-w-26 shrink-0 items-center gap-2 text-(length:--text-sm) text-fg-2">
       <TaskDot state={task.state} />
       {chipLabel[task.state]}
     </span>
@@ -118,7 +118,7 @@ export function SendButton({
   issues,
   why,
   onFail,
-  children = "Naar Claude",
+  children = "Send to Claude",
   ...button
 }: {
   tasks: Pick<ReturnType<typeof useTasks>, "load" | "send" | "sending">; // still loading: off, or what Claude already has is sent twice
@@ -141,7 +141,7 @@ export function SendButton({
   return (
     <WithWhy why={why}>
       <Button {...button} isDisabled={!!why || tasks.sending || tasks.load.state === "loading"} onPress={send}>
-        {sent ? "Verstuurd" : children}
+        {sent ? "Sent" : children}
       </Button>
     </WithWhy>
   );
@@ -164,18 +164,18 @@ export function TaskDot({ state }: { state: ClaudeTask["state"] }) {
 // The MCP client names itself ("claude-code", "codex-mcp-client"); show the product name.
 export const clientLabel = (client?: string) => (!client ? "Claude" : /claude/i.test(client) ? "Claude Code" : /codex/i.test(client) ? "Codex" : /cursor/i.test(client) ? "Cursor" : client);
 const prLabel = (pr: string) => `PR #${pr.match(/(\d+)\/?$/)?.[1] ?? pr.replace(/^#/, "")}`;
-export const progress = (t: ClaudeTask) => (t.steps?.length ? `stap ${Math.min((t.done ?? 0) + 1, t.steps.length)} van ${t.steps.length}` : "gestart");
-// "lint, test en build groen"; a check that was red before the task is named, so green never hides it.
-const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} en ${names.at(-1)}` : names[0]);
+export const progress = (t: ClaudeTask) => (t.steps?.length ? `step ${Math.min((t.done ?? 0) + 1, t.steps.length)} of ${t.steps.length}` : "started");
+// "lint, test and build green"; a check that was red before the task is named, so green never hides it.
+const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
 export const checksOf = (t: ClaudeTask) => {
   const names = (pick: (c: TaskCheck) => boolean) => (t.checks ?? []).filter(pick).map((c) => c.name);
   const [green, old] = [names((c) => c.ok), names((c) => !c.ok && !!c.before)];
-  return [green.length && `${list(green)} groen`, old.length && `${list(old)} faalde al`].filter(Boolean).join(", ");
+  return [green.length && `${list(green)} green`, old.length && `${list(old)} already failed`].filter(Boolean).join(", ");
 };
 const subOf = (t: ClaudeTask) =>
   (t.state === "check"
     ? [t.branch, t.note]
-    : [t.state !== "queue" && clientLabel(t.client), t.branch, t.state === "run" ? progress(t) : t.state === "queue" ? (t.note ?? "wacht tot Claude begint") : t.state === "failed" ? t.note : ago(t.updated), t.behind && missing(t), checksOf(t)]
+    : [t.state !== "queue" && clientLabel(t.client), t.branch, t.state === "run" ? progress(t) : t.state === "queue" ? (t.note ?? "waiting for Claude to start") : t.state === "failed" ? t.note : ago(t.updated), t.behind && missing(t), checksOf(t)]
   )
     .filter(Boolean)
     .join(" · ");
@@ -201,25 +201,25 @@ function ResumeButton({ task, onFail }: { task: ClaudeTask; onFail: (message?: s
     const copied = await navigator.clipboard.writeText(prompt).then(() => true, () => false);
     try {
       if (resume !== "copy") await openClaude(claudeLink(resume, await call<string>("tasks.folder", { id: task.id }), prompt));
-      else if (!copied) throw new Error("Kopiëren lukte niet");
-      setDone(resume === "copy" ? "Gekopieerd" : "Geopend");
+      else if (!copied) throw new Error("Copy failed");
+      setDone(resume === "copy" ? "Copied" : "Opened");
       setTimeout(() => setDone(undefined), 1500);
     } catch (e) {
-      onFail(resume === "copy" ? "Kopiëren lukte niet. Probeer het opnieuw." : `Claude Code openen lukte niet${copied ? "; de prompt staat op je klembord" : ""}. Kies een andere plek in Instellingen > AI-tools. (${e instanceof Error ? e.message : String(e)})`);
+      onFail(resume === "copy" ? "Copy failed. Try again." : `Could not open Claude Code${copied ? "; the prompt is on your clipboard" : ""}. Choose another place in Settings > AI tools. (${e instanceof Error ? e.message : String(e)})`);
     }
   };
   return (
-    <Button variant={task.state === "draft" ? "primary" : "secondary"} className="h-6 px-2.5" aria-label={`Verder in Claude Code: ${task.title}`} onPress={() => void go()}>
-      {done ?? "Verder in Claude Code"}
+    <Button variant={task.state === "draft" ? "primary" : "secondary"} className="h-6 px-2.5" aria-label={`Continue in Claude Code: ${task.title}`} onPress={() => void go()}>
+      {done ?? "Continue in Claude Code"}
     </Button>
   );
 }
 
 const summaryOf = (tasks: ClaudeTask[]) => {
   const n = (s: ClaudeTask["state"]) => tasks.filter((t) => t.state === s).length;
-  return [n("run") && `${n("run")} bezig`, n("check") && `${n("check")} in controle`, n("queue") && `${n("queue")} in wachtrij`, n("draft") && `${n("draft")} wacht${n("draft") === 1 ? "" : "en"} op jou`, n("pr") && `${n("pr")} klaar voor review`].filter(Boolean).join(" · ");
+  return [n("run") && `${n("run")} running`, n("check") && `${n("check")} being checked`, n("queue") && `${n("queue")} queued`, n("draft") && `${n("draft")} waiting for you`, n("pr") && `${n("pr")} ready for review`].filter(Boolean).join(" · ");
 };
-const EMPTY = "Niets bij Claude. Met Naar Claude stuur je een issue als taak naar Claude Code of Codex.";
+const EMPTY = "Nothing with Claude. Send to Claude sends an issue as a task to Claude Code or Codex.";
 
 // Issues board, "Bij Claude": every task with its state, Stoppen while it waits or runs, the PR when it is done.
 type Act = (id: string) => Promise<unknown>;
@@ -233,9 +233,9 @@ export function TasksSection({ load, onStop, onRetry, onCheck }: { load: TasksLo
     </Button>
   );
   return (
-    <section aria-label="Bij Claude" className="shrink-0 overflow-hidden rounded-(--radius-md) border border-line bg-bg">
+    <section aria-label="With Claude" className="shrink-0 overflow-hidden rounded-(--radius-md) border border-line bg-bg">
       <div className="flex items-baseline gap-2 px-4 pt-3 pb-2">
-        <h2 className="m-0 text-(length:--text-ui) font-semibold">Bij Claude</h2>
+        <h2 className="m-0 text-(length:--text-ui) font-semibold">With Claude</h2>
         <span className="text-(length:--text-sm) text-fg-2 tabular-nums">{summaryOf(tasks)}</span>
       </div>
       {load.state === "loading" ? (
@@ -269,16 +269,16 @@ export function TasksSection({ load, onStop, onRetry, onCheck }: { load: TasksLo
               </div>
               <span className="text-(length:--text-sm) whitespace-nowrap text-fg-2">{labelOf(t)}</span>
               <LogButton task={t} open={log === t.id} onToggle={() => setLog(log === t.id ? undefined : t.id)} />
-              {(t.state === "run" || t.state === "queue" || t.state === "check") && act(t, "Stoppen", onStop)}
-              {["failed", "draft", "pr", "done"].includes(t.state) && act(t, "Weghalen", onStop)}
-              {t.state === "failed" && act(t, "Opnieuw", onRetry)}
-              {(t.state === "draft" || (t.state === "pr" && isOurs(t))) && act(t, "Opnieuw controleren", onCheck)}
+              {(t.state === "run" || t.state === "queue" || t.state === "check") && act(t, "Stop", onStop)}
+              {["failed", "draft", "pr", "done"].includes(t.state) && act(t, "Remove", onStop)}
+              {t.state === "failed" && act(t, "Try again", onRetry)}
+              {(t.state === "draft" || (t.state === "pr" && isOurs(t))) && act(t, "Check again", onCheck)}
               {t.pr && <PrButton pr={t.pr} />}
               {(t.state === "draft" || t.state === "pr") && isOurs(t) && <ResumeButton task={t} onFail={(message) => setFailed(message ? { id: t.id, message } : undefined)} />}
               {t.state === "draft" && t.note && <div className="basis-full pl-5 text-(length:--text-sm) break-words">Open: {t.note}</div>}
               {!!t.deploy?.length && t.state !== "run" && (
                 <div className="basis-full pl-5 text-(length:--text-sm)">
-                  <div className="font-medium">Voor de deploy</div>
+                  <div className="font-medium">Before the deploy</div>
                   <ul className="m-0 list-disc pl-4 text-fg-2">
                     {t.deploy.map((d) => (
                       <li key={d} className="break-words select-text">
@@ -321,7 +321,7 @@ export function TaskLog({ task }: { task: ClaudeTask }) {
       ) : !lines ? (
         "…"
       ) : !lines.length ? (
-        "Nog geen regels. Alleen taken die Rigora zelf start hebben een log."
+        "No lines yet. Only tasks that Rigora starts itself have a log."
       ) : (
         lines.map((l, i) => (
           <div key={i} className="break-words">
@@ -353,11 +353,11 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
     <section className="flex min-w-0 flex-[1_1_320px] flex-col rounded-(--radius-md) border border-line bg-bg p-4">
       <div className="flex items-start justify-between pb-2">
         <div>
-          <h2 className="m-0 text-(length:--text-ui) font-semibold">Taken bij Claude</h2>
+          <h2 className="m-0 text-(length:--text-ui) font-semibold">Claude tasks</h2>
           {summaryOf(tasks) && <div className="text-(length:--text-sm) text-fg-2">{summaryOf(tasks)}</div>}
         </div>
         <Button variant="ghost" onPress={onAll}>
-          Alles
+          All
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M5 10h10M11 6l4 4-4 4" />
           </svg>
@@ -374,7 +374,7 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
           {running && (
             <div className="rounded-(--radius-sm) bg-surface p-3.5">
               <div className="flex items-center gap-3">
-                <span aria-label="Bezig" role="img" className="orbit grid size-10 shrink-0 place-items-center rounded-(--radius-md) bg-bg">
+                <span aria-label="Running" role="img" className="orbit grid size-10 shrink-0 place-items-center rounded-(--radius-md) bg-bg">
                   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
                     <path d="M10 2.5c.6 3.8 2.7 5.9 6.5 6.5-3.8.6-5.9 2.7-6.5 6.5-.6-3.8-2.7-5.9-6.5-6.5 3.8-.6 5.9-2.7 6.5-6.5z" />
                   </svg>
@@ -394,7 +394,7 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
                       const now = i === (running.done ?? 0);
                       return (
                         <li key={i} className={`flex items-center gap-2.5 text-(length:--text-sm) ${now ? "text-fg" : "text-fg-2"}`}>
-                          <span aria-label={done ? "Klaar" : now ? "Bezig" : "Nog te doen"} role="img" className={`inline-block size-3 shrink-0 rounded-full ${done ? "bg-live-fg" : now ? "shadow-[inset_0_0_0_1.5px_var(--color-fg)]" : "shadow-[inset_0_0_0_1.5px_var(--color-fg-3)]"}`} />
+                          <span aria-label={done ? "Done" : now ? "Running" : "To do"} role="img" className={`inline-block size-3 shrink-0 rounded-full ${done ? "bg-live-fg" : now ? "shadow-[inset_0_0_0_1.5px_var(--color-fg)]" : "shadow-[inset_0_0_0_1.5px_var(--color-fg-3)]"}`} />
                           {s}
                         </li>
                       );
@@ -405,7 +405,7 @@ export function TasksCard({ load, onAll }: { load: TasksLoad; onAll: () => void 
                       <div className="h-full rounded-full bg-fg transition-[width] duration-400" style={{ width: `${Math.round(((running.done ?? 0) / running.steps.length) * 100)}%` }} />
                     </div>
                     <span className="text-(length:--text-sm) text-fg-2 tabular-nums">
-                      {running.done ?? 0} van {running.steps.length}
+                      {running.done ?? 0} of {running.steps.length}
                     </span>
                   </div>
                 </>

@@ -72,12 +72,12 @@ function start(root: string, script: string, notify: Notify): Server {
   server.ready = (async () => {
     const until = Date.now() + 120_000;
     while (Date.now() < until) {
-      if (server.exited) throw new Error(server.stopped ? "Gestopt." : stopMessage(out));
+      if (server.exited) throw new Error(server.stopped ? "Stopped." : stopMessage(out));
       const url = urlInOutput(out);
       if (url && (await answers(url, 60_000))) return url; // the first request also compiles the page
       await new Promise((r) => setTimeout(r, 500));
     }
-    throw new Error("De dev-server antwoordt niet binnen twee minuten.");
+    throw new Error("The dev server does not answer within two minutes.");
   })();
   return server;
 }
@@ -94,9 +94,9 @@ async function serverFor(root: string, notify: Notify): Promise<string> {
   }
   servers.delete(root);
   const script = await devScript(root);
-  if (!script) throw new Error("Dit project heeft geen dev-script in package.json.");
+  if (!script) throw new Error("This project has no dev script in package.json.");
   const url = await running(root, script.command);
-  if (gen !== generation) throw new Error("Geannuleerd.");
+  if (gen !== generation) throw new Error("Cancelled.");
   if (url) {
     servers.set(root, { ready: Promise.resolve(url) }); // not ours: never stopped by Rigora
     return url;
@@ -122,10 +122,10 @@ function serverOnce(root: string, notify: Notify) {
 // The live address of a page route; a dynamic route gets the first matching link on the running site.
 // framed: false when the page forbids frames (X-Frame-Options, frame-ancestors), so the panel shows the address instead.
 export async function openPage(root: string, route: string, notify: Notify): Promise<{ url: string; root: string; framed: boolean }> {
-  if (!route.startsWith("/")) throw new Error(`Geen route: ${route}`);
+  if (!route.startsWith("/")) throw new Error(`Not a route: ${route}`);
   const base = await serverOnce(root, notify);
   const path = await pagePath(base, route, getText);
-  if (!path) throw new Error(`Geen link naar ${route} gevonden op de site.`);
+  if (!path) throw new Error(`No link to ${route} found on the site.`);
   const url = base + path; // base has no trailing slash and path starts with one: always on the local server
   const headers = await fetch(url, { signal: AbortSignal.timeout(20_000) }).then((r) => r.headers, () => undefined);
   return { url, root, framed: !headers || !frameBlocked(headers) };

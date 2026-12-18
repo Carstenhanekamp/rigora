@@ -97,17 +97,17 @@ describe("askAi", () => {
 
   it("fails with a short error that never holds the key", async () => {
     const cases: [() => Response | Promise<Response>, string][] = [
-      [() => json({ error: { message: `Incorrect API key provided: ${KEY}` } }, 401), "Sleutel geweigerd"],
-      [() => json({}, 429), "Limiet of tegoed bereikt"],
-      [() => new Response(null, { status: 302, headers: { location: "https://elders.example" } }), "Stuurt door; niet gevolgd"],
-      [() => json({}, 503), "Dienst gaf fout 503"],
-      [() => Promise.reject(new TypeError(`fetch failed for ${KEY}`)), "Niet bereikbaar"],
-      [() => Promise.reject(Object.assign(new Error("t"), { name: "TimeoutError" })), "Geen antwoord binnen 60 s"],
-      [() => new Response("niet json"), "Onleesbaar antwoord"],
-      [() => new Response("x".repeat(2_000_100)), "Antwoord te groot"],
+      [() => json({ error: { message: `Incorrect API key provided: ${KEY}` } }, 401), "Key refused"],
+      [() => json({}, 429), "Limit or credit reached"],
+      [() => new Response(null, { status: 302, headers: { location: "https://elders.example" } }), "Redirects; not followed"],
+      [() => json({}, 503), "Service returned error 503"],
+      [() => Promise.reject(new TypeError(`fetch failed for ${KEY}`)), "Not reachable"],
+      [() => Promise.reject(Object.assign(new Error("t"), { name: "TimeoutError" })), "No answer within 60 s"],
+      [() => new Response("niet json"), "Unreadable answer"],
+      [() => new Response("x".repeat(2_000_100)), "Answer too large"],
     ];
     const paused = await askAi("anthropic", KEY, "Vraag", stub(() => json({ content: [], stop_reason: "pause_turn" })).http).catch((e: Error) => e);
-    expect((paused as Error).message).toBe("Antwoord onderbroken; probeer opnieuw");
+    expect((paused as Error).message).toBe("Answer interrupted; try again");
     for (const [res, msg] of cases) {
       const error = await askAi("openai", KEY, "Vraag", stub(res).http).catch((e: Error) => e);
       expect((error as Error).message).toBe(msg);

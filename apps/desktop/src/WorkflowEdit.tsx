@@ -13,9 +13,9 @@ const mono = "font-(family-name:--font-mono)";
 const label = "mb-1.5 block text-(length:--text-sm) font-medium text-fg-2";
 const field = "h-(--size-button) w-full min-w-0 rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4";
 const FAIL: { id: FailRule; label: string }[] = [
-  { id: "fix", label: "Zelf repareren" },
-  { id: "block", label: "Blokkeren" },
-  { id: "warn", label: "Waarschuwen" },
+  { id: "fix", label: "Fix it" },
+  { id: "block", label: "Block" },
+  { id: "warn", label: "Warn" },
 ];
 
 function IconButton({ label: name, path, onPress, disabled }: { label: string; path: string; onPress: () => void; disabled?: boolean }) {
@@ -53,7 +53,7 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
 
   const fetch = () =>
     call<WorkflowEditData | null>("workflow.steps").then(
-      (data) => setLoad(data ? { state: "ready", data } : { state: "error", message: "Geen project geopend." }),
+      (data) => setLoad(data ? { state: "ready", data } : { state: "error", message: "No project open." }),
       (e) => setLoad({ state: "error", message: (e as Error).message }),
     );
   useEffect(() => void fetch(), []);
@@ -90,26 +90,26 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
     if (!d) return;
     const taken = new Set(d.steps.map((s) => s.folder));
     let n = 1;
-    while (taken.has(n === 1 ? "nieuwe-stap" : `nieuwe-stap-${n}`)) n++;
-    const folder = n === 1 ? "nieuwe-stap" : `nieuwe-stap-${n}`;
-    edit([...d.steps, { folder, name: "Nieuwe stap", when: "", on: true, rules: [""], checks: [], approve: false, keep: { meta: [], checks: [], extra: "" } }]);
+    while (taken.has(n === 1 ? "new-step" : `new-step-${n}`)) n++;
+    const folder = n === 1 ? "new-step" : `new-step-${n}`;
+    edit([...d.steps, { folder, name: "New step", when: "", on: true, rules: [""], checks: [], approve: false, keep: { meta: [], checks: [], extra: "" } }]);
     setSel(d.steps.length);
   };
 
-  const status = failed ?? (dirty ? "Niet opgeslagen" : saved ? "Opgeslagen · nog niet gecommit" : "Gesynchroniseerd");
+  const status = failed ?? (dirty ? "Not saved" : saved ? "Saved · not committed yet" : "In sync");
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Werkwijzen", "Bewerken"]}>
+      <TopBar crumbs={[project.name, "Workflows", "Edit"]}>
         <div className="flex items-center gap-2">
-          <Button onPress={onDone}>Klaar</Button>
+          <Button onPress={onDone}>Done</Button>
           {dirty && (
             <>
               <Button isDisabled={busy} onPress={() => (setDraft(undefined), setFailed(undefined))}>
-                Herstellen
+                Revert
               </Button>
               <Button variant="primary" isDisabled={busy} onPress={save}>
-                {busy ? "Opslaan…" : "Opslaan"}
+                {busy ? "Saving…" : "Save"}
               </Button>
             </>
           )}
@@ -122,41 +122,41 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
           </div>
         ) : load.state === "error" ? (
           <div className={`${card} flex flex-1`}>
-            <PanelState title="Werkwijze kon niet worden gelezen" text={load.message} error>
-              <Button onPress={() => (setLoad({ state: "loading" }), fetch())}>Opnieuw</Button>
+            <PanelState title="Could not read the workflow" text={load.message} error>
+              <Button onPress={() => (setLoad({ state: "loading" }), fetch())}>Try again</Button>
             </PanelState>
           </div>
         ) : !d || !cur ? (
           <div className={`${card} flex flex-1`}>
-            <PanelState title="Nog geen werkwijze" text="De stappen komen als skills in .claude/skills, met dezelfde regels in AGENTS.md voor Codex.">
-              <Button onPress={template}>Begin met de standaard werkwijze</Button>
+            <PanelState title="No workflow yet" text="The steps become skills in .claude/skills, with the same rules in AGENTS.md for Codex.">
+              <Button onPress={template}>Start with the default workflow</Button>
               {failed && <p className="m-0 mt-2 text-(length:--text-sm) text-error-fg">{failed}</p>}
             </PanelState>
           </div>
         ) : (
           <>
-            <nav aria-label="Stappen" className="flex min-w-[200px] flex-[0_1_236px] flex-col gap-0.5">
-              <div className="px-2.5 pt-0.5 pb-1.5 text-(length:--text-sm) font-medium text-fg-2">Stappen</div>
+            <nav aria-label="Steps" className="flex min-w-[200px] flex-[0_1_236px] flex-col gap-0.5">
+              <div className="px-2.5 pt-0.5 pb-1.5 text-(length:--text-sm) font-medium text-fg-2">Steps</div>
               {d.steps.map((s, i) => (
                 <div key={s.folder} className={`flex items-center gap-0.5 rounded-(--radius-sm) py-1.5 pr-1 pl-2.5 ${i === at ? "bg-surface-hover" : "hover:bg-surface"}`}>
                   <button type="button" onClick={() => setSel(i)} aria-current={i === at ? "true" : undefined} className="min-w-0 flex-1 rounded-(--radius-sm) text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4">
-                    <span className={`block font-medium ${s.on ? "" : "text-fg-3 line-through"}`}>{s.name || "Naamloos"}</span>
+                    <span className={`block font-medium ${s.on ? "" : "text-fg-3 line-through"}`}>{s.name || "Untitled"}</span>
                     <span className={`block text-(length:--text-xs) text-fg-3 ${mono}`}>.claude/skills/{s.folder}</span>
                   </button>
-                  <IconButton label={`${s.name} omhoog`} path={UP} disabled={i === 0} onPress={() => (edit(move(d.steps, i, -1)), setSel(i === at ? i - 1 : i - 1 === at ? i : at))} />
-                  <IconButton label={`${s.name} omlaag`} path={DOWN} disabled={i === d.steps.length - 1} onPress={() => (edit(move(d.steps, i, 1)), setSel(i === at ? i + 1 : i + 1 === at ? i : at))} />
+                  <IconButton label={`Move ${s.name} up`} path={UP} disabled={i === 0} onPress={() => (edit(move(d.steps, i, -1)), setSel(i === at ? i - 1 : i - 1 === at ? i : at))} />
+                  <IconButton label={`Move ${s.name} down`} path={DOWN} disabled={i === d.steps.length - 1} onPress={() => (edit(move(d.steps, i, 1)), setSel(i === at ? i + 1 : i + 1 === at ? i : at))} />
                 </div>
               ))}
               <Button variant="ghost" className="mt-1.5 self-start" onPress={addStep}>
                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
                   <path d={PLUS} />
                 </svg>
-                Stap toevoegen
+                Add step
               </Button>
               <label className="mt-4 px-2.5">
-                <span className={label}>Sjabloon</span>
+                <span className={label}>Template</span>
                 <select value={active ?? ""} disabled={!d.steps.some((s) => Object.hasOwn(stepOfSkill, s.folder.toLowerCase()))} onChange={(e) => (active ? apply(e.target.value as TemplateKind) : setAsk(e.target.value as TemplateKind))} className={field}>
-                  {!active && <option value="">Eigen checks</option>}
+                  {!active && <option value="">Custom checks</option>}
                   {TEMPLATES.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.label}
@@ -166,37 +166,37 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
               </label>
             </nav>
 
-            <section aria-label="Stap bewerken" className={`${card} min-w-0 flex-[999_1_420px]`}>
+            <section aria-label="Edit step" className={`${card} min-w-0 flex-[999_1_420px]`}>
               <div className="flex items-center gap-2.5 border-b border-line px-4 py-2.5">
                 <span className={`min-w-0 text-(length:--text-xs) text-fg-2 [overflow-wrap:anywhere] ${mono}`}>.claude/skills/{cur.folder}/SKILL.md</span>
-                <span className="ml-auto text-(length:--text-sm) text-fg-2">Actief</span>
-                <Switch label="Stap actief" isSelected={cur.on} onChange={(on) => set({ on })} />
+                <span className="ml-auto text-(length:--text-sm) text-fg-2">Active</span>
+                <Switch label="Step active" isSelected={cur.on} onChange={(on) => set({ on })} />
               </div>
               <div className="flex flex-col gap-4.5 p-4">
                 <div className="flex flex-wrap gap-3">
                   <label className="flex-[1_1_160px]">
-                    <span className={label}>Naam</span>
+                    <span className={label}>Name</span>
                     <input value={cur.name} onChange={(e) => set({ name: e.target.value, ...(cur.source === undefined ? { folder: folderOf(e.target.value) } : {}) })} className={field} />
                   </label>
                   <label className="flex-[3_1_280px]">
-                    <span className={label}>Wanneer</span>
+                    <span className={label}>When</span>
                     <input value={cur.when} onChange={(e) => set({ when: e.target.value })} className={field} />
                   </label>
                 </div>
 
                 <div>
-                  <span className={label}>Wat Claude doet</span>
+                  <span className={label}>What Claude does</span>
                   <div className="flex flex-col gap-1.5">
                     {cur.rules.map((r, i) => (
                       <div key={i} className="flex items-center gap-1.5">
                         <span className="w-4.5 flex-none text-right text-(length:--text-sm) text-fg-3 tabular-nums">{i + 1}</span>
                         <label className="min-w-0 flex-1">
-                          <span className="sr-only">Regel {i + 1}</span>
+                          <span className="sr-only">Rule {i + 1}</span>
                           <input value={r} onChange={(e) => set({ rules: cur.rules.map((x, j) => (j === i ? e.target.value : x)) })} className={field} />
                         </label>
-                        <IconButton label={`Regel ${i + 1} omhoog`} path={UP} disabled={i === 0} onPress={() => set({ rules: move(cur.rules, i, -1) })} />
-                        <IconButton label={`Regel ${i + 1} omlaag`} path={DOWN} disabled={i === cur.rules.length - 1} onPress={() => set({ rules: move(cur.rules, i, 1) })} />
-                        <IconButton label={`Regel ${i + 1} verwijderen`} path="m4.5 4.5 7 7M11.5 4.5l-7 7" onPress={() => set({ rules: cur.rules.filter((_, j) => j !== i) })} />
+                        <IconButton label={`Move rule ${i + 1} up`} path={UP} disabled={i === 0} onPress={() => set({ rules: move(cur.rules, i, -1) })} />
+                        <IconButton label={`Move rule ${i + 1} down`} path={DOWN} disabled={i === cur.rules.length - 1} onPress={() => set({ rules: move(cur.rules, i, 1) })} />
+                        <IconButton label={`Delete rule ${i + 1}`} path="m4.5 4.5 7 7M11.5 4.5l-7 7" onPress={() => set({ rules: cur.rules.filter((_, j) => j !== i) })} />
                       </div>
                     ))}
                   </div>
@@ -204,7 +204,7 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
                     <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
                       <path d={PLUS} />
                     </svg>
-                    Regel toevoegen
+                    Add rule
                   </Button>
                 </div>
 
@@ -224,23 +224,23 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <span className="text-(length:--text-sm) font-medium text-fg-2">Als een check faalt</span>
-                  <Segmented label="Als een check faalt" options={FAIL} value={(cur.fail ?? "") as FailRule} onChange={(fail) => set({ fail, tries: fail === "fix" ? (cur.tries ?? 2) : undefined })} />
+                  <span className="text-(length:--text-sm) font-medium text-fg-2">When a check fails</span>
+                  <Segmented label="When a check fails" options={FAIL} value={(cur.fail ?? "") as FailRule} onChange={(fail) => set({ fail, tries: fail === "fix" ? (cur.tries ?? 2) : undefined })} />
                 </div>
                 {cur.fail === "fix" && (
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <span className="text-(length:--text-sm) font-medium text-fg-2">Maximaal pogingen</span>
-                    <Segmented label="Maximaal pogingen" options={["1", "2", "3"].map((n) => ({ id: n, label: `${n}x` }))} value={String(cur.tries ?? 2)} onChange={(n) => set({ tries: Number(n) })} />
+                    <span className="text-(length:--text-sm) font-medium text-fg-2">Maximum tries</span>
+                    <Segmented label="Maximum tries" options={["1", "2", "3"].map((n) => ({ id: n, label: `${n}x` }))} value={String(cur.tries ?? 2)} onChange={(n) => set({ tries: Number(n) })} />
                   </div>
                 )}
                 <div className="flex items-center justify-between gap-2.5 border-t border-line pt-2.5">
-                  <span className="font-medium">Goedkeuring nodig</span>
-                  <Switch label="Goedkeuring nodig" isSelected={cur.approve} onChange={(approve) => set({ approve })} />
+                  <span className="font-medium">Needs approval</span>
+                  <Switch label="Needs approval" isSelected={cur.approve} onChange={(approve) => set({ approve })} />
                 </div>
               </div>
             </section>
 
-            <aside aria-label="Voorbeeld van het bestand" className={`${card} flex max-w-[360px] min-w-0 flex-[1_1_300px] flex-col overflow-hidden`}>
+            <aside aria-label="File preview" className={`${card} flex max-w-[360px] min-w-0 flex-[1_1_300px] flex-col overflow-hidden`}>
               <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
                 <span className="font-semibold">SKILL.md</span>
                 <span role={failed ? "alert" : undefined} className={`text-(length:--text-sm) ${failed ? "text-error-fg" : dirty ? "text-warning-fg" : "text-live-fg"}`}>
@@ -250,17 +250,17 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
               <pre className={`m-0 flex-1 bg-surface px-4 py-3.5 text-(length:--text-xs) leading-relaxed whitespace-pre-wrap text-fg-2 [overflow-wrap:anywhere] ${mono}`}>
                 {renderSkill(cur, catalog)}
               </pre>
-              <div className="border-t border-line px-4 py-2.5 text-(length:--text-sm) text-fg-2">Ook in AGENTS.md voor Codex</div>
+              <div className="border-t border-line px-4 py-2.5 text-(length:--text-sm) text-fg-2">Also in AGENTS.md for Codex</div>
             </aside>
           </>
         )}
       </div>
-      <Dialog title="Checks vervangen?" isOpen={ask !== undefined} onClose={() => setAsk(undefined)}>
-        <p className="mt-2 mb-0 text-fg-2">Je stappen hebben eigen checks. {TEMPLATES.find((t) => t.id === ask)?.label} vervangt de checks van Ontwerpen tot Uitrollen; regels en andere velden blijven. Herstellen maakt het ongedaan zolang je niet opslaat.</p>
+      <Dialog title="Replace checks?" isOpen={ask !== undefined} onClose={() => setAsk(undefined)}>
+        <p className="mt-2 mb-0 text-fg-2">Your steps have custom checks. {TEMPLATES.find((t) => t.id === ask)?.label} replaces the checks from Design to Ship; rules and other fields stay. Revert undoes it as long as you have not saved.</p>
         <div className="mt-5 flex justify-end gap-2">
-          <Button onPress={() => setAsk(undefined)}>Annuleren</Button>
+          <Button onPress={() => setAsk(undefined)}>Cancel</Button>
           <Button variant="primary" onPress={() => ask && apply(ask)}>
-            Vervangen
+            Replace
           </Button>
         </div>
       </Dialog>

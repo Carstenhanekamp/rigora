@@ -15,7 +15,7 @@ describe("parseSettings", () => {
 });
 
 describe("appearance", () => {
-  it("follows the OS only for Systeem", () => {
+  it("follows the OS only for System", () => {
     expect(resolveTheme("system", true)).toBe("dark");
     expect(resolveTheme("system", false)).toBe("light");
     expect(resolveTheme("light", true)).toBe("light");

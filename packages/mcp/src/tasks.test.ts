@@ -16,7 +16,7 @@ it("queues a task, runs it with steps, ends with a PR, and keeps a stopped task 
   const root = mkdtempSync(join(tmpdir(), "rigora-tasks-root-"));
   const a = await addTask(root, "Build repareren", "Los de build op.", ["git:ci:main"]);
   expect(a.state).toBe("queue");
-  expect(taskPrompt(a)).toContain(`Rigora-taak ${a.id}.`);
+  expect(taskPrompt(a)).toContain(`Rigora task ${a.id}.`);
 
   await reportTask(root, a.id, { start: true, steps: ["Fout zoeken", "Typecheck", "Pushen"] }, "claude-code");
   let [t] = await readTasks(root);
@@ -42,10 +42,10 @@ it("queues a task, runs it with steps, ends with a PR, and keeps a stopped task 
   const late = await reportTask(root, a.id, { step: 1 });
   expect([late.closed, late.task.state]).toEqual(["finished", "pr"]); // a finished task is not restarted
 
-  await expect(addTask(root, "", "x")).rejects.toThrow("titel");
-  await expect(addTask(root, "x", "y", [], "../evil")).rejects.toThrow("Geen geldige taak-id");
-  await expect(addTask(root, "x", "y", [], a.id)).rejects.toThrow("bestaat al");
-  await expect(reportTask(root, "nope", { start: true })).rejects.toThrow("Geen taak nope");
+  await expect(addTask(root, "", "x")).rejects.toThrow("title");
+  await expect(addTask(root, "x", "y", [], "../evil")).rejects.toThrow("Not a valid task id");
+  await expect(addTask(root, "x", "y", [], a.id)).rejects.toThrow("already exists");
+  await expect(reportTask(root, "nope", { start: true })).rejects.toThrow("No task nope");
 });
 
 it("answers rigora_task: the list, one prompt, and an update", async () => {

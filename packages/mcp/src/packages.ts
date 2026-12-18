@@ -62,7 +62,7 @@ export function checkRecipe(r: any, own = false): Recipe {
     manual: strings(o.manual),
     steps: strings(o.steps),
   }).find(([, ok]) => !ok)?.[0];
-  if (bad) throw new Error(`Recept ${typeof o.id === "string" ? o.id : "?"} is ongeldig: ${bad}`);
+  if (bad) throw new Error(`Recipe ${typeof o.id === "string" ? o.id : "?"} is invalid: ${bad}`);
   return r;
 }
 
@@ -79,12 +79,12 @@ export async function projectRecipes(root: string): Promise<{ recipes: Recipe[];
   for (const name of names.filter((n) => n.endsWith(".json")).sort()) {
     const file = `.rigora/recipes/${name}`;
     try {
-      if (!(await inside(root, file))) throw new Error("wijst naar een map buiten het project");
+      if (!(await inside(root, file))) throw new Error("points to a folder outside the project");
       const r = checkRecipe(JSON.parse(await readFile(at(root, file), "utf8")), true);
-      if (r.exec || r.scripts) throw new Error("exec en scripts zijn niet toegestaan in een eigen recept");
+      if (r.exec || r.scripts) throw new Error("exec and scripts are not allowed in a project recipe");
       const same = builtIn(r.id, r.name);
-      if (same) throw new Error(`Rigora heeft al het recept ${same.name}; dat gaat voor`);
-      if (recipes.some((x) => x.id === r.id)) throw new Error(`id ${r.id} staat al in een ander bestand`);
+      if (same) throw new Error(`Rigora already has the recipe ${same.name}; that one comes first`);
+      if (recipes.some((x) => x.id === r.id)) throw new Error(`id ${r.id} is already in another file`);
       recipes.push({ ...r, file });
     } catch (e) {
       refused.push({ file, reason: (e as Error).message });
@@ -99,13 +99,13 @@ export async function addRecipe(root: string, input: { name?: unknown; category?
   const category = String(input.category ?? "").trim();
   const steps = Array.isArray(input.steps) ? input.steps.map(String).map((s) => s.trim()).filter(Boolean) : [];
   const id = slugOf(name);
-  if (!id || !category) throw new Error("Geef het recept een naam en een categorie");
+  if (!id || !category) throw new Error("Give the recipe a name and a category");
   const same = builtIn(id, name);
-  if (same) throw new Error(`Rigora heeft al het recept ${same.name}`);
+  if (same) throw new Error(`Rigora already has the recipe ${same.name}`);
   const file = `.rigora/recipes/${id}.json`;
   await mustBeInside(root, file);
   const recipe = checkRecipe({ id, name, category, steps, detect: { files: [] }, files: [], packages: [], devPackages: [], manual: [] });
-  await writeText(at(root, file), JSON.stringify(recipe, null, 2) + "\n", true).catch((e) => Promise.reject(e.code === "EEXIST" ? new Error(`${file} bestaat al`) : e));
+  await writeText(at(root, file), JSON.stringify(recipe, null, 2) + "\n", true).catch((e) => Promise.reject(e.code === "EEXIST" ? new Error(`${file} already exists`) : e));
   return file;
 }
 
@@ -117,7 +117,7 @@ function safePath(p: string, own = false): string {
   const refused =
     !/^[\w@.()[\]-]+(\/[\w@.()[\]-]+)*$/.test(p) ||
     parts.some((s, i) => s === "" || s === ".git" || s === "node_modules" || (s.startsWith(".env") && s !== ".env.example") || (own && ownRefused(s)));
-  if (refused) throw new Error(`Pad niet toegestaan: ${p}`);
+  if (refused) throw new Error(`Path not allowed: ${p}`);
   return p;
 }
 // Files through which a package manager, git hook, editor or AI tool runs code: not from a project recipe.
@@ -140,7 +140,7 @@ async function inside(root: string, path: string): Promise<boolean> {
   }
 }
 const mustBeInside = async (root: string, path: string) => {
-  if (!(await inside(root, path))) throw new Error(`${path} wijst naar een map buiten het project of in .git; niets geschreven`);
+  if (!(await inside(root, path))) throw new Error(`${path} points to a folder outside the project or in .git; nothing written`);
 };
 type Pm = PackagesOverview["packageManager"];
 
@@ -186,7 +186,7 @@ async function plan(root: string, r: Recipe, pkg: Record<string, any>, deps: Rec
 // Without recipes: Rigora's own and the project's.
 export async function readPackages(root: string, routes: Route[] = [], recipes?: Recipe[]): Promise<PackagesOverview> {
   const text = await read(join(root, "package.json"));
-  if (text === undefined) throw new Error("Geen package.json in dit project");
+  if (text === undefined) throw new Error("No package.json in this project");
   const pkg = JSON.parse(text);
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   const pm = packageManager(root) as Pm;
@@ -236,21 +236,21 @@ const liveInstall: Install = ([bin, ...args], cwd) =>
 
 async function runOk(run: Install, command: string[], root: string) {
   const { code, output } = await run(command, root);
-  if (code !== 0) throw new Error(/ENOENT/.test(output) ? `${command[0]} niet gevonden` : output.replace(/\u001b\[[0-9;]*m/g, "").trim().split("\n").slice(-5).join("\n").slice(-600));
+  if (code !== 0) throw new Error(/ENOENT/.test(output) ? `${command[0]} not found` : output.replace(/\u001b\[[0-9;]*m/g, "").trim().split("\n").slice(-5).join("\n").slice(-600));
 }
 const execStep = (run: Install, command: string[], root: string) =>
   runOk(run, command, root).then(
-    (): InstallStep => ({ label: command.join(" "), state: "done", detail: "klaar" }),
+    (): InstallStep => ({ label: command.join(" "), state: "done", detail: "done" }),
     (e): InstallStep => ({ label: command.join(" "), state: "error", detail: (e as Error).message, retry: true }),
   );
 
 // Opnieuw after a failed exec step: runs the recipe's exec commands again, only once its packages are in.
 export async function retryExec(root: string, id: string, run: Install = liveInstall): Promise<InstallStep[]> {
   const r = RECIPES.find((x) => x.id === id);
-  if (!r?.exec?.length) throw new Error(`Onbekend recept: ${id}`);
+  if (!r?.exec?.length) throw new Error(`Unknown recipe: ${id}`);
   const pkg = JSON.parse((await read(join(root, "package.json"))) ?? "{}");
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-  if (![...(r.packages ?? []), ...(r.devPackages ?? [])].every((n) => n in deps)) throw new Error(`Installeer ${r.name} eerst`);
+  if (![...(r.packages ?? []), ...(r.devPackages ?? [])].every((n) => n in deps)) throw new Error(`Install ${r.name} first`);
   const pm = packageManager(root) as Pm;
   const steps: InstallStep[] = [];
   for (const command of r.exec) steps.push(await execStep(run, execCommand(pm, command), root));
@@ -260,29 +260,29 @@ export async function retryExec(root: string, id: string, run: Install = liveIns
 // Applies exactly the changes the user saw (same key); nothing is committed.
 export async function installRecipe(root: string, id: string, key: string, routes: Route[] = [], run: Install = liveInstall): Promise<InstallStep[]> {
   const r = (await readPackages(root, routes)).recipes.find((x) => x.id === id);
-  if (!r) throw new Error(`Onbekend recept: ${id}`);
-  if (r.installed) throw new Error(`${r.name} is al geïnstalleerd`);
-  if (r.key !== key) throw new Error("Het project is intussen gewijzigd. Bekijk de stappen opnieuw.");
+  if (!r) throw new Error(`Unknown recipe: ${id}`);
+  if (r.installed) throw new Error(`${r.name} is already installed`);
+  if (r.key !== key) throw new Error("The project has changed in the meantime. Look at the steps again.");
   const steps: InstallStep[] = [];
   let installFailed = false; // the tools to exec would be missing
   const step = async (label: string, detail: string, work: () => Promise<unknown>) =>
     steps.push(await work().then((): InstallStep => ({ label, state: "done", detail }), (e): InstallStep => ({ label, state: "error", detail: (e as Error).message })));
   for (const c of r.changes) {
     if (c.kind === "create")
-      await step(c.path, "gemaakt", async () => {
+      await step(c.path, "created", async () => {
         await mustBeInside(root, c.path);
         await writeText(at(root, c.path), c.text, true); // exclusive: never over a file made meanwhile
       });
-    else if (c.kind === "keep") steps.push({ label: c.path, state: "skipped", detail: "bestaat al, niet gewijzigd" });
+    else if (c.kind === "keep") steps.push({ label: c.path, state: "skipped", detail: "already exists, not changed" });
     else if (c.kind === "append")
-      await step(c.path, `${c.lines.length} ${c.lines.length === 1 ? "regel" : "regels"} toegevoegd`, async () => {
+      await step(c.path, `${c.lines.length} ${c.lines.length === 1 ? "line" : "lines"} added`, async () => {
         await mustBeInside(root, c.path);
         const text = (await read(at(root, c.path))) ?? "";
         const eol = eolOf(text);
         await writeText(at(root, c.path), text + (text && !text.endsWith("\n") ? eol : "") + c.lines.join(eol) + eol);
       });
     else if (c.kind === "script")
-      await step("package.json", `script ${c.name} toegevoegd`, async () => {
+      await step("package.json", `script ${c.name} added`, async () => {
         const text = (await read(join(root, "package.json")))!;
         const pkg = JSON.parse(text);
         pkg.scripts = { ...pkg.scripts, [c.name]: pkg.scripts?.[c.name] ?? c.command };
@@ -290,12 +290,12 @@ export async function installRecipe(root: string, id: string, key: string, route
         await writeText(join(root, "package.json"), JSON.stringify(pkg, null, /^[ \t]+(?=")/m.exec(text)?.[0] ?? 2).split("\n").join(eol) + eol);
       });
     else if (c.kind === "install") {
-      await step(c.command.join(" "), "pakketten geïnstalleerd", () => runOk(run, c.command, root));
+      await step(c.command.join(" "), "packages installed", () => runOk(run, c.command, root));
       installFailed ||= steps[steps.length - 1].state === "error";
     } else if (c.kind === "exec") {
-      if (installFailed) steps.push({ label: c.command.join(" "), state: "skipped", detail: "pakketten niet geïnstalleerd" });
+      if (installFailed) steps.push({ label: c.command.join(" "), state: "skipped", detail: "packages not installed" });
       else steps.push(await execStep(run, c.command, root));
-    } else steps.push({ label: "Zelf doen", state: "manual", detail: c.text });
+    } else steps.push({ label: "Do it yourself", state: "manual", detail: c.text });
   }
   return steps;
 }
@@ -312,7 +312,7 @@ export function formatPackages(o: PackagesOverview, id?: string): string {
     if (!r) throw new Error(`No recipe ${id}. Call without an id for the list.`);
     const from = r.file ? `, from the project (${r.file})` : "";
     if (r.installed) return oneLine(`${r.name}${from}: installed (${r.found}).`);
-    return [`${r.name} (${r.category}${from}) would:`, ...r.changes.map((c) => `- ${changeLine(c)}`), "Installing is a click in Rigora's Pakketten screen."].map(oneLine).join("\n");
+    return [`${r.name} (${r.category}${from}) would:`, ...r.changes.map((c) => `- ${changeLine(c)}`), "Installing is a click in Rigora's Packages screen."].map(oneLine).join("\n");
   }
   const width = Math.max(...o.recipes.map((r) => r.id.length));
   const own = o.recipes.filter((r) => r.file).length;

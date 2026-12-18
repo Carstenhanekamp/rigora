@@ -76,35 +76,35 @@ export interface StagingChoice {
 }
 
 export async function applyStaging(root: string, plan: StagingPlan, choice: StagingChoice, run: Run = ghRun): Promise<StagingStep[]> {
-  if (!/^[\w./-]+$/.test(choice.branch) || choice.branch === plan.defaultBranch) throw new Error("Kies een andere branchnaam dan de hoofdbranch");
-  if (!TARGETS.includes(choice.target)) throw new Error("Kies een hostingdoel");
-  if (choice.url && !isUrl(choice.url)) throw new Error("Het adres moet met https:// of http:// beginnen"); // before anything changes on GitHub
+  if (!/^[\w./-]+$/.test(choice.branch) || choice.branch === plan.defaultBranch) throw new Error("Choose a branch name other than the main branch");
+  if (!TARGETS.includes(choice.target)) throw new Error("Choose a hosting target");
+  if (choice.url && !isUrl(choice.url)) throw new Error("The address must start with https:// or http://"); // before anything changes on GitHub
   const steps: StagingStep[] = [];
   // 1. Branch on GitHub, from the default branch's commit; the working tree stays as it is.
-  if (!plan.sha) steps.push({ id: "branch", label: "Branch", state: "error", detail: `geen commit gevonden op ${plan.defaultBranch}` });
+  if (!plan.sha) steps.push({ id: "branch", label: "Branch", state: "error", detail: `no commit found on ${plan.defaultBranch}` });
   else
     steps.push(
       await run(["api", "-X", "POST", "repos/{owner}/{repo}/git/refs", "-f", `ref=refs/heads/${choice.branch}`, "-f", `sha=${plan.sha}`], root).then(
-        (): StagingStep => ({ id: "branch", label: "Branch", state: "done", detail: `${choice.branch} gemaakt vanaf ${plan.defaultBranch} · ${plan.sha!.slice(0, 7)}` }),
-        (e): StagingStep => (/already exists/i.test(reason(e)) ? { id: "branch", label: "Branch", state: "skipped", detail: `${choice.branch} bestaat al` } : { id: "branch", label: "Branch", state: "error", detail: reason(e) }),
+        (): StagingStep => ({ id: "branch", label: "Branch", state: "done", detail: `${choice.branch} made from ${plan.defaultBranch} · ${plan.sha!.slice(0, 7)}` }),
+        (e): StagingStep => (/already exists/i.test(reason(e)) ? { id: "branch", label: "Branch", state: "skipped", detail: `${choice.branch} already exists` } : { id: "branch", label: "Branch", state: "error", detail: reason(e) }),
       ),
     );
   // 2. Host target in the config.
   steps.push(
     await addEnvironment(root, { kind: "staging", target: choice.target, branch: choice.branch, ...(choice.url ? { url: choice.url } : {}) }).then(
-      (): StagingStep => ({ id: "target", label: "Hostingdoel", state: "done", detail: "opgeslagen in .rigora/config.json" }),
-      (e): StagingStep => ({ id: "target", label: "Hostingdoel", state: "error", detail: (e as Error).message }),
+      (): StagingStep => ({ id: "target", label: "Hosting target", state: "done", detail: "saved in .rigora/config.json" }),
+      (e): StagingStep => ({ id: "target", label: "Hosting target", state: "error", detail: (e as Error).message }),
     ),
   );
   // 3. Env variables: by hand on the host, secrets new.
   const { plain, secret, database } = plan.env;
   steps.push(
     plain.length + secret.length + database.length
-      ? { id: "env", label: "Omgeving", state: "manual", detail: `bij de host zetten: ${plain.length} overnemen, ${secret.length} nieuwe geheimen, ${database.length} voor een aparte database` }
-      : { id: "env", label: "Omgeving", state: "manual", detail: plan.env.example ? `${plan.env.example} is leeg` : "geen .env.example; zet de variabelen zelf bij de host" },
+      ? { id: "env", label: "Environment", state: "manual", detail: `set at the host: ${plain.length} to copy, ${secret.length} new secrets, ${database.length} for a separate database` }
+      : { id: "env", label: "Environment", state: "manual", detail: plan.env.example ? `${plan.env.example} is empty` : "no .env.example; set the variables at the host yourself" },
   );
   // 4. Protect the default branch: pull requests only, green checks, no force push.
-  if (!choice.protect) steps.push({ id: "protect", label: "Bescherming", state: "skipped", detail: "niet gekozen" });
+  if (!choice.protect) steps.push({ id: "protect", label: "Protection", state: "skipped", detail: "not chosen" });
   else {
     // gh -F: typed fields (true, false, null, numbers), nested with [key], arrays with [].
     const fields = [
@@ -118,8 +118,8 @@ export async function applyStaging(root: string, plan: StagingPlan, choice: Stag
     ].flatMap((f) => ["-F", f]);
     steps.push(
       await run(["api", "-X", "PUT", `repos/{owner}/{repo}/branches/${enc(plan.defaultBranch)}/protection`, ...fields, "--silent"], root).then(
-        (): StagingStep => ({ id: "protect", label: "Bescherming", state: "done", detail: `${plan.defaultBranch} alleen via een PR${plan.checks.length ? ` met ${plan.checks.length} groene checks` : ""}${choice.review ? " en een review" : ""}` }),
-        (e): StagingStep => ({ id: "protect", label: "Bescherming", state: "error", detail: /not found|404|must have admin/i.test(reason(e)) ? "Je hebt geen beheerrechten op deze repository" : reason(e) }),
+        (): StagingStep => ({ id: "protect", label: "Protection", state: "done", detail: `${plan.defaultBranch} only through a PR${plan.checks.length ? ` with ${plan.checks.length} green checks` : ""}${choice.review ? " and a review" : ""}` }),
+        (e): StagingStep => ({ id: "protect", label: "Protection", state: "error", detail: /not found|404|must have admin/i.test(reason(e)) ? "You have no admin rights on this repository" : reason(e) }),
       ),
     );
   }
@@ -128,16 +128,16 @@ export async function applyStaging(root: string, plan: StagingPlan, choice: Stag
 
 // Uitrollen naar staging: merge a branch into the staging branch on GitHub; the host deploys that push. Runs only on the user's click.
 export async function deployToStaging(root: string, staging: string, head: string, run: Run = ghRun): Promise<string> {
-  if (![staging, head].every((b) => /^\w[\w./-]*$/.test(b))) throw new Error("Ongeldige branchnaam");
-  if (staging === head) throw new Error("Kies een andere branch dan staging");
+  if (![staging, head].every((b) => /^\w[\w./-]*$/.test(b))) throw new Error("Invalid branch name");
+  if (staging === head) throw new Error("Choose a branch other than staging");
   try {
-    const out = await run(["api", "-X", "POST", "repos/{owner}/{repo}/merges", "-f", `base=${staging}`, "-f", `head=${head}`, "-f", `commit_message=Uitrollen naar staging: ${head}`], root);
+    const out = await run(["api", "-X", "POST", "repos/{owner}/{repo}/merges", "-f", `base=${staging}`, "-f", `head=${head}`, "-f", `commit_message=Deploy to staging: ${head}`], root);
     // 201 returns the merge commit, 204 (already contained) returns nothing.
-    return out.trim() ? `${head} staat op ${staging}; de host rolt nu uit` : `${staging} bevat ${head} al`;
+    return out.trim() ? `${head} is on ${staging}; the host is deploying now` : `${staging} already contains ${head}`;
   } catch (e) {
     const why = reason(e);
-    if (/conflict|409/i.test(why)) throw new Error(`${head} botst met ${staging}. Laat Claude dit in een pull request oplossen.`);
-    if (/not found|404/i.test(why)) throw new Error(`Branch ${head} of ${staging} staat niet op GitHub`);
+    if (/conflict|409/i.test(why)) throw new Error(`${head} conflicts with ${staging}. Let Claude solve this in a pull request.`);
+    if (/not found|404/i.test(why)) throw new Error(`Branch ${head} or ${staging} is not on GitHub`);
     throw new Error(why);
   }
 }

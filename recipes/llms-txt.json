@@ -1,7 +1,7 @@
 {
   "id": "llms-txt",
   "name": "llms.txt",
-  "category": "Vindbaarheid",
+  "category": "Findability",
   "detect": {
     "files": ["public/llms.txt"],
     "routes": ["/llms.txt"]
@@ -18,5 +18,5 @@
       ]
     }
   ],
-  "manual": ["Vul een korte beschrijving aan onder de titel en houd de lijst bij als er pagina's bijkomen"]
+  "manual": ["Add a short description under the title, and keep the list up to date as pages are added"]
 }

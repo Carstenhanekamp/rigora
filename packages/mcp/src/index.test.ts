@@ -150,8 +150,8 @@ it("answers rigora_list_issues with counts and one line per issue", async () => 
   const answer = (await call({ path: "example-shop" }, "rigora_list_issues")).content[0].text;
   expect(answer.split("\n")).toEqual([
     "0 errors · 2 warnings · 0 ignored",
-    "warning  CtaButton lijkt op Button  components/CtaButton.tsx  → Componenten",
-    "warning  PrimaryButton lijkt op Button  components/PrimaryButton.tsx  → Componenten",
+    "warning  CtaButton looks like Button  components/CtaButton.tsx  → Components",
+    "warning  PrimaryButton looks like Button  components/PrimaryButton.tsx  → Components",
   ]);
   expect((await call({ path: "example-shop", ignored: true }, "rigora_list_issues")).content[0].text).toBe("0 errors · 2 warnings · 0 ignored\nNothing ignored.");
 });

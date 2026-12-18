@@ -72,7 +72,7 @@ it("saves memory only over the text the edit started from", async () => {
   const id = ".rigora/plans/0001-blog.md";
   const base = (await rpc("memory.read", { id })).result;
   writeFileSync(plan, "---\nstep: check\n---\n# Blog\n"); // Claude Code moves the plan on meanwhile
-  expect((await rpc("memory.save", { id, base, text: base + "\nMine\n" })).error.message).toContain("intussen gewijzigd");
+  expect((await rpc("memory.save", { id, base, text: base + "\nMine\n" })).error.message).toContain("changed in the meantime");
   expect(readFileSync(plan, "utf8")).toContain("step: check");
   const now = (await rpc("memory.read", { id })).result;
   expect((await rpc("memory.save", { id, base: now, text: now + "Mine\n" })).result.items[0].id).toBe(id);
@@ -81,7 +81,7 @@ it("saves memory only over the text the edit started from", async () => {
 
 it("tests an API key before the UI stores it", async () => {
   const out = JSON.parse((await handleLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "keys.test", params: { service: "nope", key: "k" } })))!);
-  expect(out.error.message).toBe("Onbekende dienst");
+  expect(out.error.message).toBe("Unknown service");
 });
 
 it("reads a page's focus keyword, also before the page is crawled", async () => {

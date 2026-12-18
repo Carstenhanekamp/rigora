@@ -7,7 +7,7 @@ afterEach(() => void vi.useRealTimers());
 it("shows what runs longer than half a second, per project", () => {
   const changed = vi.fn();
   onActivity(changed);
-  const scan = { id: "scan:osv", label: "OSV-Scanner-scan", page: "security" };
+  const scan = { id: "scan:osv", label: "OSV-Scanner scan", page: "security" };
   begin("/a", scan)(); // quick: never shown
   vi.advanceTimersByTime(1000);
   expect(changed).not.toHaveBeenCalled();

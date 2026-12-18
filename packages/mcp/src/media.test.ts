@@ -168,22 +168,22 @@ it("says when it could not check every record: no access, or over the cap", asyn
 
 it("deletes only a file nothing uses, after checking again", async () => {
   const { root, http, calls } = setup();
-  await expect(deleteMedia(root, collections, "local", { collection: "media", id: "1" }, secret, http)).rejects.toThrow("gebruikt in Home");
-  await expect(deleteMedia(root, collections, "local", { collection: "media", id: "9" }, secret, http)).rejects.toThrow("gebruikt in Nieuws");
-  await expect(deleteMedia(root, collections, "local", { collection: "media", id: "13" }, secret, http)).rejects.toThrow("gebruikt in #1");
-  await expect(deleteMedia(root, collections, "local", { collection: "pages", id: "1" }, secret, http)).rejects.toThrow("Geen media-collectie");
+  await expect(deleteMedia(root, collections, "local", { collection: "media", id: "1" }, secret, http)).rejects.toThrow("used in Home");
+  await expect(deleteMedia(root, collections, "local", { collection: "media", id: "9" }, secret, http)).rejects.toThrow("used in Nieuws");
+  await expect(deleteMedia(root, collections, "local", { collection: "media", id: "13" }, secret, http)).rejects.toThrow("used in #1");
+  await expect(deleteMedia(root, collections, "local", { collection: "pages", id: "1" }, secret, http)).rejects.toThrow("No media collection");
   expect(calls.some((c) => c.method === "DELETE")).toBe(false);
   await deleteMedia(root, collections, "local", { collection: "media", id: "14" }, secret, http);
   expect(calls.filter((c) => c.method === "DELETE").map((c) => new URL(c.url).pathname)).toEqual(["/api/media/14"]);
 
   const closed = setup({ closed: "posts" });
-  await expect(deleteMedia(closed.root, collections, "local", { collection: "media", id: "14" }, secret, closed.http)).rejects.toThrow("niet elk record");
+  await expect(deleteMedia(closed.root, collections, "local", { collection: "media", id: "14" }, secret, closed.http)).rejects.toThrow("not check every record");
   expect(closed.calls.some((c) => c.method === "DELETE")).toBe(false);
 });
 
 it("saves the alt text on the file, not over someone else's change", async () => {
   const { root, http, calls } = setup();
-  await expect(saveMediaAlt(root, collections, "local", { collection: "media", id: "2", alt: "Tekst", base: "old" }, secret, http)).rejects.toThrow("open de foto opnieuw");
+  await expect(saveMediaAlt(root, collections, "local", { collection: "media", id: "2", alt: "Tekst", base: "old" }, secret, http)).rejects.toThrow("open the photo again");
   const saved = await saveMediaAlt(root, collections, "local", { collection: "media", id: "2", alt: "Tekst", base: "m2" }, secret, http);
   expect(saved.alt).toBe("Tekst");
   expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ alt: "Tekst" }]);

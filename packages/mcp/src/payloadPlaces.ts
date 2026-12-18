@@ -28,8 +28,8 @@ export type ContentWhere = ContentTarget | { id: ContentTarget; url: string };
 export async function placeOf(root: string, where: ContentWhere): Promise<{ url: string; hosted: boolean }> {
   const target = typeof where === "string" ? where : where.id;
   const t = (await contentTargets(root)).find((x) => x.id === target);
-  if (!t) throw new Error(`Geen ${target === "production" ? "productie" : "staging"}-adres met https in Hosting`);
-  if (typeof where === "object" && where.url !== t.url) throw new Error("Het adres van Payload is gewijzigd; log opnieuw in");
+  if (!t) throw new Error(`No ${target === "production" ? "production" : "staging"} address with https in Hosting`);
+  if (typeof where === "object" && where.url !== t.url) throw new Error("The Payload address has changed; sign in again");
   return { url: t.url, hosted: target !== "local" };
 }
 
@@ -59,7 +59,7 @@ export async function findLive(root: string, collections: Collection[], http: Ht
 
 // Koppel live site: the found address becomes production in Hosting; its host and branch there stay.
 export async function linkLive(root: string, collections: Collection[], url: string, http?: Http) {
-  if (!url || (await findLive(root, collections, http)) !== url) throw new Error("Op dit adres is de Payload van dit project niet meer gevonden");
+  if (!url || (await findLive(root, collections, http)) !== url) throw new Error("This project's Payload is no longer found at this address");
   const old = (await readEnvironments(root)).find((e) => e.kind === "production");
   const same = (await sitesOf(root)).domains.filter((d) => apexOf(new URL(d).hostname) === apexOf(new URL(url).hostname));
   await addEnvironment(root, { ...(old ?? { kind: "production", target: targetFromFiles(root) ?? "other" }), url });

@@ -47,7 +47,7 @@ export type State =
 const navItems: NavItem[] = [
   {
     id: "overview",
-    label: "Overzicht",
+    label: "Overview",
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <rect x="3" y="3" width="5.5" height="5.5" rx="1.5" />
@@ -69,7 +69,7 @@ const navItems: NavItem[] = [
   },
   {
     id: "structure",
-    label: "Structuur",
+    label: "Structure",
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="5" cy="10" r="2" />
@@ -81,7 +81,7 @@ const navItems: NavItem[] = [
   },
   {
     id: "components",
-    label: "Componenten",
+    label: "Components",
     countTone: "warning",
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -103,7 +103,7 @@ const navItems: NavItem[] = [
   },
   {
     id: "memory",
-    label: "Geheugen",
+    label: "Memory",
     countTone: "neutral", // new notes in the inbox are not a problem
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -114,7 +114,7 @@ const navItems: NavItem[] = [
   },
   {
     id: "workflows",
-    label: "Werkwijzen",
+    label: "Workflows",
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M7 5.5h9M7 10h9M7 14.5h9" />
@@ -124,7 +124,7 @@ const navItems: NavItem[] = [
   },
   {
     id: "git",
-    label: "Git en omgevingen",
+    label: "Git and environments",
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="5.5" cy="4.5" r="2" />
@@ -147,7 +147,7 @@ const navItems: NavItem[] = [
   },
   {
     id: "domains",
-    label: "Domeinen",
+    label: "Domains",
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="10" cy="10" r="7.5" />
@@ -157,7 +157,7 @@ const navItems: NavItem[] = [
   },
   {
     id: "findability",
-    label: "Vindbaarheid",
+    label: "Findability",
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="8.5" cy="8.5" r="5" />
@@ -167,7 +167,7 @@ const navItems: NavItem[] = [
   },
   {
     id: "security",
-    label: "Beveiliging",
+    label: "Security",
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M10 2.5 16 5v4.8c0 3.6-2.5 6.3-6 7.7-3.5-1.4-6-4.1-6-7.7V5z" />
@@ -207,7 +207,7 @@ const navItems: NavItem[] = [
   },
   {
     id: "visitors",
-    label: "Bezoekers",
+    label: "Visitors",
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M3 16.5h14" />
@@ -217,7 +217,7 @@ const navItems: NavItem[] = [
   },
   {
     id: "packages",
-    label: "Pakketten",
+    label: "Packages",
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M10 2.5 17 6v8l-7 3.5L3 14V6z" />
@@ -227,7 +227,7 @@ const navItems: NavItem[] = [
   },
   {
     id: "mcp",
-    label: "MCP en AI-tools",
+    label: "MCP and AI tools",
     icon: (
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M7.5 3v4M12.5 3v4M5.5 7h9v3a4.5 4.5 0 0 1-9 0zM10 14.5v3" />
@@ -239,15 +239,15 @@ const navItems: NavItem[] = [
 // The index follows the files by itself, so its age says nothing: show the last change, and after a refresh that it looked.
 function indexLine(index: IndexStatus | undefined, now: number, refresh: () => void) {
   if (!index) return undefined;
-  if (index.state === "indexing") return { tone: "busy", text: "Index bijwerken…" } as const;
-  const press = { onPress: refresh, action: "Opnieuw indexeren" };
-  if (index.state === "error") return { tone: "error", text: "Index mislukt", detail: "Klik om het opnieuw te proberen", title: index.message, ...press } as const;
+  if (index.state === "indexing") return { tone: "busy", text: "Updating index…" } as const;
+  const press = { onPress: refresh, action: "Reindex" };
+  if (index.state === "error") return { tone: "error", text: "Index failed", detail: "Click to try again", title: index.message, ...press } as const;
   const { files, indexedAt, changedAt } = index.summary;
-  const detail = now - indexedAt < 10_000 ? "zojuist gecontroleerd" : changedAt ? `gewijzigd ${ago(changedAt, now)}` : undefined;
-  return { tone: "ok", text: "Index actueel", detail, title: `${files.toLocaleString("nl-NL")} bestanden. Klik om opnieuw te indexeren.`, ...press } as const;
+  const detail = now - indexedAt < 10_000 ? "checked just now" : changedAt ? `changed ${ago(changedAt, now)}` : undefined;
+  return { tone: "ok", text: "Index up to date", detail, title: `${files.toLocaleString("en-GB")} ${files === 1 ? "file" : "files"}. Click to reindex.`, ...press } as const;
 }
 
-const stack = (p: Pick<Project, "framework" | "payload">) => (p.framework === "nextjs" ? "Next.js" : "Onbekend framework") + (p.payload ? " · Payload" : "");
+const stack = (p: Pick<Project, "framework" | "payload">) => (p.framework === "nextjs" ? "Next.js" : "Unknown framework") + (p.payload ? " · Payload" : "");
 
 export function App() {
   const [recent, setRecent] = useState(loadRecent);
@@ -301,7 +301,7 @@ export function App() {
   const refreshIndex = () => void call("index.refresh").catch((e: Error) => setIndex({ state: "error", message: e.message }));
 
   async function pickFolder() {
-    const path = await open({ directory: true, title: "Project openen", defaultPath: loadSettings().projectsDir });
+    const path = await open({ directory: true, title: "Open project", defaultPath: loadSettings().projectsDir });
     if (typeof path === "string") await openProject(path);
   }
 
@@ -410,14 +410,14 @@ export function App() {
         ...activity.map((a) => ({ ...a, detail: runningText(a.since, now) })),
         ...(tasks.load.state === "ready" ? tasks.load.tasks : [])
           .filter((t) => t.state === "run" || t.state === "check")
-          .map((t) => ({ id: t.id, label: t.title, detail: t.state === "check" ? "controle" : progress(t), page: "issues" })),
+          .map((t) => ({ id: t.id, label: t.title, detail: t.state === "check" ? "checking" : progress(t), page: "issues" })),
       ];
 
   // Shortcuts work everywhere in the window; Naar Claude presses the current screen's own top-bar button, also one that only copies.
   const runShortcut = (id: ShortcutId) => {
     if (id === "search" || id === "project") (setQuery(""), setPalette(id === "search" ? "all" : "projects"));
     else if (id === "settings") navigate("settings");
-    else if (!document.querySelector('[role="dialog"]')) [...document.querySelectorAll<HTMLButtonElement>("main header button")].find((b) => !b.disabled && /(naar claude|kopieer opdracht)$/i.test(b.textContent?.trim() ?? ""))?.click();
+    else if (!document.querySelector('[role="dialog"]')) [...document.querySelectorAll<HTMLButtonElement>("main header button")].find((b) => !b.disabled && /(to claude|copy prompt)$/i.test(b.textContent?.trim() ?? ""))?.click();
   };
   // The macOS menu bar (plan 0040): each item runs the same code as its shortcut or button.
   const runMenu = (id: string) => {
@@ -481,16 +481,16 @@ export function App() {
     }
   };
   const sources = palette === "all" && {
-    screens: [...(project ? navItems : []), { id: "settings", label: "Instellingen" }],
+    screens: [...(project ? navItems : []), { id: "settings", label: "Settings" }],
     components: components.state === "ready" ? components.components : [],
     issues: issues.state === "ready" ? issues.issues : [],
   };
   const results = palette
-    ? filterPalette([...paletteItems({ screens: [], ...sources, projects }), { id: "action:open", group: "Projecten", label: "Project openen…" }], query, palette === "all" ? 6 : 20)
+    ? filterPalette([...paletteItems({ screens: [], ...sources, projects }), { id: "action:open", group: "Projects", label: "Open project…" }], query, palette === "all" ? 6 : 20)
     : [];
 
   const chooseApp = (
-    <Dialog title="Welke app wil je openen?" isOpen={apps.length > 0} onClose={() => setApps([])}>
+    <Dialog title="Which app do you want to open?" isOpen={apps.length > 0} onClose={() => setApps([])}>
       <ul className="m-0 mt-3 list-none border-t border-line p-0">
         {apps.map((a) => (
           <li key={a.path} className="border-b border-line">
@@ -509,7 +509,7 @@ export function App() {
         ))}
       </ul>
       <div className="mt-4 flex justify-end">
-        <Button onPress={() => setApps([])}>Annuleren</Button>
+        <Button onPress={() => setApps([])}>Cancel</Button>
       </div>
     </Dialog>
   );
@@ -542,7 +542,7 @@ export function App() {
       <Palette
         isOpen={!!palette}
         onClose={() => setPalette(undefined)}
-        label={palette === "projects" ? "Zoek een project" : "Zoeken"}
+        label={palette === "projects" ? "Search for a project" : "Search"}
         query={query}
         onQueryChange={setQuery}
         items={results}
@@ -624,21 +624,21 @@ export function App() {
           />
         ) : (
           <>
-          <TopBar crumbs={["Overzicht"]} />
+          <TopBar crumbs={["Overview"]} />
           <Panel title="Project">
             {state.status === "none" && (
-              <PanelState title="Nog geen project geopend" text="Open de map van je web-app om te beginnen.">
+              <PanelState title="No project open yet" text="Open the folder of your web app to start.">
                 <Button variant="primary" onPress={pickFolder}>
-                  Project openen
+                  Open project
                 </Button>
               </PanelState>
             )}
             {state.status === "loading" && <PanelSkeleton />}
             {state.status === "error" && (
-              <PanelState error title="Project kon niet worden geopend" text={state.message}>
-                <Button onPress={() => openProject(state.path)}>Opnieuw</Button>
+              <PanelState error title="Could not open the project" text={state.message}>
+                <Button onPress={() => openProject(state.path)}>Try again</Button>
                 <Button variant="primary" onPress={pickFolder}>
-                  Andere map kiezen
+                  Choose another folder
                 </Button>
               </PanelState>
             )}

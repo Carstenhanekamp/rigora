@@ -8,8 +8,8 @@ describe("groupNav", () => {
     const groups = groupNav(["mcp", "security", "new-page", "issues", "overview"].map(item));
     expect(groups.map((g) => [g.label, g.items.map((i) => i.id)])).toEqual([
       ["Project", ["overview", "issues"]],
-      ["Bouwen en uitrollen", ["security"]],
-      ["AI en koppelingen", ["mcp"]],
+      ["Build and ship", ["security"]],
+      ["AI and connections", ["mcp"]],
       [undefined, ["new-page"]],
     ]);
   });

@@ -1,4 +1,4 @@
-# Domeinen
+# Domains
 
 Per domain of the project, one look tells whether DNS, SSL, registration and mail are right. Rigora only checks: it never changes DNS or registrar settings.
 
@@ -6,10 +6,10 @@ Per domain of the project, one look tells whether DNS, SSL, registration and mai
 
 - **Key figures**: domains with a DNS record, the next SSL renewal, the next registration expiry, and the first mail problem.
 - **Table**: per domain where DNS points (`A → Vercel`, `CNAME → Cloudflare Tunnel`), days until the certificate expires, days until the registration expires, and SPF, DKIM and DMARC. Registration and mail are checked on the registrable domain only (`shop.nl`, not `www.shop.nl`).
-- **Detail**: the registrar and where the DNS lives. A missing DMARC record, or a missing SPF record for a known mail host (Google, Microsoft 365, Zoho, Proton), shows the exact record to add, with *Kopieer record* and *Open DNS bij …* for the provider's dashboard.
-- **Controleer nu** checks again; otherwise the screen checks when the last result is older than a day.
-- **Domein toevoegen** takes a name or a URL; *Verwijderen* in the detail removes it.
-- **Melding bij problemen** in the detail is the domain switch of Instellingen › Meldingen: on, the computer tells you when a certificate or registration reaches its warning above. Switching it on also switches on *Meldingen van de computer*. See [settings](settings.md#meldingen).
+- **Detail**: the registrar and where the DNS lives. A missing DMARC record, or a missing SPF record for a known mail host (Google, Microsoft 365, Zoho, Proton), shows the exact record to add, with *Copy record* and *Open DNS at …* for the provider's dashboard.
+- **Check now** checks again; otherwise the screen checks when the last result is older than a day.
+- **Add domain** takes a name or a URL; *Delete* in the detail removes it.
+- **Notify me of problems** in the detail is the domain switch of Settings › Notifications: on, the computer tells you when a certificate or registration reaches its warning above. Switching it on also switches on *Computer notifications*. See [settings](settings.md#notifications).
 
 ## What is checked
 
@@ -32,11 +32,11 @@ The suggested DMARC record starts with `p=none`, so reports come in and no mail 
 
 ## MCP
 
-`rigora_check_domains({ fresh? })`: one line per domain, then the records to add. On in the Bouwen and Uitrollen profiles.
+`rigora_check_domains({ fresh? })`: one line per domain, then the records to add. On in the Build and Ship profiles.
 
 ## Not yet
 
-- A background check from the menu bar (while the app is open, the Meldingen check runs; see [settings](settings.md#meldingen)).
+- A background check from the menu bar (while the app is open, the Notifications check runs; see [settings](settings.md#notifications)).
 - Whether a domain points to the *right* host: that needs the hosting targets (Hosting screen).
 
 Adding or removing a domain writes the list back cleaned: `Shop.nl.` becomes `shop.nl`, and a name that is not a domain is left out.

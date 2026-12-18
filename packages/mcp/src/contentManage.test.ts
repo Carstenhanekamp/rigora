@@ -69,8 +69,8 @@ it("lists versions and restores one as a draft, only when the record is as shown
   await restoreRecordVersion(root, collections, "local", { collection: "projects", id: "1", version: "v1", base: at }, secret, http);
   const post = calls.find((c) => c.method === "POST" && c.url.pathname === "/api/projects/versions/v1")!;
   expect(post.url.searchParams.get("draft")).toBe("true");
-  await expect(restoreRecordVersion(root, collections, "local", { collection: "projects", id: "1", version: "v1", base: "2026-01-01" }, secret, http)).rejects.toThrow("intussen gewijzigd");
-  await expect(restoreRecordVersion(root, collections, "local", { collection: "projects", id: "1", version: "v9", base: at }, secret, http)).rejects.toThrow("hoort niet bij");
+  await expect(restoreRecordVersion(root, collections, "local", { collection: "projects", id: "1", version: "v1", base: "2026-01-01" }, secret, http)).rejects.toThrow("has changed");
+  await expect(restoreRecordVersion(root, collections, "local", { collection: "projects", id: "1", version: "v9", base: at }, secret, http)).rejects.toThrow("does not belong to");
 });
 
 it("restores a global with drafts as a new draft, not through Payload's restore (that overwrites the live one)", async () => {
@@ -95,9 +95,9 @@ it("duplicates as a draft and deletes only what was shown, never an account", as
   const { root, http, calls } = setup();
   expect((await duplicateRecord(root, collections, "local", { collection: "projects", id: "1" }, secret, http)).id).toBe(2);
   expect(calls.find((c) => c.url.pathname === "/api/projects/1/duplicate")!.body).toEqual({ _status: "draft" });
-  await expect(deleteRecord(root, collections, "local", { collection: "projects", id: "1", base: "2026-01-01" }, secret, http)).rejects.toThrow("intussen gewijzigd");
+  await expect(deleteRecord(root, collections, "local", { collection: "projects", id: "1", base: "2026-01-01" }, secret, http)).rejects.toThrow("has changed");
   expect(calls.some((c) => c.method === "DELETE")).toBe(false);
   await deleteRecord(root, collections, "local", { collection: "projects", id: "1", base: at }, secret, http);
   expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(1);
-  await expect(deleteRecord(root, collections, "local", { collection: "users", id: "1", base: at }, secret, http)).rejects.toThrow("Accounts");
+  await expect(deleteRecord(root, collections, "local", { collection: "users", id: "1", base: at }, secret, http)).rejects.toThrow("Delete accounts");
 });

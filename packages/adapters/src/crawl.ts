@@ -50,7 +50,7 @@ export function liveWeb(resolve: Lookup = dnsLookup, pagespeedKey?: string): Web
     async get(url) {
       // The starting address too: a configured site or production URL that points inside the network is refused.
       const start = new URL(url).hostname;
-      if (await resolve(start.replace(/^\[|\]$/g, "")).then((ips) => ips.some(isPrivate), () => false)) throw new Error(`${start} wijst naar een intern adres`);
+      if (await resolve(start.replace(/^\[|\]$/g, "")).then((ips) => ips.some(isPrivate), () => false)) throw new Error(`${start} points to an internal address`);
       let at = url;
       for (let hops = 0; ; hops++) {
         const r = await fetch(at, { redirect: "manual", headers: { "user-agent": UA }, signal: AbortSignal.timeout(15_000) });
@@ -72,7 +72,7 @@ export function liveWeb(resolve: Lookup = dnsLookup, pagespeedKey?: string): Web
       // Keyless: Google allows a few requests a minute, enough for one page per crawl (decision 0021b).
       const api = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?strategy=mobile&category=performance&url=${encodeURIComponent(url)}${pagespeedKey ? `&key=${encodeURIComponent(pagespeedKey)}` : ""}`;
       const r = await fetch(api, { signal: AbortSignal.timeout(90_000) });
-      if (!r.ok) throw new Error(r.status === 429 ? "PageSpeed Insights: te veel verzoeken, probeer het later" : `PageSpeed Insights gaf ${r.status}`);
+      if (!r.ok) throw new Error(r.status === 429 ? "PageSpeed Insights: too many requests, try later" : `PageSpeed Insights returned ${r.status}`);
       return r.json();
     },
   };
@@ -115,7 +115,7 @@ export async function crawlSite(site: string, paths: string[], web: Web = liveWe
   const host = new URL(site).hostname;
   // A site that answers nothing at all: offline or the wrong address; say so instead of reporting every page broken.
   const first = await web.get(home).catch((e) => e as Error);
-  if (first instanceof Error) throw new Error(`${site} is niet bereikbaar: ${first.message}`);
+  if (first instanceof Error) throw new Error(`${site} is not reachable: ${first.message}`);
   const measured = speed ? web.pagespeed(home).then(speedOf, (e) => ({ error: (e as Error).message })) : undefined;
   const [robots, llms, http] = (await Promise.allSettled([web.get(`${site}/robots.txt`), web.get(`${site}/llms.txt`), site.startsWith("https:") ? web.get(home.replace(/^https:/, "http:")) : Promise.reject()])).map(ok);
 

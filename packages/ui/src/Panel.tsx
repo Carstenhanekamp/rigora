@@ -59,11 +59,11 @@ export function onSlow(late: () => void, ms = SLOW_MS): () => void {
 
 // Loading: the fixed shape of the content, no spinner. After 10 s one neutral line says what is happening.
 // The pulse stops under Minder beweging (styles.css); the line appears without animation.
-export function PanelSkeleton({ rows = 5, slow = "Dit duurt langer dan gewoonlijk…" }: { rows?: number; slow?: string }) {
+export function PanelSkeleton({ rows = 5, slow = "This is taking longer than usual…" }: { rows?: number; slow?: string }) {
   const [late, setLate] = useState(false);
   useEffect(() => onSlow(() => setLate(true)), []);
   return (
-    <div aria-busy="true" aria-label="Laden">
+    <div aria-busy="true" aria-label="Loading">
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} aria-hidden="true" className="flex h-9 items-center gap-3 px-3.5 [&+&]:shadow-[inset_0_1px_0_var(--line)]">
           <span className="h-2.5 animate-pulse rounded bg-surface-hover" style={{ width: `${44 + ((i * 17) % 24)}%` }} />

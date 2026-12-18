@@ -82,7 +82,7 @@ The project document still says `appmanager`, `appmgr` and `.appmanager/` in pla
 
 ## 8. Design rules (UI)
 
-Tokens: `docs/design/tokens.css`. In short: floating sidebar card, Inter, pill buttons, dark grey accent. Work pages: white cards with a hairline, no shadow, UI text 13 px, top bar 48 px, buttons and inputs 28 px, labels in sentence case, monospace only for code, paths and domains. Colour only for data and status. No explanatory text except in empty states. Problems live on the Issues page, not as banners.
+Tokens: `docs/design/tokens.css`. In short: floating sidebar card, Inter, pill buttons, dark grey accent. Work pages: white cards with a hairline, no shadow, UI text 13 px, top bar 48 px, buttons and inputs 28 px, labels in English and sentence case (decision 0096), monospace only for code, paths and domains. Colour only for data and status. No explanatory text except in empty states. Problems live on the Issues page, not as banners.
 
 ## 9. Safety in the app itself
 

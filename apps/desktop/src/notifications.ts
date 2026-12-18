@@ -31,7 +31,7 @@ const tell = (s: NoticeSettings) => call("notices.set", { build: s.os && s.build
 // Switching computer notifications on asks the OS first; when it refuses, nothing is saved and the error says why.
 export async function saveNotices(change: Partial<NoticeSettings>): Promise<NoticeSettings> {
   const next = { ...readNotices(), ...change };
-  if (change.os && !(await isPermissionGranted()) && (await requestPermission()) !== "granted") throw new Error("De computer staat geen meldingen van Rigora toe. Zet ze aan in de systeeminstellingen.");
+  if (change.os && !(await isPermissionGranted()) && (await requestPermission()) !== "granted") throw new Error("Your computer does not allow notifications from Rigora. Turn them on in the system settings.");
   localStorage.setItem(STORE, JSON.stringify(next));
   void tell(next);
   return next;

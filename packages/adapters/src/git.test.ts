@@ -15,8 +15,8 @@ describe("repoUrl and repoName", () => {
   });
 
   it("refuses empty input, options, spaces and plain words", () => {
-    expect(() => repoUrl("  ")).toThrow("Vul de URL");
-    for (const bad of ["--upload-pack=touch x", "https://github.com/acme/my site", "site", "https://github.com", "ext::sh -c x"]) expect(() => repoUrl(bad), bad).toThrow("Geen geldige repository-URL");
+    expect(() => repoUrl("  ")).toThrow("Enter the URL");
+    for (const bad of ["--upload-pack=touch x", "https://github.com/acme/my site", "site", "https://github.com", "ext::sh -c x"]) expect(() => repoUrl(bad), bad).toThrow("Not a valid repository URL");
   });
 
   it("names the folder after the last part of the URL", () => {
@@ -31,15 +31,15 @@ describe("repoUrl and repoName", () => {
     expect(repoName(repoUrl("https://github.com/acme/site.git#readme"))).toBe("site");
     expect(repoName(repoUrl("https://evil.example/o/..\\..\\pwn"))).toBe("pwn"); // backslashes split like slashes
     for (const bad of ["https://evil.example/o/a\\..", "https://evil.example/o/..", "https://evil.example/o/a|b", "https://evil.example/o/a."])
-      expect(() => repoName(repoUrl(bad)), bad).toThrow("Geen mapnaam");
+      expect(() => repoName(repoUrl(bad)), bad).toThrow("No folder name");
   });
 
   it("maps git's errors to one line", () => {
-    expect(cloneError("git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.", "site")).toMatch(/^Geen toegang/);
-    expect(cloneError("fatal: could not read Username for 'https://github.com': terminal prompts disabled", "site")).toMatch(/^Geen toegang/);
-    expect(cloneError("Host key verification failed.\nfatal: Could not read from remote repository.", "site")).toMatch(/onbekend op deze computer/);
-    expect(cloneError("fatal: unable to access 'https://x.invalid/a/b/': Could not resolve host: x.invalid", "b")).toMatch(/niet bereikbaar/);
-    expect(cloneError("fatal: destination path '/tmp/site' already exists and is not an empty directory.", "site")).toBe("De map site bestaat al en is niet leeg. Kies een andere map.");
+    expect(cloneError("git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.", "site")).toMatch(/^No access/);
+    expect(cloneError("fatal: could not read Username for 'https://github.com': terminal prompts disabled", "site")).toMatch(/^No access/);
+    expect(cloneError("Host key verification failed.\nfatal: Could not read from remote repository.", "site")).toMatch(/not yet known on this computer/);
+    expect(cloneError("fatal: unable to access 'https://x.invalid/a/b/': Could not resolve host: x.invalid", "b")).toMatch(/not reachable/);
+    expect(cloneError("fatal: destination path '/tmp/site' already exists and is not an empty directory.", "site")).toBe("The folder site already exists and is not empty. Choose another folder.");
     expect(cloneError("fatal: something else", "site")).toBe("something else");
   });
 });
@@ -70,8 +70,8 @@ describe("cloneRepo", () => {
     const parent = join(dir, "b");
     mkdirSync(join(parent, "site"), { recursive: true });
     writeFileSync(join(parent, "site", "x"), "");
-    await expect(cloneRepo(origin, parent)).rejects.toThrow("De map site bestaat al");
-    await expect(cloneRepo(pathToFileURL(join(dir, "missing.git")).href, parent)).rejects.toThrow(/^Geen toegang/);
+    await expect(cloneRepo(origin, parent)).rejects.toThrow("The folder site already exists");
+    await expect(cloneRepo(pathToFileURL(join(dir, "missing.git")).href, parent)).rejects.toThrow(/^No access/);
   });
 
   it("knows when the last fetch reached the remote", async () => {
@@ -85,6 +85,6 @@ describe("cloneRepo", () => {
   });
 
   it("needs a full folder path", async () => {
-    await expect(cloneRepo(origin, "relative")).rejects.toThrow("Geen volledige map");
+    await expect(cloneRepo(origin, "relative")).rejects.toThrow("Not a full folder path");
   });
 });

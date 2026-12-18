@@ -4,11 +4,11 @@ One place for everything in the project that needs attention. Other screens show
 
 ## The screen
 
-- **Top bar**: the number of open errors and warnings, a switch between *Open* and *Genegeerd*, *Pakketten bijwerken* and *Fouten naar Claude*. A button that is off says why when you point at it.
-- **Fouten** and **Waarschuwingen**: per issue its title, where it is (file or branch) and how long ago, when known, a link to the screen it belongs to, and *Negeren*.
-- **Genegeerd**: ignored issues, each with *Terugzetten*.
+- **Top bar**: the number of open errors and warnings, a switch between *Open* and *Ignored*, *Update packages* and *Send errors to Claude*. A button that is off says why when you point at it.
+- **Errors** and **Warnings**: per issue its title, where it is (file or branch) and how long ago, when known, a link to the screen it belongs to, and *Ignore*.
+- **Ignored**: ignored issues, each with *Restore*.
 
-Known leaks of one package are one row: `undici 7.24.5 · 29 lekken`, with the version it needs at least (or that not every leak has a fix). A leak fixed in several release lines can ask for a newer one. *Lekken* shows them. The row has no *Naar Claude* of its own, because packages share a lockfile; *Pakketten bijwerken* sends them together. *Negeren* ignores the leaks of that moment, so a new leak in the same package shows again. Beveiliging lists every leak by itself, so its number is higher.
+Known leaks of one package are one row: `undici 7.24.5 · 29 vulnerabilities`, with the version it needs at least (or that not every leak has a fix). A leak fixed in several release lines can ask for a newer one. *Vulnerabilities* shows them. The row has no *Send to Claude* of its own, because packages share a lockfile; *Update packages* sends them together. *Ignore* ignores the leaks of that moment, so a new leak in the same package shows again. Security lists every leak by itself, so its number is higher.
 
 The sidebar shows the number of open issues, red when one of them is an error.
 
@@ -18,7 +18,7 @@ Every finding has the same shape, so this page, the sidebar counts and the MCP s
 
 | Field | Values |
 |---|---|
-| Source | `git`, `index`, `domain`, `scanner`, `findability`, `memory` (a decision that still says `[NOG INVULLEN]`), `payload` |
+| Source | `git`, `index`, `domain`, `scanner`, `findability`, `memory` (a decision that still says `[TO FILL IN]`), `payload` |
 | Severity | error or warning |
 | Place | a file and line, a branch, a URL |
 | Area | the screen it belongs to |
@@ -28,12 +28,12 @@ Every finding has the same shape, so this page, the sidebar counts and the MCP s
 
 | Rule | Severity |
 |---|---|
-| CI failed on a branch (Git en omgevingen) | error |
-| A component is a probable copy of one that is used more (Componenten) | warning |
+| CI failed on a branch (Git and environments) | error |
+| A component is a probable copy of one that is used more (Components) | warning |
 
 ## Payload
 
-Rigora reads the Payload config and every collection or global typed as `CollectionConfig` or `GlobalConfig` (the same ones the Database screen shows) on every refresh of this page. Only the code: no network, no login. Each issue links to Database, and *Naar Claude* sends the fix with it.
+Rigora reads the Payload config and every collection or global typed as `CollectionConfig` or `GlobalConfig` (the same ones the Database screen shows) on every refresh of this page. Only the code: no network, no login. Each issue links to Database, and *Send to Claude* sends the fix with it.
 
 | Rule | Severity |
 |---|---|
@@ -47,13 +47,13 @@ The fixes for alt text and drafts change the schema of a table that has rows, so
 
 `read: () => true` alone is normal for public content and is not an issue. A function imported from another file (`anyone` of the Payload templates) is not followed yet. Not checked: `db` push mode (Payload pushes only outside production) and `cors` / `csrf` (whether they are a risk depends on serverURL and cookies, which the code alone does not tell).
 
-## Bouwlog
+## Build log
 
-A *CI mislukt* issue has *Log*: it reads the latest failed run of that branch through the GitHub CLI (`gh`) and shows the lines around the error under the issue, for example the failing test or type error. *Volledige log* opens the run on GitHub. A run that stopped without a failed step (cancelled or too slow) says so. The log is read on the click and not stored. *Naar Claude* on such an issue tells Claude to read the same log with `rigora_git`.
+A *CI failed* issue has *Log*: it reads the latest failed run of that branch through the GitHub CLI (`gh`) and shows the lines around the error under the issue, for example the failing test or type error. *Full log* opens the run on GitHub. A run that stopped without a failed step (cancelled or too slow) says so. The log is read on the click and not stored. *Send to Claude* on such an issue tells Claude to read the same log with `rigora_git`.
 
-## Bij Claude
+## With Claude
 
-*Naar Claude* on an issue (or *Fouten naar Claude* for all errors) adds a task, and Rigora starts Claude Code for it. The prompt is on your clipboard too, for when Claude Code is not installed. The issue then shows *In wachtrij* until Claude starts, then *Claude bezig*. *Fouten naar Claude* sends at most 20 issues per task; click again for the next batch. *Pakketten bijwerken* sends all packages with known leaks as one task, and waits while such a task or its pull request is open. *Bij Claude* at the top lists every task with its state; *Stoppen* while it waits or runs, *Opnieuw* and *Weghalen* when it failed (also *Opnieuw* on the issue itself), what is still open and *Opnieuw controleren* when it is your turn (*Jij bent aan zet*), the PR when it is done, *Voor de deploy* when a person has to do something first (a merged task stays for those points until *Weghalen*, and leaves by itself without them), and *Verder in Claude Code* to take the work over. *Log* shows what Claude says and does in a task Rigora started, live while it runs. A run that stops because the Claude Code login expired waits again and starts after Inloggen. When a task ends, Git en omgevingen reads the branches again, so its branch and PR show. See [Taken bij Claude](../tasks.md).
+*Send to Claude* on an issue (or *Send errors to Claude* for all errors) adds a task, and Rigora starts Claude Code for it. The prompt is on your clipboard too, for when Claude Code is not installed. The issue then shows *Queued* until Claude starts, then *Claude running*. *Send errors to Claude* sends at most 20 issues per task; click again for the next batch. *Update packages* sends all packages with known leaks as one task, and waits while such a task or its pull request is open. *With Claude* at the top lists every task with its state; *Stop* while it waits or runs, *Try again* and *Remove* when it failed (also *Try again* on the issue itself), what is still open and *Check again* when it is your turn (*Your turn*), the PR when it is done, *Before the deploy* when a person has to do something first (a merged task stays for those points until *Remove*, and leaves by itself without them), and *Continue in Claude Code* to take the work over. *Log* shows what Claude says and does in a task Rigora started, live while it runs. A run that stops because the Claude Code login expired waits again and starts after Sign in. When a task ends, Git and environments reads the branches again, so its branch and PR show. See [Claude tasks](../tasks.md).
 
 ## Ignored issues
 

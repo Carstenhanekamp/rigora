@@ -87,7 +87,7 @@ it("reads the extras with the post and saves only what changed, with the post's 
   expect(post.fields.extra).toEqual({ categories: [2], tags: ["portaal"], authors: [1], heroImage: 5 });
 
   const fields = { ...post.fields, extra: { ...post.fields.extra, categories: [3], tags: ["portaal", " facturen "] } };
-  await expect(savePost(root, collections, "12", { fields, base: "2026-01-01T00:00:00.000Z", publish: false }, secret, http)).rejects.toThrow("intussen gewijzigd");
+  await expect(savePost(root, collections, "12", { fields, base: "2026-01-01T00:00:00.000Z", publish: false }, secret, http)).rejects.toThrow("has changed");
   const saved = await savePost(root, collections, "12", { fields, base: post.updatedAt, publish: false }, secret, http);
   expect(calls.at(-1)).toMatchObject({ method: "PATCH", body: { categories: [3], tags: ["portaal", "facturen"], _status: "draft" } });
   expect(saved.fields.extra).toMatchObject({ categories: [3], heroImage: 5 });
@@ -106,7 +106,7 @@ it("never blocks a save on a stored value that no longer fits, and checks only c
   expect(post.fields.extra?.category).toBe("oud");
   const saved = await savePost(root, now, "12", { fields: { ...post.fields, title: "Alleen de titel" }, base: post.updatedAt, publish: false }, secret, http);
   expect(calls.at(-1)?.body).toEqual({ title: "Alleen de titel", _status: "draft" });
-  await expect(savePost(root, now, "12", { fields: { ...saved.fields, extra: { ...saved.fields.extra, category: "anders" } }, base: saved.updatedAt, publish: false }, secret, http)).rejects.toThrow("geen geldige waarde");
+  await expect(savePost(root, now, "12", { fields: { ...saved.fields, extra: { ...saved.fields.extra, category: "anders" } }, base: saved.updatedAt, publish: false }, secret, http)).rejects.toThrow("not a valid value");
   // An AI edit of the title alone saves too.
   expect((await saveDraft(root, now, "12", { base: saved.updatedAt, title: "Weer anders" }, secret, http)).changed).toEqual(["title"]);
 });
@@ -121,7 +121,7 @@ it("lets rigora_blog show and rigora_blog_draft set category, tags and author, n
   expect(calls.at(-1)?.body).toEqual({ categories: [3], tags: ["portaal", "nieuw"], _status: "draft" });
   const later = await readPost(root, collections, "12", secret, http);
   await expect(saveDraft(root, collections, "12", { base: later.updatedAt, extra: { heroImage: 6 } }, secret, http)).rejects.toThrow("featured image");
-  await expect(saveDraft(root, collections, "12", { base: later.updatedAt, extra: { categories: "drop table" } }, secret, http)).rejects.toThrow("geen geldige waarde");
+  await expect(saveDraft(root, collections, "12", { base: later.updatedAt, extra: { categories: "drop table" } }, secret, http)).rejects.toThrow("not a valid value");
   expect(await blogDraftAnswer(root, collections, { extra: { tags: ["x"] } }, secret, http)).toContain("extra is for editing");
 });
 
@@ -130,14 +130,14 @@ it("refuses read-only, hidden and unknown fields, and values that do not fit the
   const { http, calls } = fakePayload();
   const post = await readPost(root, collections, "12", secret, http);
   for (const extra of [{ category: "a" }, { secret: 6 }, { populatedAuthors: [] }] as Record<string, BlogExtraValue>[])
-    await expect(savePost(root, collections, "12", { fields: { ...post.fields, extra }, base: post.updatedAt, publish: false }, secret, http)).rejects.toThrow("kan hier niet worden bewerkt");
-  await expect(savePost(root, collections, "12", { fields: { ...post.fields, extra: { categories: 3 } }, base: post.updatedAt, publish: false }, secret, http)).rejects.toThrow("geen geldige waarde");
+    await expect(savePost(root, collections, "12", { fields: { ...post.fields, extra }, base: post.updatedAt, publish: false }, secret, http)).rejects.toThrow("cannot be edited here");
+  await expect(savePost(root, collections, "12", { fields: { ...post.fields, extra: { categories: 3 } }, base: post.updatedAt, publish: false }, secret, http)).rejects.toThrow("not a valid value");
   expect(calls.some((c) => c.method === "PATCH")).toBe(false);
 
   const select: BlogExtra = { name: "category", role: "category", type: "select", many: false, options: ["nieuws"] };
   expect(cleanExtra(select, "nieuws")).toBe("nieuws");
   expect(cleanExtra(select, "")).toBe(null);
-  expect(() => cleanExtra(select, "anders")).toThrow("Category: geen geldige waarde");
+  expect(() => cleanExtra(select, "anders")).toThrow("Category: not a valid value");
   expect(() => cleanExtra({ name: "authors", role: "author", type: "relationship", many: false }, "../users")).toThrow();
   expect(() => cleanExtra({ name: "tags", role: "tags", type: "text", many: true }, Array(51).fill("x"))).toThrow();
 });
@@ -179,7 +179,7 @@ it("reads the featured image with its thumbnail only from the same Payload", asy
 it("saves the alt text on the media doc with its own conflict check", async () => {
   const root = project();
   const { http, calls } = fakePayload();
-  await expect(saveAlt(root, collections, "5", { alt: "Team", base: "2026-01-01T00:00:00.000Z" }, secret, http)).rejects.toThrow("open de post opnieuw");
+  await expect(saveAlt(root, collections, "5", { alt: "Team", base: "2026-01-01T00:00:00.000Z" }, secret, http)).rejects.toThrow("open the post again");
   expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   const saved = await saveAlt(root, collections, "5", { alt: "Ons team op kantoor", base: "2026-12-01T10:00:00.000Z" }, secret, http);
   expect(calls.find((c) => c.method === "PATCH")).toMatchObject({ url: "http://localhost:3005/api/media/5?depth=0&draft=false", body: { alt: "Ons team op kantoor" } });
@@ -188,7 +188,7 @@ it("saves the alt text on the media doc with its own conflict check", async () =
   // A media collection whose alt field is read only: not editable, not saved.
   const locked = collections.map((c) => (c.slug === "media" ? { ...c, fields: [{ name: "alt", type: "text", readOnly: true }] } : c));
   expect((await readMedia(root, locked, "5", secret, http)).alt).toBeUndefined();
-  await expect(saveAlt(root, locked, "5", { alt: "x", base: saved.updatedAt }, secret, http)).rejects.toThrow("geen bewerkbaar alt-veld");
+  await expect(saveAlt(root, locked, "5", { alt: "x", base: saved.updatedAt }, secret, http)).rejects.toThrow("no editable alt field");
 });
 
 it("gives the mapping's extras to the screen", async () => {

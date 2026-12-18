@@ -118,27 +118,27 @@ export type Cname = (host: string) => Promise<string[]>;
 export async function readiness(env: EnvironmentConfig, facts: ProjectFacts, url: string | undefined, probe: Probe, cname: Cname): Promise<ReadyItem[]> {
   const missing = facts.envUsed.filter((n) => !facts.envListed?.includes(n));
   const items: ReadyItem[] = [
-    facts.build ? { id: "build", label: "Build-commando", state: "ok", detail: facts.build } : { id: "build", label: "Build-commando", state: "error", detail: "geen build-script in package.json" },
-    facts.node ? { id: "node", label: "Node-versie", state: "ok", detail: `${facts.node.version} in ${facts.node.from}` } : { id: "node", label: "Node-versie", state: "error", detail: "niet vastgelegd; het doel kiest zelf een versie" },
+    facts.build ? { id: "build", label: "Build command", state: "ok", detail: facts.build } : { id: "build", label: "Build command", state: "error", detail: "no build script in package.json" },
+    facts.node ? { id: "node", label: "Node version", state: "ok", detail: `${facts.node.version} in ${facts.node.from}` } : { id: "node", label: "Node version", state: "error", detail: "not pinned; the target picks a version itself" },
     !facts.envListed
-      ? { id: "env", label: "Env-variabelen", state: "error", detail: facts.envUsed.length ? `geen .env.example voor ${facts.envUsed.length} variabelen` : "geen .env.example" }
+      ? { id: "env", label: "Env variables", state: "error", detail: facts.envUsed.length ? `no .env.example for ${facts.envUsed.length} ${facts.envUsed.length === 1 ? "variable" : "variables"}` : "no .env.example" }
       : missing.length
-        ? { id: "env", label: `Env-variabelen ${facts.envUsed.length - missing.length} van ${facts.envUsed.length}`, state: "error", detail: `${missing.slice(0, 4).join(", ")}${missing.length > 4 ? ` en ${missing.length - 4} meer` : ""} niet in ${facts.example}` }
-        : { id: "env", label: "Env-variabelen", state: "ok", detail: `${facts.envUsed.length} in ${facts.example}` },
+        ? { id: "env", label: `Env variables ${facts.envUsed.length - missing.length} of ${facts.envUsed.length}`, state: "error", detail: `${missing.slice(0, 4).join(", ")}${missing.length > 4 ? ` and ${missing.length - 4} more` : ""} not in ${facts.example}` }
+        : { id: "env", label: "Env variables", state: "ok", detail: `${facts.envUsed.length} in ${facts.example}` },
   ];
   const address = url && URL.canParse(url) && /^https?:$/.test(new URL(url).protocol) ? new URL(url) : undefined;
-  if (url && !address) items.push({ id: "health", label: "Health-check-route", state: "error", detail: `ongeldig adres: ${url.slice(0, 80)}` });
-  else if (!facts.health) items.push({ id: "health", label: "Health-check-route", state: "error", detail: "/api/health ontbreekt" });
-  else if (!address) items.push({ id: "health", label: "Health-check-route", state: "ok", detail: `${facts.health} in de code` });
+  if (url && !address) items.push({ id: "health", label: "Health check route", state: "error", detail: `invalid address: ${url.slice(0, 80)}` });
+  else if (!facts.health) items.push({ id: "health", label: "Health check route", state: "error", detail: "/api/health missing" });
+  else if (!address) items.push({ id: "health", label: "Health check route", state: "ok", detail: `${facts.health} in the code` });
   else {
     const code = await probe(new URL(facts.health, address).toString());
-    items.push({ id: "health", label: "Health-check-route", state: code >= 200 && code < 400 ? "ok" : "error", detail: code ? `${facts.health}: ${code}${code >= 300 && code < 400 ? " (doorverwijzing)" : ""}` : `${facts.health} niet bereikbaar` }); // redirects are not followed, but answering one means it is up
+    items.push({ id: "health", label: "Health check route", state: code >= 200 && code < 400 ? "ok" : "error", detail: code ? `${facts.health}: ${code}${code >= 300 && code < 400 ? " (redirect)" : ""}` : `${facts.health} not reachable` }); // redirects are not followed, but answering one means it is up
   }
   if (env.target === "homeserver") {
     const host = address?.hostname;
     const names = host ? await cname(host).catch(() => []) : [];
     const via = host?.endsWith(".ts.net") ? "Tailscale Funnel" : names.some((n) => n.endsWith("cfargotunnel.com")) ? "Cloudflare Tunnel" : undefined;
-    items.push(via ? { id: "tunnel", label: "Tunnel naar buiten", state: "ok", detail: `${host} via ${via}` } : { id: "tunnel", label: "Tunnel naar buiten", state: "error", detail: host ? `${host} wijst niet naar een tunnel` : "geen adres ingesteld" });
+    items.push(via ? { id: "tunnel", label: "Public tunnel", state: "ok", detail: `${host} via ${via}` } : { id: "tunnel", label: "Public tunnel", state: "error", detail: host ? `${host} does not point to a tunnel` : "no address set" });
   }
   return items;
 }

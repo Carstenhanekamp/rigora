@@ -1,6 +1,6 @@
 {
   "id": "rybbit",
-  "name": "Rybbit-tracking",
+  "name": "Rybbit tracking",
   "category": "Analytics",
   "detect": {
     "packages": ["@rybbit/js"],
@@ -23,5 +23,5 @@
     }
   ],
   "env": ["NEXT_PUBLIC_RYBBIT_SITE_ID", "NEXT_PUBLIC_RYBBIT_HOST"],
-  "manual": ["Zet <RybbitScript /> in de body van je root layout", "Vul de site-id van je Rybbit-site in bij de host"]
+  "manual": ["Put <RybbitScript /> in the body of your root layout", "Fill in the site ID of your Rybbit site at your host"]
 }

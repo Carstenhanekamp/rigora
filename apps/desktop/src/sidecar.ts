@@ -38,7 +38,7 @@ function start(): Promise<Child> {
     else p.resolve(msg.result);
   });
   command.stderr.on("data", (line: string) => console.error("sidecar:", line));
-  command.on("close", () => failAll("De achtergrondtaak is gestopt."));
+  command.on("close", () => failAll("The background process stopped."));
   command.on("error", (error: string) => failAll(error));
   const spawned = command.spawn();
   spawned.catch(() => (child = undefined));

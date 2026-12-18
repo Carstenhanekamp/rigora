@@ -1,5 +1,5 @@
 // Search palette (⌘K, plan 0035): one list over screens, recent projects and what the open project already loaded.
-export type PaletteGroup = "Schermen" | "Projecten" | "Routes" | "Componenten" | "Issues";
+export type PaletteGroup = "Screens" | "Projects" | "Routes" | "Components" | "Issues";
 
 export interface PaletteItem {
   id: string; // unique, with a prefix per group: "screen:git", "route:/blog"
@@ -8,7 +8,7 @@ export interface PaletteItem {
   detail?: string; // a path or file, also searched
 }
 
-const ORDER: PaletteGroup[] = ["Schermen", "Projecten", "Routes", "Componenten", "Issues"];
+const ORDER: PaletteGroup[] = ["Screens", "Projects", "Routes", "Components", "Issues"];
 
 // Every word must appear in the label or detail. Label starts > label contains > detail only;
 // groups keep their order and each shows at most `perGroup` items. An empty query shows the first ones.
@@ -45,10 +45,10 @@ interface Sources {
 export function paletteItems({ screens, projects, components = [], issues = [] }: Sources): PaletteItem[] {
   const routes = [...new Set(components.flatMap((c) => c.usedIn))].sort();
   return [
-    ...screens.map((s): PaletteItem => ({ id: `screen:${s.id}`, group: "Schermen", label: s.label })),
-    ...projects.map((p): PaletteItem => ({ id: `project:${p.path}`, group: "Projecten", label: p.name, detail: p.path })),
+    ...screens.map((s): PaletteItem => ({ id: `screen:${s.id}`, group: "Screens", label: s.label })),
+    ...projects.map((p): PaletteItem => ({ id: `project:${p.path}`, group: "Projects", label: p.name, detail: p.path })),
     ...routes.map((r): PaletteItem => ({ id: `route:${r}`, group: "Routes", label: r })),
-    ...components.filter((c) => !c.screen).map((c): PaletteItem => ({ id: `component:${c.file}#${c.name}`, group: "Componenten", label: c.name, detail: c.file })),
+    ...components.filter((c) => !c.screen).map((c): PaletteItem => ({ id: `component:${c.file}#${c.name}`, group: "Components", label: c.name, detail: c.file })),
     ...issues.filter((i) => !i.ignored).map((i): PaletteItem => ({ id: `issue:${i.key}`, group: "Issues", label: i.title, detail: i.place.file ?? i.place.url ?? i.place.branch })),
   ];
 }

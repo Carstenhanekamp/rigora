@@ -11,8 +11,8 @@ export { apexOf, checkDomain, checkDomains, domainOf, liveNet, NO_RECORD, provid
 export { API_KEYS, testKey, type KeyService } from "./keys.ts";
 export { crawlSite, liveWeb, MAX_PAGES, speedOf, type Web } from "./crawl.ts";
 export { AI_MODELS, AI_PROVIDERS, askAi, judgeAnswer, parseAnswer, type AiFetch } from "./aitest.ts";
-export { BING_DAYS, BING_ERRORS, BING_KEY, bingStats } from "./bing.ts";
-export { cleanValue, findScripts, keyName, liveRybbit, readKeychain, readRybbit, RYBBIT_ERRORS, VISITOR_PERIODS, type RybbitGet } from "./visitors.ts";
+export { BING_DAYS, BING_KEY, bingStats } from "./bing.ts";
+export { cleanValue, findScripts, keyName, liveRybbit, readKeychain, readRybbit, VISITOR_PERIODS, type RybbitGet } from "./visitors.ts";
 export { ciExcerpt, ciOf, findBin, GhMissing, ghRun, previewsOf, readCiLog, readGitHub, type Preview, type Run } from "./github.ts";
 
 // gh answers are slow (several calls); keep each for ttl ms. Local Git is read fresh every time.
@@ -37,7 +37,7 @@ export async function readGitOverview(root: string, run?: Run, days?: number): P
   const remote = remoteName(local.remoteUrl);
   let github: GitOverview["github"] = { state: "ok" };
   let isProtected: boolean | undefined;
-  if (!remote?.startsWith("github.com/")) github = { state: "off", reason: remote ? "Geen GitHub-remote" : "Geen remote" };
+  if (!remote?.startsWith("github.com/")) github = { state: "off", reason: remote ? "No GitHub remote" : "No remote" };
   else {
     try {
       const withRuns = local.branches.filter((b) => b.name === local.defaultBranch || b.name === "staging").map((b) => b.name);
@@ -50,7 +50,7 @@ export async function readGitOverview(root: string, run?: Run, days?: number): P
       }
       isProtected = gh.protected;
     } catch (error) {
-      github = { state: "off", reason: error instanceof GhMissing ? "GitHub CLI (gh) niet gevonden" : /auth|login/i.test(String((error as Error).message)) ? "Niet ingelogd bij gh" : "GitHub niet bereikbaar" };
+      github = { state: "off", reason: error instanceof GhMissing ? "GitHub CLI (gh) not found" : /auth|login/i.test(String((error as Error).message)) ? "Not signed in to gh" : "GitHub not reachable" };
     }
   }
   return { remote, defaultBranch: local.defaultBranch, protected: isProtected, branches: local.branches, commits: local.commits, before: local.before, github };

@@ -81,28 +81,28 @@ export async function readContent(root: string, collections: Collection[], where
 async function collectionOf(root: string, collections: Collection[], where: ContentWhere, slug: string, secret?: PayloadSecret, http?: Http) {
   const p = await connect(root, collections, where, secret, http);
   const c = p?.list.find((x) => x.slug === slug) ?? collections.find((x) => x.global && x.slug === slug);
-  if (!p || !c) throw new Error(`Geen collectie ${slug}`);
+  if (!p || !c) throw new Error(`No collection ${slug}`);
   if (!c.global) return { p, c: await describe(root, c), api: p.api.of(slug) };
   const g = p.api.global(slug);
   const get = async (): Promise<PayloadDoc> => ({ ...(await g.get()), id: slug }); // the screen names a global by its slug
   const api = {
     get,
     update: async (_id: string, data: Record<string, unknown>, draft: boolean, unpublish?: boolean): Promise<PayloadDoc> => ({ ...(await g.update(data, draft, unpublish)), id: slug }),
-    create: async (): Promise<PayloadDoc> => Promise.reject(new Error(`${slug} is een global: die bestaat al`)),
+    create: async (): Promise<PayloadDoc> => Promise.reject(new Error(`${slug} is a global: it already exists`)),
     drafts: async () => "_status" in (await get()),
-    page: async () => Promise.reject(new Error(`${slug} is een global: die heeft geen lijst`)),
+    page: async () => Promise.reject(new Error(`${slug} is a global: it has no list`)),
     versions: (_id: string | undefined, limit: number) => g.versions(undefined, limit),
     // Payload's restore of a global also overwrites the live document, even as a draft: with drafts, Rigora saves the
     // old version as a new draft instead, so the site changes only on Publiceren.
     restore: async (version: string, draft: boolean): Promise<PayloadDoc> => {
       if (!draft) return { ...(await g.restore(version, false)), id: slug };
       const old = (await g.versions(undefined, 20)).find((v) => String(v.id) === version)?.version;
-      if (!old) throw new Error("Die versie hoort niet bij dit record");
+      if (!old) throw new Error("That version does not belong to this record");
       const { id: _id, createdAt: _c, updatedAt: _u, _status: _s, globalType: _g, ...data } = old;
       return { ...(await g.update(data, true)), id: slug };
     },
-    duplicate: async (): Promise<PayloadDoc> => Promise.reject(new Error(`${slug} is een global: die heeft maar één document`)),
-    remove: async (): Promise<void> => Promise.reject(new Error(`${slug} is een global: die kan niet weg`)),
+    duplicate: async (): Promise<PayloadDoc> => Promise.reject(new Error(`${slug} is a global: it has only one document`)),
+    remove: async (): Promise<void> => Promise.reject(new Error(`${slug} is a global: it cannot be deleted`)),
   };
   return { p, c: await describe(root, c), api };
 }
@@ -146,7 +146,7 @@ export async function readRecords(
 // Never of an auth collection: its rows are accounts (the count still shows).
 export async function readSample(root: string, collections: Collection[], where: ContentWhere, slug: string, secret?: PayloadSecret, http?: Http): Promise<ContentPage> {
   const c = collections.find((x) => x.slug === slug);
-  if (c?.auth || slug === "users") throw new Error("Geen voorbeeldrijen van een login-collectie");
+  if (c?.auth || slug === "users") throw new Error("No sample rows of a login collection");
   return readRecords(root, collections, where, { collection: slug, limit: 5 }, secret, http);
 }
 
@@ -169,12 +169,12 @@ function merge(fields: Field[], v: Record<string, unknown>, before: Record<strin
 // in Payload now (depth 0), for rich text, groups and rows. headings: the levels the editor allows, when known.
 export function cleanValue(f: Field, v: unknown, original?: unknown, headings?: string[]): unknown {
   if (v === null || v === undefined || (v === "" && f.type !== "text" && f.type !== "textarea")) return null;
-  const bad = () => new Error(`${fieldLabel(f)}: geen geldige waarde`);
+  const bad = () => new Error(`${fieldLabel(f)}: not a valid value`);
   switch (f.type) {
     case "richText": {
       if (original != null && !isLexical(original)) {
         if (JSON.stringify(v) === JSON.stringify(original)) return original; // Slate in a group or row, sent back as it was
-        throw new Error(`${fieldLabel(f)} is geen Lexical-tekst; bewerk hem in Payload`);
+        throw new Error(`${fieldLabel(f)} is not Lexical text; edit it in Payload`);
       }
       if (typeof v !== "string" || v.length > 500_000) throw bad();
       if (original != null && toMarkdown(original).markdown === v) return original; // unchanged: exactly as it was
@@ -207,7 +207,7 @@ export function cleanValue(f: Field, v: unknown, original?: unknown, headings?: 
         const before = rows.find((r) => row.id != null && r.id === row.id);
         const type = blockOf(f, row);
         if (!type) {
-          if (!before || before.blockType !== row.blockType) throw new Error(`${fieldLabel(f)}: bloktype ${row.blockType} bewerk je in Payload`);
+          if (!before || before.blockType !== row.blockType) throw new Error(`${fieldLabel(f)}: edit block type ${row.blockType} in Payload`);
           return before;
         }
         return { ...merge(type.fields ?? [], row, before?.blockType === type.slug ? before : {}, headings), blockType: type.slug };
@@ -249,7 +249,7 @@ export async function readVersions(root: string, collections: Collection[], wher
 // Verwijderen acts on what the user saw).
 async function unchanged(api: { get: (id: string) => Promise<PayloadDoc> }, id: string, base?: string) {
   const doc = await api.get(id);
-  if (!doc.updatedAt || doc.updatedAt !== base) throw new Error("Dit record is intussen gewijzigd. Open het opnieuw en probeer het dan nog eens.");
+  if (!doc.updatedAt || doc.updatedAt !== base) throw new Error("This record has changed in the meantime. Open it again and then try once more.");
   return doc;
 }
 
@@ -264,7 +264,7 @@ export async function restoreRecordVersion(
 ): Promise<ContentDoc> {
   const { c, api } = await collectionOf(root, collections, where, q.collection, secret, http);
   const doc = await unchanged(api, q.id, q.base);
-  if (!(await api.versions(q.id, 20)).some((v) => String(v.id) === q.version)) throw new Error("Die versie hoort niet bij dit record");
+  if (!(await api.versions(q.id, 20)).some((v) => String(v.id) === q.version)) throw new Error("That version does not belong to this record");
   await api.restore(q.version, "_status" in doc);
   return pick(await api.get(q.id), c.fields);
 }
@@ -279,32 +279,32 @@ export async function duplicateRecord(root: string, collections: Collection[], w
 // Verwijderen (plan 0060, decision 0084): only on a confirmed click in the screen, never through MCP, never an account.
 export async function deleteRecord(root: string, collections: Collection[], where: ContentWhere, q: { collection: string; id: string; base?: string }, secret?: PayloadSecret, http?: Http): Promise<void> {
   const own = collections.find((x) => x.slug === q.collection);
-  if (own?.auth || q.collection === "users") throw new Error("Accounts verwijder je in Payload zelf");
+  if (own?.auth || q.collection === "users") throw new Error("Delete accounts in Payload itself");
   const { api } = await collectionOf(root, collections, where, q.collection, secret, http);
   await unchanged(api, q.id, q.base);
   await api.remove(q.id);
 }
 
 // Payload's English messages for a refused field, in the screen's words.
-const DUTCH: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
-  [/^this field is required\.?$/i, "verplicht"],
-  [/^value must be unique\.?$/i, "bestaat al; kies een andere"],
-  [/invalid selection/i, "ongeldige keuze"],
-  [/valid email/i, "geen geldig e-mailadres"],
-  [/at least (\d+) row/i, (m) => `minstens ${m[1]} rijen`],
-  [/no more than (\d+) row/i, (m) => `hoogstens ${m[1]} rijen`],
-  [/less than the min.*? of (-?[\d.]+)/i, (m) => `minstens ${m[1]}`],
-  [/greater than the max.*? of (-?[\d.]+)/i, (m) => `hoogstens ${m[1]}`],
+const WORDS: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
+  [/^this field is required\.?$/i, "required"],
+  [/^value must be unique\.?$/i, "already exists; choose another"],
+  [/invalid selection/i, "invalid choice"],
+  [/valid email/i, "not a valid email address"],
+  [/at least (\d+) row/i, (m) => `at least ${m[1]} rows`],
+  [/no more than (\d+) row/i, (m) => `at most ${m[1]} rows`],
+  [/less than the min.*? of (-?[\d.]+)/i, (m) => `at least ${m[1]}`],
+  [/greater than the max.*? of (-?[\d.]+)/i, (m) => `at most ${m[1]}`],
 ];
-const dutch = (message: string) => {
-  for (const [re, to] of DUTCH) {
+const words = (message: string) => {
+  for (const [re, to] of WORDS) {
     const m = re.exec(message.trim());
     if (m) return typeof to === "string" ? to : to(m);
   }
   return message;
 };
 const refused = (fields: Field[]) => (error: unknown): never => {
-  if (error instanceof PayloadError && error.fields) throw new Error(`Payload weigerde: ${error.fields.map((e) => `${pathLabel(fields, e.path)}: ${dutch(e.message)}`).join(" · ")}`);
+  if (error instanceof PayloadError && error.fields) throw new Error(`Payload refused: ${error.fields.map((e) => `${pathLabel(fields, e.path)}: ${words(e.message)}`).join(" · ")}`);
   throw error;
 };
 
@@ -324,23 +324,23 @@ export async function saveRecord(
   const { c, api } = await collectionOf(root, collections, where, change.collection, secret, http);
   const fields = new Map(c.fields.filter(editable).map((f) => [f.name, f]));
   const values = Object.entries(change.values ?? {});
-  for (const [k] of values) if (!fields.has(k)) throw new Error(`${fieldLabel(c.fields.find((f) => f.name === k) ?? { name: k })} kan hier niet worden bewerkt; open het record in Payload`);
+  for (const [k] of values) if (!fields.has(k)) throw new Error(`${fieldLabel(c.fields.find((f) => f.name === k) ?? { name: k })} cannot be edited here; open the record in Payload`);
   const doc = change.id ? await api.get(change.id) : undefined;
   // A global that was never saved answers with its defaults and no updatedAt; Payload creates it on the first save.
-  if (doc && !doc.updatedAt && !(c.global && change.base === undefined)) throw new Error("Dit record heeft geen wijzigingstijd (timestamps staat uit), dus Rigora kan niet zien of iemand anders het wijzigde. Bewerk het in Payload.");
-  if (doc && doc.updatedAt !== change.base) throw new Error("Dit record is intussen gewijzigd. Kopieer je wijziging, kies Herstellen en voeg hem opnieuw toe.");
+  if (doc && !doc.updatedAt && !(c.global && change.base === undefined)) throw new Error("This record has no change time (timestamps is off), so Rigora cannot see whether someone else changed it. Edit it in Payload.");
+  if (doc && doc.updatedAt !== change.base) throw new Error("This record has changed in the meantime. Copy your change, choose Revert and add it again.");
   const headings = await headingsOf(root, c);
   const data: Record<string, unknown> = {};
   for (const [k, v] of values) data[k] = cleanValue(fields.get(k)!, v, doc?.[k], headings);
   const fail = refused(c.fields);
   if (!change.id || !doc) {
     const drafts = await api.drafts();
-    if (change.publish && !drafts) throw new Error(`${c.singular} heeft geen concepten: opslaan zet hem al meteen live.`);
+    if (change.publish && !drafts) throw new Error(`${c.singular} has no drafts: saving puts it live at once.`);
     return pick(await (change.publish === "publish" ? api.create({ ...data, _status: "published" }, false) : api.create(data, drafts)).catch(fail), c.fields);
   }
   for (const k of Object.keys(data)) if (JSON.stringify(data[k]) === JSON.stringify(doc[k] ?? null)) delete data[k];
   if (change.publish) {
-    if (!("_status" in doc)) throw new Error(`${c.singular} heeft geen concepten: opslaan zet hem al meteen live.`);
+    if (!("_status" in doc)) throw new Error(`${c.singular} has no drafts: saving puts it live at once.`);
     // Offline halen as Payload's admin does it: only the status, so an unsaved change is not sent with it.
     if (change.publish === "unpublish") return pick(await api.update(change.id, { _status: "draft" }, false, true).catch(fail), c.fields);
     return pick(await api.update(change.id, { ...data, _status: "published" }, false).catch(fail), c.fields);
@@ -348,9 +348,9 @@ export async function saveRecord(
   if (!Object.keys(data).length) return pick(doc, c.fields);
   // rigora_content_draft (plan 0061): always a new draft version; the live version stays as it is.
   if (change.asDraft) {
-    if (!("_status" in doc)) throw new Error(`${c.singular} heeft geen concepten: opslaan zet hem al meteen live.`);
+    if (!("_status" in doc)) throw new Error(`${c.singular} has no drafts: saving puts it live at once.`);
     const saved = await api.update(change.id, { ...data, _status: "draft" }, true).catch(fail);
-    if (saved?._status !== "draft") throw new Error(`Payload bewaarde ${c.singular} ${change.id} niet als concept: controleer hem meteen in Payload.`);
+    if (saved?._status !== "draft") throw new Error(`Payload did not save ${c.singular} ${change.id} as a draft: check it in Payload right away.`);
     return pick(saved, c.fields);
   }
   const draft = doc._status === "draft";
@@ -365,7 +365,7 @@ export const targets = (fields: Field[], type = "upload"): string[] =>
 // same address and login as the records.
 async function mediaOf(root: string, collections: Collection[], where: ContentWhere, slug: string, secret?: PayloadSecret, http?: Http) {
   const p = await connect(root, collections, where, secret, http);
-  if (!p || !p.list.some((c) => c.slug === slug) || !p.list.some((c) => targets(c.fields).includes(slug))) throw new Error(`Geen media-collectie ${slug}`);
+  if (!p || !p.list.some((c) => c.slug === slug) || !p.list.some((c) => targets(c.fields).includes(slug))) throw new Error(`No media collection ${slug}`);
   return { image: p.api.image, docs: p.api.of(slug), alt: altEditable(collections, slug) };
 }
 
@@ -388,13 +388,13 @@ export async function uploadMedia(
   http?: Http,
 ): Promise<BlogMedia> {
   const m = await mediaOf(root, collections, where, input.collection, secret, http);
-  if (typeof input.type !== "string" || !/^image\/(png|jpeg|gif|webp|avif)$/.test(input.type)) throw new Error("Alleen een foto: png, jpeg, gif, webp of avif");
-  if (typeof input.data !== "string" || input.data.length > Math.ceil(UPLOAD_MAX / 3) * 4) throw new Error("Deze foto is groter dan 10 MB");
+  if (typeof input.type !== "string" || !/^image\/(png|jpeg|gif|webp|avif)$/.test(input.type)) throw new Error("Only a photo: png, jpeg, gif, webp or avif");
+  if (typeof input.data !== "string" || input.data.length > Math.ceil(UPLOAD_MAX / 3) * 4) throw new Error("This photo is larger than 10 MB");
   const bytes = Buffer.from(input.data, "base64");
-  if (!bytes.length || bytes.length > UPLOAD_MAX) throw new Error("Deze foto is leeg of groter dan 10 MB");
+  if (!bytes.length || bytes.length > UPLOAD_MAX) throw new Error("This photo is empty or larger than 10 MB");
   const alt = typeof input.alt === "string" ? input.alt.trim().slice(0, 1000) : "";
-  if (m.alt && !alt) throw new Error("Geef de foto een alt-tekst: wat staat erop?");
-  const name = String(input.name ?? "").split(/[\\/]/).pop()!.replace(/[^\w.\- ]+/g, "_").slice(-100) || "foto";
+  if (m.alt && !alt) throw new Error("Give the photo an alt text: what does it show?");
+  const name = String(input.name ?? "").split(/[\\/]/).pop()!.replace(/[^\w.\- ]+/g, "_").slice(-100) || "photo";
   const doc = await m.docs.upload(new Blob([bytes], { type: input.type }), name, m.alt ? { alt } : {});
   return mediaDoc(m, String(doc.id));
 }
@@ -411,7 +411,7 @@ export async function readChoicesOf(
 ): Promise<BlogChoice[]> {
   const p = await connect(root, collections, where, secret, http);
   const c = p?.list.find((x) => x.slug === q.collection);
-  if (!p || !c || !p.list.some((x) => targets(x.fields, "relationship").includes(q.collection))) throw new Error(`Geen gekoppelde collectie ${q.collection}`);
+  if (!p || !c || !p.list.some((x) => targets(x.fields, "relationship").includes(q.collection))) throw new Error(`No linked collection ${q.collection}`);
   const ids = Array.isArray(q.ids) ? q.ids.filter(ref).slice(0, 100) : undefined;
   if (ids && !ids.length) return [];
   const title = (await describe(root, c)).title;
@@ -489,6 +489,6 @@ export async function contentDraftAnswer(
   const saved = await saveRecord(root, collections, "local", { collection: own.slug, id, base: input.base, values: input.values, asDraft: true }, secret, http);
   const changed = Object.keys(input.values).filter((k) => JSON.stringify(saved[k]) !== JSON.stringify(doc[k]));
   return changed.length
-    ? `Saved a draft of ${own.slug} ${line(id, 64)} (${changed.join(", ")}), updatedAt ${String(saved.updatedAt ?? "")}. Going live needs Publiceren on Rigora's Content screen.`
+    ? `Saved a draft of ${own.slug} ${line(id, 64)} (${changed.join(", ")}), updatedAt ${String(saved.updatedAt ?? "")}. Going live needs Publish on Rigora's Content screen.`
     : `Nothing changed in ${own.slug} ${line(id, 64)}.`;
 }

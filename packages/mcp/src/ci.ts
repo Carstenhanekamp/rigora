@@ -8,7 +8,7 @@ import { readSteps } from "./skills.ts";
 import { stepOfSkill } from "./skillText.ts";
 import { git } from "./verifyTask.ts";
 
-// The CI file (plan 0047): GitHub runs the project's own check scripts of Checken and Testen on every pull request.
+// The CI file (plan 0047): GitHub runs the project's own check scripts of Check and Test on every pull request.
 
 // GitHub only reads the repository's top folder. A project in a subfolder gets a file of its own there (decision 0079), so two apps never share one.
 export const ciPath = (folder: string) => [".github", "workflows", folder ? `rigora-${folder.replace(/[^\w.-]+/g, "-")}.yml` : "rigora.yml"];
@@ -17,6 +17,8 @@ async function repoOf(root: string): Promise<{ top: string; folder: string }> {
   return { top: folder ? join(await realpath(root), ...folder.split("/").map(() => "..")) : root, folder };
 }
 const MARK = "# Made by Rigora";
+const COMMENT = "# From the checks of the Check and Test steps in .claude/skills. Rigora rewrites this file; change the steps instead.";
+const OLD_COMMENT = "# From the checks of the Checken and Testen steps in .claude/skills. Rigora rewrites this file; change the steps instead."; // before plan 0064
 const SAFE = /^\w[\w:.-]*$/; // no leading dash (read as an option), no spaces or shell characters
 const q = JSON.stringify; // a JSON string is a valid double-quoted YAML scalar
 
@@ -48,7 +50,7 @@ export function ciYaml(i: CiInput): string {
   const steps = ["- uses: actions/checkout@v4", ...before, "- uses: actions/setup-node@v4", "  with:", ...node.map((l) => `    ${l}`), ...after, `- run: ${install}`, ...ciScripts(i).map((s) => `- run: ${q(`${i.pm} run ${s}`)}`)];
   return [
     MARK,
-    "# From the checks of the Checken and Testen steps in .claude/skills. Rigora rewrites this file; change the steps instead.",
+    COMMENT,
     `name: ${i.folder ? q(`rigora ${i.folder}`) : "rigora"}`,
     "",
     "on:",
@@ -69,7 +71,7 @@ export function ciYaml(i: CiInput): string {
   ].join("\n");
 }
 
-// The script checks of the active Checken and Testen steps, from the skills.
+// The script checks of the active Check and Test steps, from the skills.
 async function ciInput(root: string, branch: string, folder: string): Promise<CiInput> {
   const { steps } = await readSteps(root);
   const scripts = steps
@@ -89,21 +91,21 @@ export async function readCi(root: string, branch = "main"): Promise<WorkflowOve
   const yaml = ciScripts(input).length && !folder.includes("${{") ? ciYaml(input) : undefined;
   const path = ciPath(folder);
   const now = await readFile(join(top, ...path), "utf8").then((t) => t.replace(/\r\n/g, "\n"), () => undefined);
-  const state = now === undefined ? "missing" : now.split("\n")[0] !== MARK ? "foreign" : now === yaml ? "synced" : "differs";
+  const state = now === undefined ? "missing" : now.split("\n")[0] !== MARK ? "foreign" : now === yaml || now === yaml?.replace(COMMENT, OLD_COMMENT) ? "synced" : "differs";
   return { state, path: path.join("/"), ...(yaml ? { yaml } : {}) };
 }
 
 // Opslaan: only this one file, only when Rigora made it (or it is not there), and only the YAML the dialog showed. No commit (decision 0016).
 export async function writeCi(root: string, branch: string, shown: string): Promise<void> {
   const ci = await readCi(root, branch);
-  if (ci.state === "foreign") throw new Error(`${ci.path} is niet door Rigora gemaakt; Rigora overschrijft het niet`);
-  if (!ci.yaml) throw new Error("De stappen Checken en Testen hebben geen scripts uit package.json");
-  if (ci.yaml !== shown) throw new Error("De checks zijn intussen gewijzigd; open het CI-bestand opnieuw");
+  if (ci.state === "foreign") throw new Error(`${ci.path} was not made by Rigora; Rigora does not overwrite it`);
+  if (!ci.yaml) throw new Error("The Check and Test steps have no scripts from package.json");
+  if (ci.yaml !== shown) throw new Error("The CI file has changed in the meantime; open it again");
   const { top, folder } = await repoOf(root);
   // A cloned repo can ship .github or .github/workflows as a link: never write outside the repository.
-  for (const d of [".github", join(".github", "workflows")]) if ((await lstat(join(top, d)).catch(() => undefined))?.isSymbolicLink()) throw new Error(`${d} is een link; Rigora schrijft het CI-bestand niet`);
+  for (const d of [".github", join(".github", "workflows")]) if ((await lstat(join(top, d)).catch(() => undefined))?.isSymbolicLink()) throw new Error(`${d} is a link; Rigora does not write the CI file`);
   const file = join(top, ...ciPath(folder));
   await mkdir(dirname(file), { recursive: true });
-  if (!(await realpath(dirname(file))).startsWith((await realpath(top)) + sep)) throw new Error("Het CI-bestand valt buiten de repository");
+  if (!(await realpath(dirname(file))).startsWith((await realpath(top)) + sep)) throw new Error("The CI file is outside the repository");
   await writeText(file, ci.yaml);
 }

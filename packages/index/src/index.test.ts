@@ -163,7 +163,7 @@ describe("components", () => {
     expect(get("CtaButton")).toMatchObject({ duplicate: true, similar: [{ key: "components/Button.tsx#Button", reason: "name" }] });
     expect(list.filter((c) => c.screen).map((c) => c.usedIn[0]).sort()).toEqual(["/", "/docs/[...slug]", "/products/[slug]"]);
     // Button's only use passes a function, so its preview props come from its type.
-    expect(get("Button").example).toEqual({ props: { variant: "primary", children: "Tekst" }, from: "type" });
+    expect(get("Button").example).toEqual({ props: { variant: "primary", children: "Text" }, from: "type" });
     expect(get("CtaButton").example).toEqual({ props: { href: "href" }, from: "type" });
   });
 

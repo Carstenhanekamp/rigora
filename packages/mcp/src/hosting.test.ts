@@ -48,11 +48,11 @@ it("finds environments from GitHub deployments and checks readiness", async () =
   expect(prod.ready.map((r) => `${r.id}:${r.state}:${r.detail}`)).toEqual([
     "build:ok:next build",
     "node:ok:22 in .nvmrc",
-    "env:error:SMTP_HOST niet in .env.example",
+    "env:error:SMTP_HOST not in .env.example",
     "health:ok:/api/health: 200",
   ]);
-  expect(formatHosting(o).split("\n")[1]).toMatch(/^Productie: Vercel, main, live ebbaeac .*, 1 readiness points$/);
-  expect(formatHosting(o, "production")).toContain("FIX Env-variabelen 2 van 3: SMTP_HOST niet in .env.example");
+  expect(formatHosting(o).split("\n")[1]).toMatch(/^Production: Vercel, main, live ebbaeac .*, 1 readiness points$/);
+  expect(formatHosting(o, "production")).toContain("FIX Env variables 2 of 3: SMTP_HOST not in .env.example");
 });
 
 it("a production moved to a homeserver does not show the old Vercel deploy", async () => {
@@ -68,7 +68,7 @@ it("uses configured environments, checks the tunnel, and works without GitHub", 
   const root = project();
   await addEnvironment(root, { kind: "staging", target: "homeserver", branch: "staging", url: "https://staging.example.nl/" });
   await expect(addEnvironment(root, { kind: "staging", target: "homeserver", url: "ftp://x" })).rejects.toThrow("https://");
-  await expect(addEnvironment(root, { kind: "staging", target: "homeserver", branch: "a b" })).rejects.toThrow("branchnaam");
+  await expect(addEnvironment(root, { kind: "staging", target: "homeserver", branch: "a b" })).rejects.toThrow("Invalid branch name");
   const offline = async () => {
     throw new Error("gh: not logged in");
   };
@@ -80,7 +80,7 @@ it("uses configured environments, checks the tunnel, and works without GitHub", 
   // A hand-edited, broken address does not break the screen.
   writeFileSync(join(root, ".rigora", "config.json"), JSON.stringify({ environments: [{ kind: "staging", target: "vps", url: "https://host:80a" }] }));
   o = await readHosting(root, "main", offline, async () => 200, async () => []);
-  expect(o.environments[0].ready.find((r) => r.id === "health")).toMatchObject({ state: "error", detail: "ongeldig adres: https://host:80a" });
+  expect(o.environments[0].ready.find((r) => r.id === "health")).toMatchObject({ state: "error", detail: "invalid address: https://host:80a" });
   await expect(addEnvironment(root, { kind: "staging", target: "vps", url: "https://[x" })).rejects.toThrow("https://");
   await removeEnvironment(root, "staging");
   o = await readHosting(root, "main", offline, async () => 200, async () => []);
@@ -113,15 +113,15 @@ const config = (root: string) => JSON.parse(readFileSync(join(root, ".rigora", "
 it("keeps a move as a checklist: start, mark, finish only when every step is klaar, stop", async () => {
   const root = project();
   await addEnvironment(root, { kind: "production", target: "vercel", branch: "main", url: "https://voorbeeld.nl" });
-  await expect(startMove(root, "vercel", { target: "vercel", url: "https://x.nl" }, "vercel")).rejects.toThrow("hetzelfde");
-  await expect(startMove(root, "amplify", { target: "vps", url: "https://x.nl" }, "vercel")).rejects.toThrow("niet (meer) op dat doel");
+  await expect(startMove(root, "vercel", { target: "vercel", url: "https://x.nl" }, "vercel")).rejects.toThrow("the same as");
+  await expect(startMove(root, "amplify", { target: "vps", url: "https://x.nl" }, "vercel")).rejects.toThrow("does not run on that target (any more)");
   await expect(startMove(root, "vercel", { target: "vps", url: "ftp://x" }, "vercel")).rejects.toThrow("https://");
-  await expect(startMove(root, "vercel", { target: "vps", url: "http://nieuw.voorbeeld.nl" }, "vercel")).rejects.toThrow("alleen voor een IP-adres");
-  await expect(startMove(root, "vercel", { target: "vps", url: "https://admin:geheim@nieuw.voorbeeld.nl" }, "vercel")).rejects.toThrow("wachtwoord");
+  await expect(startMove(root, "vercel", { target: "vps", url: "http://nieuw.voorbeeld.nl" }, "vercel")).rejects.toThrow("only for an IP address");
+  await expect(startMove(root, "vercel", { target: "vps", url: "https://admin:geheim@nieuw.voorbeeld.nl" }, "vercel")).rejects.toThrow("user name or password");
   await startMove(root, "vercel", { target: "vps", url: "https://nieuw.voorbeeld.nl/" }, "vercel", 1000);
-  await expect(startMove(root, "vercel", { target: "homeserver", url: "https://y.nl" }, "vercel")).rejects.toThrow("al een verhuizing");
+  await expect(startMove(root, "vercel", { target: "homeserver", url: "https://y.nl" }, "vercel")).rejects.toThrow("A move is already running");
   expect(await readMove(root)).toEqual({ from: "vercel", to: { target: "vps", url: "https://nieuw.voorbeeld.nl" }, started: 1000, done: [] });
-  await expect(markMoveStep(root, "ready", true)).rejects.toThrow("afgevinkt");
+  await expect(markMoveStep(root, "ready", true)).rejects.toThrow("cannot be ticked off");
   await markMoveStep(root, "data", true);
   await markMoveStep(root, "data", true);
   expect((await readMove(root))!.done).toEqual(["data"]);
@@ -131,7 +131,7 @@ it("keeps a move as a checklist: start, mark, finish only when every step is kla
   expect(o.move!.steps.map((s) => `${s.id}:${s.state}`)).toEqual(["ready:open", "parallel:open", "data:klaar", "dns:open", "old:open"]);
   expect(formatHosting(o).split("\n").at(-1)).toBe("Move: Vercel → VPS, step 1 of 5 (readiness check on the new target)");
   for (const step of ["parallel", "dns", "old"] as const) await markMoveStep(root, step, true);
-  await expect(finishMove(root, o)).rejects.toThrow("Nog niet alle stappen");
+  await expect(finishMove(root, o)).rejects.toThrow("Not all steps are done yet");
 
   // Once the new target passes, the user finishes: production moves to the new target and keeps its branch and domain, the move is gone.
   writeFileSync(join(root, ".env.example"), "DATABASE_URI=\nPAYLOAD_SECRET=\nSMTP_HOST=\n");

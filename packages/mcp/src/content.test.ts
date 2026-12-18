@@ -110,7 +110,7 @@ it("counts without a login only for MCP, and marks collections it cannot read", 
 it("says when the dev server is off or there is no Payload", async () => {
   expect(await readContent(project(), collections, "local", secret, fakePayload("http://localhost:9999").http)).toEqual({ state: "offline", url: "http://localhost:3005" });
   expect(await readContent(project(), [], "local", secret)).toEqual({ state: "none" });
-  await expect(readContent(project(), collections, "production", secret)).rejects.toThrow("Geen productie-adres");
+  await expect(readContent(project(), collections, "production", secret)).rejects.toThrow("No production address");
 });
 
 it("sends a login to a hosted Payload only after it lists every collection of the project", async () => {
@@ -118,7 +118,7 @@ it("sends a login to a hosted Payload only after it lists every collection of th
   const { http, calls } = fakePayload("https://www.example.com");
   expect(await readContent(root, collections, "production", secret, http)).toMatchObject({ state: "ready", url: "https://www.example.com" });
   const strange: Http = async (url, init) => (new URL(url).pathname === "/api/access" ? new Response(JSON.stringify({ collections: { customers: { fields: {} } } }), { status: 200 }) : http(url, init));
-  await expect(readContent(root, collections, "production", secret, strange)).rejects.toThrow("(geen collectie pages)");
+  await expect(readContent(root, collections, "production", secret, strange)).rejects.toThrow("(no collection pages)");
   expect(calls.filter((c) => c.url.endsWith("/api/users/login"))).toHaveLength(1); // only the first, trusted server got it
 });
 
@@ -133,7 +133,7 @@ it("reads one page of 50 with only the shown fields, and searches the title fiel
   expect(lines).toEqual(['customers: 312 records matching "bakker", 51–51 (page 2 of 7), newest first. Fields: id, email, name, invoices, kind, updatedAt.', "7 · info@bakkerij.example · Bakkerij · 14 ·  · 2026-12-01", "Next: page 3."]);
   // A whole record: only the fields from the index, never others Payload sends (here a hash).
   expect(await readRecord(root, collections, "local", { collection: "customers", id: "7" }, secret, http)).not.toHaveProperty("hash");
-  await expect(readRecords(root, collections, "local", { collection: "settings" }, secret, http)).rejects.toThrow("settings is een global: die heeft geen lijst");
+  await expect(readRecords(root, collections, "local", { collection: "settings" }, secret, http)).rejects.toThrow("settings is a global: it has no list");
 });
 
 it("reads five sample rows without hidden fields, never of an auth collection, only at the login's address", async () => {
@@ -148,9 +148,9 @@ it("reads five sample rows without hidden fields, never of an auth collection, o
   expect(q.get("limit")).toBe("5");
   expect([...q.keys()].filter((k) => k.startsWith("select["))).toEqual(["select[email]", "select[name]", "select[invoices]", "select[kind]", "select[updatedAt]", "select[_status]"]);
   const before = calls.length;
-  await expect(readSample(root, own, "local", "users", secret, http)).rejects.toThrow("login-collectie");
-  await expect(readSample(root, [{ slug: "users", file: "u.ts", fields: [] }], "local", "users", secret, http)).rejects.toThrow("login-collectie");
-  await expect(readSample(root, own, { id: "production", url: "https://old.example.com" }, "customers", secret, http)).rejects.toThrow("adres van Payload is gewijzigd");
+  await expect(readSample(root, own, "local", "users", secret, http)).rejects.toThrow("login collection");
+  await expect(readSample(root, [{ slug: "users", file: "u.ts", fields: [] }], "local", "users", secret, http)).rejects.toThrow("login collection");
+  await expect(readSample(root, own, { id: "production", url: "https://old.example.com" }, "customers", secret, http)).rejects.toThrow("Payload address has changed");
   expect(calls.length).toBe(before); // nothing was asked, no login was sent
 });
 
@@ -158,8 +158,8 @@ it("saves only changed, editable fields, and nothing after someone else saved", 
   const root = project();
   const { http, calls } = fakePayload();
   const base = "2026-12-01T10:00:00.000Z";
-  await expect(saveRecord(root, collections, "local", { collection: "customers", id: "7", values: { hash: "x" }, base }, secret, http)).rejects.toThrow("kan hier niet worden bewerkt");
-  await expect(saveRecord(root, collections, "local", { collection: "customers", id: "7", values: { notes: "x" }, base: "2026-11-01T00:00:00.000Z" }, secret, http)).rejects.toThrow("intussen gewijzigd");
+  await expect(saveRecord(root, collections, "local", { collection: "customers", id: "7", values: { hash: "x" }, base }, secret, http)).rejects.toThrow("cannot be edited here");
+  await expect(saveRecord(root, collections, "local", { collection: "customers", id: "7", values: { notes: "x" }, base: "2026-11-01T00:00:00.000Z" }, secret, http)).rejects.toThrow("has changed");
   expect(calls.some((c) => c.method === "PATCH")).toBe(false);
 
   const saved = await saveRecord(root, collections, "local", { collection: "customers", id: "7", values: { notes: "Per maand", invoices: "15", name: "Bakkerij" }, base }, secret, http);
@@ -175,7 +175,7 @@ it("checks each value against its field type", () => {
   const f = (type: string, options?: string[]) => ({ name: "x", type, options });
   expect(cleanValue(f("number"), "12,5")).toBe(12.5);
   expect(cleanValue(f("number"), "")).toBe(null);
-  expect(() => cleanValue(f("number"), "twaalf")).toThrow("geen geldige waarde");
+  expect(() => cleanValue(f("number"), "twaalf")).toThrow("not a valid value");
   expect(() => cleanValue(f("checkbox"), "true")).toThrow();
   expect(() => cleanValue(f("select", ["a"]), "b")).toThrow();
   expect(cleanValue(f("text"), "")).toBe("");
@@ -193,11 +193,11 @@ it("picks title, columns and editable fields, and shows values in short lines", 
   expect(editable({ name: "tags", type: "select", list: true })).toBe(false);
   expect(humanize("vatNumber")).toBe("Vat number");
   expect(humanize("first_name")).toBe("First name");
-  expect(cellText({ name: "a", type: "checkbox" }, false)).toBe("Nee");
+  expect(cellText({ name: "a", type: "checkbox" }, false)).toBe("No");
   expect(cellText({ name: "a", type: "upload" }, 3)).toBe("#3");
   expect(cellText({ name: "a", type: "relationship" }, [{ relationTo: "x", value: 4 }, 5])).toBe("#4, #5");
   expect(cellText({ name: "a", type: "array" }, [{}, {}])).toBe("2 items");
-  expect(cellText({ name: "a", type: "richText" }, { root: {} })).toBe("Opgemaakte tekst");
+  expect(cellText({ name: "a", type: "richText" }, { root: {} })).toBe("Rich text");
 });
 
 it("edits dates in local days without moving them", () => {
@@ -218,7 +218,7 @@ it("sends a login only to the address it was given for, and only to public hoste
   ]);
   const { http, calls } = fakePayload("https://www.example.com");
   expect((await contentTargets(root)).map((t) => t.id)).toEqual(["local", "production"]); // an IP literal is no hosted Payload
-  await expect(readContent(root, collections, { id: "production", url: "https://old.example.com" }, secret, http)).rejects.toThrow("adres van Payload is gewijzigd");
+  await expect(readContent(root, collections, { id: "production", url: "https://old.example.com" }, secret, http)).rejects.toThrow("Payload address has changed");
   expect(calls).toEqual([]);
   expect(await readContent(root, collections, { id: "production", url: "https://www.example.com" }, secret, http)).toMatchObject({ state: "ready" });
   for (const host of ["localhost", "127.0.0.1", "192.168.1.2", "intranet", "nas.local", "x.internal", "app.localhost"]) expect(publicHost(host)).toBe(false);
@@ -244,9 +244,9 @@ it("refuses to save a record without updatedAt, and never edits read-only or hid
     const { updatedAt: _, ...doc } = (await r.json()) as Record<string, unknown>;
     return new Response(JSON.stringify(doc), { status: 200 });
   };
-  await expect(saveRecord(root, collections, "local", { collection: "customers", id: "7", values: { notes: "x" } }, secret, plain)).rejects.toThrow("geen wijzigingstijd");
+  await expect(saveRecord(root, collections, "local", { collection: "customers", id: "7", values: { notes: "x" } }, secret, plain)).rejects.toThrow("no change time");
   const locked: Collection[] = [{ slug: "customers", file: "x.ts", fields: [{ name: "code", type: "text", readOnly: true }, { name: "token", type: "text", hidden: true }, { name: "name", type: "text" }] }, collections[1]];
-  await expect(saveRecord(root, locked, "local", { collection: "customers", id: "7", values: { code: "A" }, base: "2026-12-01T10:00:00.000Z" }, secret, http)).rejects.toThrow("kan hier niet worden bewerkt");
+  await expect(saveRecord(root, locked, "local", { collection: "customers", id: "7", values: { code: "A" }, base: "2026-12-01T10:00:00.000Z" }, secret, http)).rejects.toThrow("cannot be edited here");
   const content = await readContent(root, locked, "local", secret, http);
   if (content.state !== "ready") throw new Error(content.state);
   expect(content.collections[0].fields.map((f) => f.name)).toEqual(["code", "name"]); // hidden fields are not shown at all
@@ -274,7 +274,7 @@ it("finds the live Payload on the project's domains without a login, and connect
   expect(await findLive(root, collections, web(both, "https://evil.example/api/access"))).toBeUndefined(); // a redirect to another domain
   expect(await findLive(root, [collections[2]], web(both))).toBeUndefined(); // only globals
 
-  await expect(linkLive(root, collections, "https://evil.example", web(both))).rejects.toThrow("niet meer gevonden");
+  await expect(linkLive(root, collections, "https://evil.example", web(both))).rejects.toThrow("no longer found");
   expect(await linkLive(root, collections, "https://www.example.com", web(both))).toEqual([
     { id: "local", url: "http://localhost:3005" },
     { id: "production", url: "https://www.example.com" },

@@ -87,32 +87,32 @@ export function parseAnswer(provider: AiProvider, body: Json): { text: string; h
   return { text, hosts: results.filter((r, i) => refs.has(byId ? r.id : i + 1)).map((r) => hostOf(r.url)) };
 }
 
-// Short Dutch errors for a cell; never the key, the URL or the provider's own message (which may quote the key).
+// Short errors for a cell; never the key, the URL or the provider's own message (which may quote the key).
 const statusError = (s: number) =>
-  s === 401 || s === 403 ? "Sleutel geweigerd" : s === 429 ? "Limiet of tegoed bereikt" : s >= 300 && s < 400 ? "Stuurt door; niet gevolgd" : s >= 500 ? `Dienst gaf fout ${s}` : `Verzoek geweigerd (${s})`;
+  s === 401 || s === 403 ? "Key refused" : s === 429 ? "Limit or credit reached" : s >= 300 && s < 400 ? "Redirects; not followed" : s >= 500 ? `Service returned error ${s}` : `Request refused (${s})`;
 
 export async function askAi(provider: AiProvider, key: string, question: string, http: AiFetch = fetch): Promise<{ text: string; hosts: string[] }> {
   const r = REQUESTS[provider](key, question);
   // No redirects: the key only goes to the provider's own address.
   const res = await http(r.url, { method: "POST", headers: { ...r.headers, "content-type": "application/json" }, body: JSON.stringify(r.body), redirect: "manual", signal: AbortSignal.timeout(TIMEOUT) }).catch((e: Error) => {
-    throw new Error(e.name === "TimeoutError" || e.name === "AbortError" ? "Geen antwoord binnen 60 s" : "Niet bereikbaar");
+    throw new Error(e.name === "TimeoutError" || e.name === "AbortError" ? "No answer within 60 s" : "Not reachable");
   });
   if (!res.ok) {
     await res.body?.cancel().catch(() => {});
     throw new Error(statusError(res.status));
   }
   const text = await readCapped(res, MAX_BODY + 1).catch(() => {
-    throw new Error("Geen antwoord binnen 60 s");
+    throw new Error("No answer within 60 s");
   });
-  if (text.length > MAX_BODY) throw new Error("Antwoord te groot");
+  if (text.length > MAX_BODY) throw new Error("Answer too large");
   let body: Json;
   try {
     body = JSON.parse(text);
   } catch {
-    throw new Error("Onleesbaar antwoord");
+    throw new Error("Unreadable answer");
   }
   // A long search turn can pause; continuing would cost a second request, so the cell says so instead.
-  if (provider === "anthropic" && body?.stop_reason === "pause_turn") throw new Error("Antwoord onderbroken; probeer opnieuw");
+  if (provider === "anthropic" && body?.stop_reason === "pause_turn") throw new Error("Answer interrupted; try again");
   return parseAnswer(provider, body && typeof body === "object" ? body : {});
 }
 

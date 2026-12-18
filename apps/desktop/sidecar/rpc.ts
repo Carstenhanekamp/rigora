@@ -127,7 +127,7 @@ function projectRoot(): string {
   return root;
 }
 const blogCollections = () => {
-  if (!index) throw new Error("De index is nog niet klaar");
+  if (!index) throw new Error("The index is not ready yet");
   return index.structure().collections;
 };
 // The target and the address the UI's login belongs to; content.ts refuses when the address changed since.
@@ -173,7 +173,7 @@ const methods: Record<string, Handler> = {
         if (failed) notify("activity.failed", failed); // first, so a page knows why its action ended
         notify("activity.changed", activityOf(dir));
       });
-      onScan((dir, s) => begin(dir, { id: `scan:${s}`, label: `${sourceName[s]}-scan`, page: "security" }));
+      onScan((dir, s) => begin(dir, { id: `scan:${s}`, label: `${sourceName[s]} scan`, page: "security" }));
       restartNotices(notify);
       void pickUpTasks(project.path).catch(() => {}); // tasks sent before the app was closed (plan 0033)
     } // else a newer open won the race
@@ -217,7 +217,7 @@ const methods: Record<string, Handler> = {
     const branch = String(params?.branch ?? "");
     if (!branch) throw new Error("No branch");
     const log = await readCiLog(projectRoot(), branch).catch((error: Error & { stderr?: string }) => {
-      throw new Error(error instanceof GhMissing ? "GitHub CLI (gh) niet gevonden" : /auth|login/i.test(error.stderr ?? "") ? "Niet ingelogd bij gh" : "Het log kon niet worden gelezen");
+      throw new Error(error instanceof GhMissing ? "GitHub CLI (gh) not found" : /auth|login/i.test(error.stderr ?? "") ? "Not signed in to gh" : "The log could not be read");
     });
     return log ?? null;
   },
@@ -273,7 +273,7 @@ const methods: Record<string, Handler> = {
   "git.branch": async (params) => {
     const dir = projectRoot();
     const local = await readGit(dir);
-    if (!local) throw new Error("Geen Git-repository");
+    if (!local) throw new Error("Not a Git repository");
     await createBranch(dir, String(params?.name ?? "").trim(), local.defaultBranch);
     gh.clear();
     return true;
@@ -294,7 +294,7 @@ const methods: Record<string, Handler> = {
     const { item, text } = await memoryItem(dir, params?.id);
     if (item.kind === "inbox") throw new Error("Notes in the inbox are Claude Code's; move them to AGENTS.md instead");
     if (typeof params?.text !== "string" || typeof params?.base !== "string") throw new Error("No text");
-    if (text !== params.base) throw new Error("Het bestand is intussen gewijzigd. Kopieer je wijziging, kies Herstellen en voeg hem opnieuw toe.");
+    if (text !== params.base) throw new Error("The file has changed in the meantime. Copy your change, choose Revert and add it again.");
     await writeText(fileOf(dir, item), params.text);
     return listed(dir);
   },
@@ -446,15 +446,15 @@ const methods: Record<string, Handler> = {
   // with { key } from the keychain when the user set one in Instellingen (plan 0027).
   "findability.check": async (params) => {
     const dir = projectRoot();
-    if (!index) throw new Error("De index is nog niet klaar");
+    if (!index) throw new Error("The index is not ready yet");
     const key = typeof params?.key === "string" && params.key ? params.key : undefined;
     return refreshFindability(dir, index.structure().routes, liveWeb(undefined, key), params?.speed === true, typeof params?.site === "string" ? params.site : undefined);
   },
   // Bing (decision 0030): the UI reads the key from the keychain and sends it with each call; an hour cached per site.
   "bing.get": async (params) => {
     const site = typeof params?.site === "string" && URL.canParse(params.site) ? new URL(params.site) : undefined;
-    if (!site || !/^https?:$/.test(site.protocol)) throw new Error("Geen adres van een site");
-    if (typeof params?.key !== "string" || !params.key.trim()) throw new Error("Geen Bing-sleutel");
+    if (!site || !/^https?:$/.test(site.protocol)) throw new Error("Not the address of a site");
+    if (typeof params?.key !== "string" || !params.key.trim()) throw new Error("No Bing key");
     return readBing(site.origin, params.key.trim());
   },
   // Instellingen: one cheap request with the key; the UI stores it in the keychain only after this answers.
@@ -488,7 +488,7 @@ const methods: Record<string, Handler> = {
     const dir = projectRoot();
     const steps = params?.steps;
     const changed = params?.changed;
-    if (!Array.isArray(steps) || !Array.isArray(changed)) throw new Error("Ongeldige stappen");
+    if (!Array.isArray(steps) || !Array.isArray(changed)) throw new Error("Invalid steps");
     await saveSteps(dir, steps as WorkflowStep[], changed.map(String));
     await syncAgents(dir);
     return readSteps(dir);
@@ -497,7 +497,7 @@ const methods: Record<string, Handler> = {
   // Plan 0032: installs one scanner into Rigora's tools folder, on the user's click.
   "security.install": async (params) => {
     const scanner = String(params?.scanner ?? "");
-    if (!(SCANNERS as string[]).includes(scanner)) throw new Error(`Onbekende scanner: ${scanner}`);
+    if (!(SCANNERS as string[]).includes(scanner)) throw new Error(`Unknown scanner: ${scanner}`);
     await installScanner(scanner as Scanner);
     const dir = projectRoot();
     return { ...(await readSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };

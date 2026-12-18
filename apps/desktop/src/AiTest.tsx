@@ -26,8 +26,8 @@ const answered = (run?: AiTestRun) => (run?.results ?? []).flatMap((r) => r.answ
 // Tile "Genoemd in antwoorden": share of the last test's answers that name the site.
 export function aiTile(run: AiTestRun | undefined, testing?: { done: number; total: number }) {
   const all = answered(run);
-  const sub = testing ? `testen… ${testing.done} van ${testing.total}` : run && all.length ? `${run.providers.length} ${run.providers.length === 1 ? "model" : "modellen"} · ${ago(run.checkedAt)}` : "nog niet getest";
-  return { label: "Genoemd in antwoorden", value: all.length ? `${all.filter((a) => a.mentioned).length} van ${all.length}` : "–", sub };
+  const sub = testing ? `testing… ${testing.done} of ${testing.total}` : run && all.length ? `${run.providers.length} ${run.providers.length === 1 ? "model" : "models"} · ${ago(run.checkedAt)}` : "not tested yet";
+  return { label: "Mentioned in answers", value: all.length ? `${all.filter((a) => a.mentioned).length} of ${all.length}` : "–", sub };
 }
 
 function Cell({ a }: { a?: AiAnswer }) {
@@ -38,7 +38,7 @@ function Cell({ a }: { a?: AiAnswer }) {
         {a.error}
       </span>
     );
-  return a.cited ? <Badge tone="live">Geciteerd</Badge> : a.mentioned ? <Badge tone="live">Genoemd</Badge> : <Badge>Niet</Badge>;
+  return a.cited ? <Badge tone="live">Cited</Badge> : a.mentioned ? <Badge tone="live">Mentioned</Badge> : <Badge>No</Badge>;
 }
 
 function QuestionInput({ id, initial = "", label, busy, onSave, onCancel }: { id: string; initial?: string; label: string; busy: boolean; onSave: (q: string) => void; onCancel?: () => void }) {
@@ -60,7 +60,7 @@ function QuestionInput({ id, initial = "", label, busy, onSave, onCancel }: { id
         disabled={busy}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && onCancel?.()}
-        placeholder="Wat is de beste … in …?"
+        placeholder="What is the best … in …?"
         className="h-(--size-button) min-w-0 flex-1 rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4 disabled:bg-surface"
       />
       <Button type="submit" isDisabled={busy || !value.trim()}>
@@ -68,7 +68,7 @@ function QuestionInput({ id, initial = "", label, busy, onSave, onCancel }: { id
       </Button>
       {onCancel && (
         <Button variant="ghost" isDisabled={busy} onPress={onCancel}>
-          Annuleren
+          Cancel
         </Button>
       )}
     </form>
@@ -107,10 +107,10 @@ export function AiQuestions({ d, keys, usage, failed, onSaved, onNavigate }: { d
 
   if (keys && !keys.length)
     return (
-      <Card title="Testvragen">
-        <PanelState title="Geen AI-modellen ingesteld" text="De AI-modellen en hun API-sleutels stel je in bij Instellingen. Daarna stel je hier testvragen aan ChatGPT, Gemini, Perplexity en Claude.">
+      <Card title="Test questions">
+        <PanelState title="No AI models set up" text="You set up the AI models and their API keys in Settings. Then you ask test questions to ChatGPT, Gemini, Perplexity and Claude here.">
           <Button variant="primary" onPress={() => onNavigate("settings")}>
-            Naar Instellingen
+            Go to Settings
           </Button>
         </PanelState>
       </Card>
@@ -119,21 +119,21 @@ export function AiQuestions({ d, keys, usage, failed, onSaved, onNavigate }: { d
   const cur = questions.includes(sel ?? "") ? sel! : questions[0];
   const answers = run?.results.find((r) => r.question === cur)?.answers ?? [];
   const full = questions.length >= MAX_QUESTIONS;
-  const add = adding && <QuestionInput id="question-add" label="Toevoegen" busy={busy} onSave={(q) => save([...questions, q], q)} onCancel={() => setAdding(false)} />;
+  const add = adding && <QuestionInput id="question-add" label="Add" busy={busy} onSave={(q) => save([...questions, q], q)} onCancel={() => setAdding(false)} />;
   const alert = (problem || failed) && <ErrorLine>{problem ?? failed}</ErrorLine>;
 
   if (!questions.length)
     return (
-      <Card title="Testvragen">
+      <Card title="Test questions">
         {adding ? (
           <div className="flex flex-col gap-2 p-4">
             {add}
             {alert}
           </div>
         ) : (
-          <PanelState title="Nog geen testvragen" text="Een testvraag is wat een klant aan een AI-assistent zou vragen. Rigora kijkt of het antwoord je site noemt of als bron geeft.">
+          <PanelState title="No test questions yet" text="A test question is what a customer would ask an AI assistant. Rigora checks whether the answer names your site or gives it as a source.">
             <Button variant="primary" onPress={() => setAdding(true)}>
-              Testvraag toevoegen
+              Add test question
             </Button>
           </PanelState>
         )}
@@ -144,10 +144,10 @@ export function AiQuestions({ d, keys, usage, failed, onSaved, onNavigate }: { d
     <div className="flex flex-wrap items-start gap-3">
       <div className="min-w-0 flex-[999_1_480px]">
         <Card
-          title="Testvragen"
+          title="Test questions"
           detail={
             <Button variant="ghost" isDisabled={full || busy} onPress={() => setAdding(true)}>
-              {full ? `Hoogstens ${MAX_QUESTIONS}` : "Testvraag toevoegen"}
+              {full ? `At most ${MAX_QUESTIONS}` : "Add test question"}
             </Button>
           }
         >
@@ -156,12 +156,12 @@ export function AiQuestions({ d, keys, usage, failed, onSaved, onNavigate }: { d
               <thead>
                 <tr className="text-(length:--text-sm) text-fg-2">
                   <th scope="col" className="px-4 py-2 font-medium">
-                    Vraag
+                    Question
                   </th>
                   {AI_PROVIDERS.map((p) => (
                     <th key={p} scope="col" className="w-[13%] px-2 py-2 font-medium">
                       {providerName[p]}
-                      {keys && !keys.includes(p) && <span className="block font-normal text-fg-3">Niet ingesteld</span>}
+                      {keys && !keys.includes(p) && <span className="block font-normal text-fg-3">Not set up</span>}
                     </th>
                   ))}
                 </tr>
@@ -191,12 +191,12 @@ export function AiQuestions({ d, keys, usage, failed, onSaved, onNavigate }: { d
           {usage && (
             <div className="flex min-h-10 items-center gap-2 border-t border-line px-4 py-1 text-(length:--text-sm) text-fg-2 tabular-nums">
               <span className="min-w-0 flex-1">
-                {usage.cost === 1 ? "1 verzoek" : `${usage.cost} verzoeken`} per test · {usage.used} van {usage.limit} gebruikt deze maand
-                {overLimit(usage) && <span className="text-warning-fg"> · past niet in je maandlimiet</span>}
+                {usage.cost === 1 ? "1 request" : `${usage.cost} requests`} per test · {usage.used} of {usage.limit} used this month
+                {overLimit(usage) && <span className="text-warning-fg"> · does not fit your monthly limit</span>}
               </span>
               {overLimit(usage) && (
                 <Button variant="ghost" onPress={() => onNavigate("settings")}>
-                  Limiet aanpassen
+                  Change limit
                 </Button>
               )}
             </div>
@@ -211,15 +211,15 @@ export function AiQuestions({ d, keys, usage, failed, onSaved, onNavigate }: { d
       </div>
       <div className="min-w-0 flex-[1_1_300px]">
         <Card
-          title="Vraag"
+          title="Question"
           detail={
             !editing && (
               <span className="flex gap-1">
                 <Button variant="ghost" isDisabled={busy} onPress={() => setEditing(true)}>
-                  Bewerken
+                  Edit
                 </Button>
                 <Button variant="ghost" isDisabled={busy} onPress={() => save(questions.filter((q) => q !== cur))}>
-                  Verwijderen
+                  Delete
                 </Button>
               </span>
             )
@@ -227,7 +227,7 @@ export function AiQuestions({ d, keys, usage, failed, onSaved, onNavigate }: { d
         >
           <div className="border-b border-line px-4 py-3">
             {editing ? (
-              <QuestionInput key={cur} id="question-edit" initial={cur} label="Opslaan" busy={busy} onSave={(q) => save(questions.map((x) => (x === cur ? q : x)), q)} onCancel={() => setEditing(false)} />
+              <QuestionInput key={cur} id="question-edit" initial={cur} label="Save" busy={busy} onSave={(q) => save(questions.map((x) => (x === cur ? q : x)), q)} onCancel={() => setEditing(false)} />
             ) : (
               <p className="m-0 font-medium">{cur}</p>
             )}
@@ -245,17 +245,17 @@ export function AiQuestions({ d, keys, usage, failed, onSaved, onNavigate }: { d
                   {!a.error && (
                     <>
                       <div className="mt-0.5 text-(length:--text-sm) text-fg-2">
-                        {a.mentioned ? "Noemt je site" : "Noemt je site niet"} · {a.cited ? "geeft je site als bron" : "niet als bron"}
+                        {a.mentioned ? "Names your site" : "Does not name your site"} · {a.cited ? "gives your site as a source" : "not as a source"}
                       </div>
                       {!!a.others?.length && (
                         <div className="mt-0.5 truncate text-(length:--text-sm) text-fg-2">
-                          Ook: <span className={mono}>{a.others.join(", ")}</span>
+                          Also: <span className={mono}>{a.others.join(", ")}</span>
                         </div>
                       )}
                       {a.text && (
                         <>
                           <Button variant="ghost" className="-ml-3 mt-1" aria-expanded={open === a.provider} onPress={() => setOpen(open === a.provider ? undefined : a.provider)}>
-                            {open === a.provider ? "Antwoord verbergen" : "Antwoord bekijken"}
+                            {open === a.provider ? "Hide answer" : "View answer"}
                           </Button>
                           {open === a.provider && <p className="m-0 mt-1 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-(--radius-sm) bg-surface px-3 py-2 text-(length:--text-sm)">{a.text}</p>}
                         </>
@@ -266,7 +266,7 @@ export function AiQuestions({ d, keys, usage, failed, onSaved, onNavigate }: { d
               ))}
             </ul>
           ) : (
-            <p className="m-0 px-4 py-3 text-(length:--text-sm) text-fg-2">Nog niet getest. Klik op Nu testen.</p>
+            <p className="m-0 px-4 py-3 text-(length:--text-sm) text-fg-2">Not tested yet. Click Test now.</p>
           )}
         </Card>
       </div>

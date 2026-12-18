@@ -88,7 +88,7 @@ it("marks the PR ready only after install, lint, typecheck, test and build pass"
 
 it("keeps a draft with what is open when a check fails, and checks again on a click", async () => {
   const { root, id, task, gh } = await run({ new: ["typecheck"] });
-  expect(task).toMatchObject({ state: "draft", note: "typecheck faalt (src/a.ts:12)" });
+  expect(task).toMatchObject({ state: "draft", note: "typecheck fails (src/a.ts:12)" });
   expect(gh).toEqual([["pr", "ready", `rigora/${id}`, "--undo"]]);
   expect(existsSync(worktreeOf(root, id))).toBe(true); // the user goes on in this folder
   expect(existsSync(`${worktreeOf(root, id)}-check`)).toBe(false);
@@ -108,18 +108,18 @@ it("does not hold the PR back for a check that failed before the task too, but n
 });
 
 it("stays a draft when nothing can be proven", async () => {
-  expect((await run({ new: ["install"] })).task).toMatchObject({ state: "draft", note: expect.stringMatching(/^installeren lukte niet/) });
+  expect((await run({ new: ["install"] })).task).toMatchObject({ state: "draft", note: expect.stringMatching(/^installing did not work/) });
   expect((await run({ new: ["build"], base: ["install"] })).task).toMatchObject({ state: "draft" }); // cannot tell if it failed before
-  expect((await run({}, undefined, "{}")).task).toMatchObject({ state: "draft", note: expect.stringMatching(/^geen lint/) });
+  expect((await run({}, undefined, "{}")).task).toMatchObject({ state: "draft", note: expect.stringMatching(/^no lint/) });
   const only = JSON.stringify({ scripts: { test: "x" } });
-  expect((await run({ new: ["test"], base: ["test"] }, undefined, only)).task).toMatchObject({ state: "draft", note: expect.stringMatching(/ook niet vóór/) });
+  expect((await run({ new: ["test"], base: ["test"] }, undefined, only)).task).toMatchObject({ state: "draft", note: expect.stringMatching(/not even before/) });
 });
 
 it("sees work that is not committed or not on GitHub", async () => {
-  expect((await run({}, (cwd) => writeFileSync(join(cwd, "los.txt"), "x"))).task).toMatchObject({ state: "draft", note: "niet gecommit: los.txt" });
+  expect((await run({}, (cwd) => writeFileSync(join(cwd, "los.txt"), "x"))).task).toMatchObject({ state: "draft", note: "not committed: los.txt" });
   expect((await run({}, (cwd) => writeFileSync(join(cwd, "next-env.d.ts"), "x"))).task.state).toBe("pr"); // Next writes it by itself
   const ahead = (cwd: string) => void git(cwd, "commit", "-q", "--allow-empty", "-m", "later");
-  expect((await run({}, ahead)).task).toMatchObject({ state: "draft", note: expect.stringMatching(/GitHub is anders/) });
+  expect((await run({}, ahead)).task).toMatchObject({ state: "draft", note: expect.stringMatching(/branch on GitHub differs/) });
 });
 
 it("says so when the PR cannot be marked ready", async () => {
@@ -127,7 +127,7 @@ it("says so when the PR cannot be marked ready", async () => {
   const { id } = await addTask(root, "Fix", "Los het op.");
   const end = ended(root, id);
   await startTask(root, id, { ...tools().deps, spawn: claude(root, id), gh: () => Promise.reject(new Error("geen verbinding")) });
-  expect(await end).toMatchObject({ state: "draft", note: expect.stringMatching(/checks zijn groen.*geen verbinding/) });
+  expect(await end).toMatchObject({ state: "draft", note: expect.stringMatching(/checks are green.*geen verbinding/) });
 });
 
 it("stops with Stoppen, and starts the checks again after the app was closed", async () => {
@@ -189,7 +189,7 @@ it("does not check a task the user's own client finished", async () => {
   const root = project();
   const { id } = await addTask(root, "Fix", "Los het op.");
   await startTask(root, id, { ...tools().deps, spawn: () => ({ kill: () => {}, done: Promise.resolve({ code: 1, output: "Not logged in" }) }) });
-  for (let i = 0; i < 4000 && !(await readTasks(root))[0].note?.includes("inlogt"); i++) await new Promise((r) => setTimeout(r, 25));
+  for (let i = 0; i < 4000 && !(await readTasks(root))[0].note?.includes("sign in"); i++) await new Promise((r) => setTimeout(r, 25));
   await reportTask(root, id, { start: true }, "codex");
   expect((await reportTask(root, id, { done: true })).task.state).toBe("done");
 });
@@ -205,7 +205,7 @@ it("does not mark ready what was pushed during the checks, and keeps edits made 
   });
   let end = ended(root, id);
   await startTask(root, id, { ...pushes.deps, spawn: claude(root, id) });
-  expect(await end).toMatchObject({ state: "draft", note: expect.stringMatching(/tijdens de checks/) });
+  expect(await end).toMatchObject({ state: "draft", note: expect.stringMatching(/during the checks/) });
   expect(pushes.gh).toEqual([["pr", "ready", `rigora/${id}`, "--undo"]]);
 
   const b = await addTask(root, "Nog een", "Doe dit.");
@@ -295,7 +295,7 @@ it("compares with the old commit without build output of the new one", async () 
     return { code: args.at(-1) === "typecheck" && wrong ? 1 : 0, output: "" };
   };
   await startTask(root, id, { ...tools().deps, pkg, spawn: claude(root, id) });
-  expect(await end).toMatchObject({ state: "draft", note: "typecheck faalt" });
+  expect(await end).toMatchObject({ state: "draft", note: "typecheck fails" });
 });
 
 it("checks again right after Klaar voor review, while the folder is still being removed, and ends a merged PR", async () => {

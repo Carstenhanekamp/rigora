@@ -50,7 +50,7 @@ export const onScan = (listener: typeof started) => void (started = listener);
 export async function scanSecurity(root: string, exec?: Exec, paths: Partial<Record<Scanner, string | undefined>> = {}): Promise<SecurityOverview> {
   const startedAt = Date.now(); // a lockfile that changes during the scan is newer than the scan
   const bins = SCANNERS.map((s) => [s, s in paths ? paths[s] : scannerPath(s)] as const).filter(([, bin]) => bin);
-  if (!bins.length) throw new Error("Geen scanner geïnstalleerd. Installeer Semgrep CE, Gitleaks of OSV-Scanner en scan opnieuw.");
+  if (!bins.length) throw new Error("No scanner installed. Install Semgrep CE, Gitleaks or OSV-Scanner and scan again.");
   await Promise.all(
     bins.map(async ([s, bin]) => {
       const end = started(root, s);

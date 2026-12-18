@@ -2,7 +2,7 @@ import type { ComponentInfo, Project, SimilarComponent } from "@rigora/protocol"
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useState } from "react";
 import { openFile } from "./editor.ts";
-import { LivePreview, PreviewDetails } from "./Preview.tsx";
+import { LivePreview, PreviewDetails, usePreviewProgress } from "./Preview.tsx";
 import { LivePage } from "./LivePage.tsx";
 
 export type ComponentsLoad = { state: "loading" } | { state: "ready"; components: ComponentInfo[] } | { state: "error"; message: string };
@@ -45,10 +45,12 @@ export function ComponentsPage({
     .filter((c) => kind === "all" || (kind === "screens") === c.screen)
     .sort((a, b) => b.usedIn.length - a.usedIn.length || a.name.localeCompare(b.name));
   const current = shown.find((c) => keyOf(c) === selected) ?? shown[0];
+  const previews = usePreviewProgress(shown);
+  const loading = previews.done < previews.total ? ` · previews ${previews.done} of ${previews.total}` : "";
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Components"]} detail={load.state === "ready" ? `${count(all.length - screens, "component", "components")} · ${count(screens, "screen", "screens")}` : undefined}>
+      <TopBar crumbs={[project.name, "Components"]} detail={load.state === "ready" ? `${count(all.length - screens, "component", "components")} · ${count(screens, "screen", "screens")}${loading}` : undefined}>
         {all.length > 0 && (
           <Segmented
             label="Type"

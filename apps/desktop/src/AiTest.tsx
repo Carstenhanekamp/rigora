@@ -1,10 +1,11 @@
-import type { AiAnswer, AiProvider, AiTestRun, FindabilityOverview } from "@rigora/protocol";
+import type { AiAnswer, AiProvider, AiTestRun, FindabilityOverview, FindPage } from "@rigora/protocol";
 import { Badge, Button, ErrorLine, PanelState } from "@rigora/ui";
 import { useEffect, useState, type FormEvent } from "react";
-import { Card } from "./Findability.tsx";
+import { Card, questionPrompt, type ToClaude } from "./Findability.tsx";
 import { ago } from "./Git.tsx";
 import { readKey } from "./keys.ts";
 import { call } from "./sidecar.ts";
+import { SendButton, TaskChip, taskOf } from "./Tasks.tsx";
 
 // Board VindAI, Testvragen (decision 0031): the site's questions asked to AI models with the user's own keys, only on a click.
 
@@ -79,7 +80,7 @@ function QuestionInput({ id, initial = "", label, busy, onSave, onCancel }: { id
 export type AiUsage = { cost: number; used: number; limit: number };
 export const overLimit = (u: AiUsage) => u.used + u.cost > u.limit;
 
-export function AiQuestions({ d, keys, usage, failed, onSaved, onNavigate }: { d: FindabilityOverview; keys?: AiProvider[]; usage?: AiUsage; failed?: string; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
+export function AiQuestions({ d, pages, claude, keys, usage, failed, onSaved, onNavigate }: { d: FindabilityOverview; pages: FindPage[]; claude: ToClaude; keys?: AiProvider[]; usage?: AiUsage; failed?: string; onSaved: (d: FindabilityOverview) => void; onNavigate: (page: string) => void }) {
   const questions = d.questions ?? [];
   const run = d.aitest;
   const [sel, setSel] = useState<string>();
@@ -119,6 +120,11 @@ export function AiQuestions({ d, keys, usage, failed, onSaved, onNavigate }: { d
   const cur = questions.includes(sel ?? "") ? sel! : questions[0];
   const answers = run?.results.find((r) => r.question === cur)?.answers ?? [];
   const full = questions.length >= MAX_QUESTIONS;
+  // No model named the site or gave it as a source: Claude makes the site answer the question (plan 0065).
+  const done = answers.filter((a) => !a.error);
+  const missed = done.length > 0 && done.every((a) => !a.mentioned && !a.cited);
+  const taskKey = `findability:aitest:${d.site}:${cur}`;
+  const task = taskOf(claude.tasks.load, taskKey);
   const add = adding && <QuestionInput id="question-add" label="Add" busy={busy} onSave={(q) => save([...questions, q], q)} onCancel={() => setAdding(false)} />;
   const alert = (problem || failed) && <ErrorLine>{problem ?? failed}</ErrorLine>;
 
@@ -229,7 +235,18 @@ export function AiQuestions({ d, keys, usage, failed, onSaved, onNavigate }: { d
             {editing ? (
               <QuestionInput key={cur} id="question-edit" initial={cur} label="Save" busy={busy} onSave={(q) => save(questions.map((x) => (x === cur ? q : x)), q)} onCancel={() => setEditing(false)} />
             ) : (
-              <p className="m-0 font-medium">{cur}</p>
+              <>
+                <p className="m-0 font-medium">{cur}</p>
+                {missed && (
+                  <div className="mt-2">
+                    {task ? (
+                      <TaskChip task={task} onRetry={claude.tasks.retry} />
+                    ) : (
+                      <SendButton aria-label={`Send to Claude: ${cur}`} tasks={claude.tasks} title={`AI visibility: ${cur}`} prompt={() => questionPrompt(claude.project, claude.host, cur, done, pages)} issues={[taskKey]} onFail={claude.onFail} />
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
           {answers.length ? (

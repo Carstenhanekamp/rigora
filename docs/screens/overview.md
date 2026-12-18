@@ -11,3 +11,12 @@ The start screen of a project: the key numbers, what happened in Git, and what n
 - **MCP tools**: how many tools are on, against the advised maximum of 15, and the profile. It reads the project's settings only; the AI tools themselves are on MCP and AI tools.
 
 Without a project, this is where you open one.
+
+## Menu bar (macOS)
+
+While Rigora runs, its item in the macOS menu bar shows what it is working on, from any app:
+
+- **Item**: the title of the running Claude task and its step (`AI visibility: Welke vragen… 1/5`), `+2` when more runs, the name of Rigora's own work when no task runs, *Your turn* or *Review ready* (orange) when a task waits for you, and *Done* (green) for five seconds after a task finishes. With nothing going on it is only the Rigora ring. The ring turns while something runs, and stands still with Reduce Motion on.
+- **Panel**: a click opens the running task with its steps, the other work with how long it runs, what waits for you and what is up next, and how many tasks finished today. *Open Rigora* brings the window forward; *All tasks* opens Issues. Escape or a click elsewhere closes it. Nothing in the panel merges, deploys or stops a task.
+
+Closing the window keeps Rigora running, so the item stays up to date; click Rigora in the Dock to get the window back, or quit with ⌘Q. Windows and Linux have no menu bar item yet.

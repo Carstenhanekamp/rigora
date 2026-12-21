@@ -1,7 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
-import { API_KEYS, keyName, liveWeb, readCiLog, readGitOverview, readKeychain } from "@rigora/adapters";
+import { API_KEYS, baseRef, keyName, liveWeb, readCiLog, readGitOverview, readKeychain } from "@rigora/adapters";
+import { formatBranchScan, readBranchScan, scanBranch } from "./branchScan.ts";
+import { git } from "./verifyTask.ts";
 import { buildIssues, findApps, formatGap, formatMapSection, formatPath, groupKeys, groupPackages, logDecision, readIgnored, readMemory, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -718,16 +720,22 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_list_security_issues",
     {
       description:
-        "Security findings of the project: leaked secrets in the Git history (Gitleaks), vulnerable dependencies (OSV-Scanner), code issues (Semgrep CE) and what AI audits reported. Counts per severity, then one line per open finding, worst first. scan runs the installed scanners again first (can take minutes).",
+        "Security findings of the project: leaked secrets in the Git history (Gitleaks), vulnerable dependencies (OSV-Scanner), code issues (Semgrep CE) and what AI audits reported. Counts per severity, then one line per open finding, worst first. scan runs the installed scanners again first (can take minutes). branch: what is new and what is fixed on that branch compared with the base branch, from clean copies of both (scans when the branch has a newer commit, or with scan).",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         scan: z.boolean().optional().describe("Run the installed scanners again first"),
         all: z.boolean().optional().describe("Also list findings ignored as false positives"),
+        branch: z.string().max(200).optional().describe("A branch to compare with the base branch"),
       },
     },
-    async ({ path, scan, all }) => {
+    async ({ path, scan, all, branch }) => {
       try {
         const project = await readProject(resolve(cwd, path ?? "."));
+        if (branch) {
+          const last = await readBranchScan(project.path, branch);
+          const tip = await git(project.path, ["rev-parse", "--verify", "--quiet", `${await baseRef(project.path, branch)}^{commit}`]).then((r) => r.stdout.trim(), () => "");
+          return text(formatBranchScan(!scan && last && last.commit === tip ? last : await scanBranch(project.path, branch)));
+        }
         const overview = scan ? await scanSecurity(project.path) : await readSecurity(project.path);
         return text(formatSecurity(overview, new Set((await readIgnored(project.path)).map((i) => i.key)), all));
       } catch (error) {
@@ -902,6 +910,7 @@ export { aiUsed } from "./aiUsage.ts";
 export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability, isFindStale, MAX_QUESTIONS, MAX_SITES, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sitesOf, sourcesOf, testAi } from "./findability.ts";
 export { addRecipe, formatPackages, installRecipe, projectRecipes, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { startPackageFix } from "./packageFix.ts";
+export { readBranchScan, scanBranch } from "./branchScan.ts";
 export { addTask, formatTasks, readTasks, reportTask, shownTasks, stopTask, taskPrompt } from "./tasks.ts";
 export { mergeTask, readPull } from "./mergeTask.ts";
 export { checkMerges } from "./checkMerged.ts";

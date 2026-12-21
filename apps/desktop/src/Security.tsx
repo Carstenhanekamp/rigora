@@ -1,4 +1,5 @@
 import type { Finding, Issue, Project, SecurityOverview, SecuritySource, Severity } from "@rigora/protocol";
+import { BranchScanCard } from "./BranchScan.tsx";
 import { Badge, Button, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useState } from "react";
 import { promptData } from "@rigora/mcp/task-prompt";
@@ -255,6 +256,7 @@ export function SecurityPage({ project, issues, onChange, onOpenIssue, requested
             {failed && <ErrorLine>{failed}</ErrorLine>}
             {sendFailed && <ErrorLine>{sendFailed}</ErrorLine>}
             {(started || audited || tools) && scanCards}
+            {started && <BranchScanCard />}
             {!started && !audited ? (
               <Panel title="Security">
                 <PanelState title="Security is not checked yet" text={`Rigora looks for leaked keys, unsafe code and packages with known leaks.${missing ? " Free tools are needed for that." : ""} Your code stays on this computer.`}>

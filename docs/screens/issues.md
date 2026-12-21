@@ -60,6 +60,10 @@ A *CI failed* issue has *Log*: it reads the latest failed run of that branch thr
 
 *Copy for your agent* on an issue (or *Copy errors for your agent* for all errors) copies a line for your agent: Rigora's prompt and how to work with its MCP server (plan 0070). The agent opens the task; the issue then shows its state, such as *Claude Code running*. *Copy errors for your agent* opens a window with what goes along, at most 20 per task (see [Tasks](../tasks.md#before-you-copy)). *Apply fix…* on a package row updates that package within its major version, without an AI, and opens a draft pull request (see [Tasks](../tasks.md#package-updates)). *Update packages* copies all packages with known leaks as one task, and waits while such a task or its pull request is open. *Tasks* at the top lists every task with its state; *Stop* while it runs, *Try again* (a line to copy) and *Remove* when it failed, what is still open when it is your turn, the PR when it is done, and *Before the deploy* when a person has to do something first (a merged task stays for those points until *Remove*, and leaves by itself without them). When a task comes to you, Git and environments reads the branches again, so its branch and PR show. See [Tasks](../tasks.md).
 
+## A branch
+
+Under *Tasks*, the *Branch* card scans a clean copy of any branch and of its base, and says what is new and what is fixed on it. See [Security](security.md#a-branch).
+
 ## Ignored issues
 
 Ignoring writes the key to `.rigora/ignored.json` in your project. Commit that file and everyone on the project sees the same list. An ignore stays when the finding goes away, so it stays ignored if it comes back.

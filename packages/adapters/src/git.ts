@@ -1,6 +1,6 @@
 import type { GitBranch, GitCommit, GitFile, Who } from "@rigora/protocol";
 import { execFile } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -21,6 +21,24 @@ export function whoOf(email: string, message: string, me?: string): Who {
   if (/co-authored-by:\s*claude/i.test(message) || /generated with \[?claude code/i.test(message)) return "claude";
   return me && email.toLowerCase() === me.toLowerCase() ? "you" : "other";
 }
+
+// The branch work starts from (plan 0070). The local origin/HEAD is set at clone time and stays when the default on GitHub
+// changes, so the remote is asked, at most every 10 minutes. A project can name it in .rigora/config.json: "base".
+const heads = new Map<string, { at: number; name: Promise<string | undefined> }>();
+export function remoteDefault(root: string): Promise<string | undefined> {
+  const hit = heads.get(root);
+  if (hit && Date.now() - hit.at < 600_000) return hit.name;
+  const name = git(root, ["ls-remote", "--symref", "origin", "HEAD"], 10_000).then((out) => /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(out)?.[1], () => undefined);
+  heads.set(root, { at: Date.now(), name });
+  return name;
+}
+// GitHub's copy of a branch when there is one: the local one is often behind after a merge there, or missing.
+export const baseRef = async (root: string, name: string) => ((await ok(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}`])) ? `origin/${name}` : name);
+const configuredBase = (root: string) =>
+  readFile(join(root, ".rigora", "config.json"), "utf8").then((t) => {
+    const base = JSON.parse(t).base;
+    return typeof base === "string" ? base : undefined;
+  }, () => undefined);
 
 export interface GitLocal {
   defaultBranch: string;
@@ -51,10 +69,12 @@ export async function readGit(root: string, days = 14): Promise<GitLocal | undef
   if (refs.length === 0) return undefined; // no commits yet
   const remoteHead = (await ok(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]))?.replace(/^origin\//, "");
   const names = refs.map((r) => r.name);
-  const defaultBranch = [remoteHead, "main", "master", current].find((n): n is string => !!n && names.includes(n)) ?? names[0];
+  const remotes = (await read("refs/remotes/origin")).filter((r) => r.name !== "HEAD");
+  const known = (n?: string): n is string => !!n && (names.includes(n) || remotes.some((r) => r.name === n));
+  const defaultBranch = [await configuredBase(root), await remoteDefault(root), remoteHead, "main", "master", current].find(known) ?? names[0];
   // Branches on origin: new ones join as "only", and a local branch that is behind its origin copy shows that copy.
-  // The default branch is compared with origin's copy below, as before.
-  for (const r of (await read("refs/remotes/origin")).filter((r) => r.name !== "HEAD" && r.name !== defaultBranch)) {
+  // The default branch is compared with origin's copy below, as before; it joins here only when it is not local.
+  for (const r of remotes.filter((r) => r.name !== defaultBranch || !names.includes(r.name))) {
     const mine = refs.find((l) => l.name === r.name);
     if (!mine) refs.push({ ...r, remote: "only" });
     // The checked-out branch stays local: checks run on the working tree and are stored under this head.

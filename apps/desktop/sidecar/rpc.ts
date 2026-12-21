@@ -1,4 +1,4 @@
-import { cachedRun, changedFiles, cloneRepo, createBranch, fetchedAt, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveNet, liveWeb, readBranchDiff, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, SCANNERS, scannerPath, secretOf, testKey, updateFolder } from "@rigora/adapters";
+import { baseRef, cachedRun, changedFiles, cloneRepo, createBranch, fetchedAt, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveNet, liveWeb, readBranchDiff, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, SCANNERS, scannerPath, secretOf, testKey, updateFolder } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, findApps, groupKeys, groupPackages, inboxKey, newMemoryFile, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, finishMove, markMoveStep, moveDns, planStaging, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove } from "@rigora/mcp";
@@ -254,7 +254,7 @@ const methods: Record<string, Handler> = {
   },
   // Plan 0067, part B: the map of the whole app (sections, API routes, collections and the lines between them).
   "structure.map": async () => index?.map() ?? null,
-  "structure.changed": async () => (root ? changedFiles(root, (await readGitOverview(root, gh).catch(() => undefined))?.defaultBranch ?? "main") : []),
+  "structure.changed": async () => (root ? changedFiles(root, await baseRef(root, (await readGitOverview(root, gh).catch(() => undefined))?.defaultBranch ?? "main")) : []),
   "components.get": async () => index?.componentInfo() ?? null,
   "preview.build": async (params) => {
     const dir = projectRoot();
@@ -377,7 +377,7 @@ const methods: Record<string, Handler> = {
     const dir = projectRoot();
     const local = await readGit(dir);
     if (!local) throw new Error("Not a Git repository");
-    await createBranch(dir, String(params?.name ?? "").trim(), local.defaultBranch);
+    await createBranch(dir, String(params?.name ?? "").trim(), await baseRef(dir, local.defaultBranch));
     gh.clear();
     return true;
   },

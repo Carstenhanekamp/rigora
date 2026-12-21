@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { cloneError, cloneRepo, fetchedAt, fetchRemote, readBranchDiff, repoName, repoUrl, updateFolder } from "./git.ts";
+import { cloneError, cloneRepo, fetchedAt, fetchRemote, readBranchDiff, readGit, repoName, repoUrl, updateFolder } from "./git.ts";
 
 describe("repoUrl and repoName", () => {
   it("accepts https, ssh and scp-style URLs, and turns host/owner/repo into https", () => {
@@ -161,5 +161,36 @@ describe("updateFolder and readBranchDiff", () => {
     expect(d.text).toContain("+two");
     await expect(readBranchDiff(work, "main", "gone")).rejects.toThrow(/not on this computer/);
     await expect(readBranchDiff(work, "main", "--output=x")).rejects.toThrow(/not on this computer/);
+  });
+});
+
+describe("readGit's default branch", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rigora-base-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, stdio: "pipe" }).toString().trim();
+  // GitHub's default was "old" when the folder was cloned, and is "development" now.
+  const work = join(dir, "work");
+  mkdirSync(work);
+  git(work, "init", "-q", "-b", "old");
+  git(work, "commit", "-q", "--allow-empty", "-m", "first");
+  git(work, "branch", "development");
+  git(dir, "clone", "-q", "--bare", work, "site.git");
+  git(dir, "clone", "-q", join(dir, "site.git"), "folder");
+  const folder = join(dir, "folder");
+  git(join(dir, "site.git"), "symbolic-ref", "HEAD", "refs/heads/development");
+
+  it("asks the remote, not the origin/HEAD of the clone, also for a branch that is only on the remote", async () => {
+    expect(git(folder, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")).toBe("origin/old"); // stale
+    const local = await readGit(folder);
+    expect(local?.defaultBranch).toBe("development");
+    expect(local?.branches[0]).toMatchObject({ name: "development", current: false });
+  });
+
+  it("takes the base a project names, when that branch exists", async () => {
+    mkdirSync(join(folder, ".rigora"));
+    writeFileSync(join(folder, ".rigora", "config.json"), '{"base":"old"}');
+    expect((await readGit(folder))?.defaultBranch).toBe("old");
+    writeFileSync(join(folder, ".rigora", "config.json"), '{"base":"gone"}');
+    expect((await readGit(folder))?.defaultBranch).toBe("development");
   });
 });

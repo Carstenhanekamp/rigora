@@ -1,8 +1,10 @@
-import type { IndexStatus, Project, Structure, StructureComponent, StructureRoute } from "@rigora/protocol";
+import { formatPath } from "@rigora/core/paths";
+import type { DataPath, IndexStatus, PathEdge, Project, Structure, StructureComponent, StructureRoute } from "@rigora/protocol";
 import { Button, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { openFile } from "./editor.ts";
 import { call } from "./sidecar.ts";
+import { lightTo, LitPaths, NotTraced, useGraph, usePaths, WhereUsed, type GraphData, type Loaded } from "./StructurePath.tsx";
 
 type Load = { state: "loading" } | { state: "ready"; structure: Structure } | { state: "error"; message: string };
 type View = "graph" | "list";
@@ -59,23 +61,30 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
   const all = structure ? listed(structure) : [];
   const routes = changed ? all.filter((r) => touched(r, changed)) : all;
   const selected = routes.find((r) => routeKey(r) === route) ?? routes.find((r) => r.path === "/" && r.kind === "page") ?? routes[0];
-  // A node that no longer exists (renamed or deleted after a save) falls back to the route.
-  const exists = (key: string) =>
-    key.startsWith("c:")
-      ? !!structure?.components.some((c) => `c:${c.file}#${c.name}` === key)
-      : key.startsWith("api:")
-        ? !!structure?.routes.some((r) => r.kind === "api" && `api:${r.path}` === key)
-        : true;
-  const current = node && exists(node) ? node : selected && routeKey(selected);
+  const graph = useGraph(structure, selected);
+  const graphData = graph?.state === "ready" ? graph.data : undefined;
+  // A node the graph no longer draws (renamed or deleted after a save, or no longer reached) falls back to the route.
+  const drawn = new Set(structure && selected ? graphOf(structure, selected, graphData).nodes.map((n) => n.key) : []);
+  const current = node && drawn.has(node) ? node : selected && routeKey(selected);
   const pages = all.filter((r) => r.kind === "page").length;
+  const { lit, used, target } = usePaths(structure, selected, current);
+  const litPaths = lit?.state === "ready" ? lit.data : undefined;
 
   const ask = (where: "top" | "details") =>
-    navigator.clipboard.writeText(promptFor(project.name, describe(structure!, selected!, current!))).then(() => (setCopied(where), setTimeout(() => setCopied(undefined), 1500)), console.error);
+    navigator.clipboard.writeText(promptFor(project.name, describe(structure!, selected!, current!, litPaths))).then(() => (setCopied(where), setTimeout(() => setCopied(undefined), 1500)), console.error);
 
   const select = (r: StructureRoute) => {
     setRoute(routeKey(r));
     setNode(undefined);
   };
+  // Where used: that page (or API route) with the same node selected, so the path from it lights up.
+  const choose = (path: string) => {
+    const r = all.find((x) => x.kind === "page" && x.path === path) ?? all.find((x) => x.kind === "api" && x.path === path);
+    if (!r) return;
+    if (changed && !touched(r, changed)) setChanged(undefined);
+    setRoute(routeKey(r));
+  };
+  const open = (file: string, line?: number) => void openFile(project.path, file, line).catch(console.error);
 
   return (
     <>
@@ -128,8 +137,12 @@ export function StructurePage({ project, index, focus }: { project: Project; ind
       ) : (
         <div className="flex min-h-0 flex-1 gap-3">
           <RouteTree routes={routes} selected={selected} onSelect={select} />
-          <Graph structure={structure!} route={selected} selected={current} onSelect={setNode} />
-          <Details structure={structure!} route={selected} selected={current} projectPath={project.path} copied={copied === "details"} onAsk={() => ask("details")} />
+          <Graph structure={structure!} route={selected} selected={current} graph={graph} onSelect={setNode} />
+          <Details structure={structure!} route={selected} selected={current} copied={copied === "details"} onAsk={() => ask("details")} onOpen={open}>
+            {current === routeKey(selected) && <NotTraced graph={graph} onOpen={open} />}
+            {target && lit && <LitPaths route={selected.path} target={target} lit={lit} onOpen={open} />}
+            {target && used && <WhereUsed used={used} current={selected.path} onChoose={choose} />}
+          </Details>
         </div>
       )}
     </>
@@ -211,9 +224,10 @@ type GraphNode = {
   strong?: boolean;
 };
 
-// Decision 0008: three fixed columns. Page view: page → components → API routes and collections.
+// Decision 0008: three fixed columns. Page view: page → components → API routes and collections, with the lines
+// the index finds between them (plan 0067: through layouts, helpers and deeper components).
 // API view: the components that fetch it → the route → its collections.
-function graphOf(s: Structure, r: StructureRoute): { nodes: GraphNode[]; edges: [string, string][]; heads: string[] } {
+function graphOf(s: Structure, r: StructureRoute, g?: GraphData): { nodes: GraphNode[]; edges: PathEdge[]; heads: string[] } {
   const comp = (key: string) => s.components.find((c) => `${c.file}#${c.name}` === key);
   const usedIn = (c?: StructureComponent) => (!c?.usedIn.length ? "in no page" : `used in ${count(c.usedIn.length, "page", "pages")}`);
   const compNode = (key: string): GraphNode => ({
@@ -238,39 +252,33 @@ function graphOf(s: Structure, r: StructureRoute): { nodes: GraphNode[]; edges: 
   };
 
   if (r.kind === "api") {
-    const callers = s.components.filter((c) => c.apis.includes(r.path)).map((c) => `${c.file}#${c.name}`);
+    const callers = s.components.filter((c) => c.apis.includes(r.path));
     return {
       heads: ["Called by", "API route", "Collections"],
-      nodes: [...callers.map((k): GraphNode => ({ ...compNode(k), col: 0 })), { ...self, col: 1 }, ...r.collections.map(colNode)],
-      edges: [...callers.map((k): [string, string] => [`c:${k}`, self.key]), ...r.collections.map((slug): [string, string] => [self.key, `col:${slug}`])],
+      nodes: [...callers.map((c): GraphNode => ({ ...compNode(`${c.file}#${c.name}`), col: 0 })), { ...self, col: 1 }, ...r.collections.map(colNode)],
+      edges: [
+        ...callers.map((c) => ({ from: `c:${c.file}#${c.name}`, to: self.key, crosses: c.client })), // a client component calls it from the browser
+        ...r.collections.map((slug) => ({ from: self.key, to: `col:${slug}`, crosses: false })),
+      ],
     };
   }
-  const edges: [string, string][] = r.components.map((k) => [self.key, `c:${k}`]);
-  for (const path of r.apis) {
-    const from = r.components.filter((k) => comp(k)?.apis.includes(path));
-    for (const k of from.length ? from.map((k) => `c:${k}`) : [self.key]) edges.push([k, `api:${path}`]);
-  }
-  for (const slug of r.collections) {
-    const viaApi = r.apis.filter((p) => api(p)?.collections.includes(slug)).map((p) => `api:${p}`);
-    const viaComp = r.components.filter((k) => comp(k)?.collections.includes(slug)).map((k) => `c:${k}`);
-    for (const k of viaApi.length ? viaApi : viaComp.length ? viaComp : [self.key]) edges.push([k, `col:${slug}`]);
-  }
-  return {
-    heads: ["Page", "Components", "Data and API"],
-    nodes: [
-      self,
-      ...r.components.map(compNode),
-      ...r.apis.map((path): GraphNode => ({
-        key: `api:${path}`,
-        col: 2,
-        label: path,
-        mono: true,
-        sub: (api(path)?.methods ?? []).join(" · "),
-      })),
-      ...r.collections.map(colNode),
-    ],
-    edges,
-  };
+  const apis = g?.reaches.apis ?? r.apis;
+  const nodes = [
+    self,
+    ...r.components.map(compNode),
+    ...apis.map((path): GraphNode => ({
+      key: `api:${path}`,
+      col: 2,
+      label: path,
+      mono: true,
+      sub: (api(path)?.methods ?? []).join(" · "),
+    })),
+    ...(g?.reaches.collections ?? r.collections).map(colNode),
+  ];
+  const drawn = new Set(nodes.map((n) => n.key));
+  // Until the graph's lines are in (a route switch), only the page's direct imports, which are certain: no flash of an empty graph.
+  const edges = g ? g.edges.filter((e) => drawn.has(e.from) && drawn.has(e.to) && e.from !== e.to) : r.components.map((k) => ({ from: self.key, to: `c:${k}`, crosses: false }));
+  return { heads: ["Page", "Components", "Data and API"], nodes, edges };
 }
 
 const X = [12, 226, 440];
@@ -280,8 +288,8 @@ const H = 48;
 const PITCH = 80;
 const TOP = 51;
 
-function Graph({ structure, route, selected, onSelect }: { structure: Structure; route: StructureRoute; selected: string; onSelect: (key: string) => void }) {
-  const { nodes, edges, heads } = graphOf(structure, route);
+function Graph({ structure, route, selected, graph, onSelect }: { structure: Structure; route: StructureRoute; selected: string; graph?: Loaded<GraphData>; onSelect: (key: string) => void }) {
+  const { nodes, edges, heads } = graphOf(structure, route, graph?.state === "ready" ? graph.data : undefined);
   const rows = Math.max(1, ...[0, 1, 2].map((col) => nodes.filter((n) => n.col === col).length));
   const pos = new Map<string, { x: number; y: number; w: number }>();
   for (const col of [0, 1, 2] as const) {
@@ -290,17 +298,20 @@ function Graph({ structure, route, selected, onSelect }: { structure: Structure;
     inCol.forEach((n, i) => pos.set(n.key, { x: X[col], y: TOP + offset + i * PITCH, w: W[col] }));
   }
   const height = TOP + rows * PITCH;
-  const line = ([a, b]: [string, string]) => {
-    const s = pos.get(a)!;
-    const t = pos.get(b)!;
+  const line = ({ from, to }: PathEdge) => {
+    const s = pos.get(from)!;
+    const t = pos.get(to)!;
     const [sx, sy, ty] = [s.x + s.w, s.y + H / 2, t.y + H / 2];
     if (s.x === t.x) return `M${sx} ${sy}h14V${ty}h-14`; // API route → collection, same column
     return `M${sx} ${sy}H${t.x - 22}V${ty}H${t.x}`;
   };
-  // A selected component also rings what it feeds: its API routes and the collections behind them.
-  const chain = new Set([selected]);
-  if (selected.startsWith("c:")) for (const [a, b] of edges) if (chain.has(a)) chain.add(b); // edges run left to right, so one pass follows the chain
-  const dark = (e: [string, string]) => e.includes(selected) || (chain.has(e[0]) && chain.has(e[1]));
+  // A selected collection or API route lights every line on a route from the page to it (plan 0067). A selected
+  // component rings what it feeds.
+  const key = (e: PathEdge) => `${e.from}>${e.to}`;
+  const lit = selected !== routeKey(route) && (selected.startsWith("col:") || selected.startsWith("api:")) ? lightTo(edges, routeKey(route), selected) : undefined;
+  const chain = new Set([selected, ...(lit?.nodes ?? [])]);
+  if (selected.startsWith("c:")) for (const e of edges) if (chain.has(e.from)) chain.add(e.to); // edges run left to right, so one pass follows the chain
+  const dark = (e: PathEdge) => (lit ? lit.edges.has(key(e)) : e.from === selected || e.to === selected || (chain.has(e.from) && chain.has(e.to)));
 
   return (
     <section
@@ -321,7 +332,7 @@ function Graph({ structure, route, selected, onSelect }: { structure: Structure;
           {[...edges]
             .sort((a, b) => Number(dark(a)) - Number(dark(b)))
             .map((e) => (
-              <path key={e.join(">")} d={line(e)} stroke={dark(e) ? "var(--text)" : "var(--text-3)"} strokeOpacity={dark(e) ? 1 : 0.6} />
+              <path key={key(e)} d={line(e)} stroke={dark(e) ? "var(--text)" : "var(--text-3)"} strokeOpacity={dark(e) ? 1 : 0.6} strokeDasharray={e.crosses ? "5 4" : undefined} />
             ))}
         </svg>
         {nodes.map((n) => {
@@ -349,11 +360,12 @@ function Graph({ structure, route, selected, onSelect }: { structure: Structure;
 const promptFor = (project: string, { kicker, title, file, sections }: ReturnType<typeof describe>) =>
   [
     `${kicker} ${title} in ${project}${file ? ` (${file})` : ""}.`,
-    ...sections.map(([head, body]) => `${head}: ${body.replaceAll("\n", ", ")}.`),
+    ...sections.map(([head, body]) => (head.startsWith("Path") ? `${head}:\n${body}` : `${head}: ${body.replaceAll("\n", ", ")}.`)), // one path per line
     "Use rigora_get_structure for the rest of the structure. What I want to change:",
   ].join("\n");
 
-function describe(s: Structure, route: StructureRoute, selected: string) {
+// `lit`: the paths to the selected collection or API route, one line each in the words of rigora_get_structure.
+function describe(s: Structure, route: StructureRoute, selected: string, lit?: { paths: DataPath[]; more: boolean }) {
   let kicker: string;
   let title: string;
   let file: string | undefined;
@@ -395,10 +407,11 @@ function describe(s: Structure, route: StructureRoute, selected: string) {
             ["Data and API", list([...r.apis.map((p) => withCollections(s, p)), ...r.collections.filter((slug) => !viaApi(s, r.apis, slug))])],
           ];
   }
+  if (lit?.paths.length) sections.push([lit.paths.length === 1 ? "Path" : "Paths", [...lit.paths.map((p) => formatPath(p)), ...(lit.more ? ["More paths exist."] : [])].join("\n")]);
   return { kicker, title, file, sections };
 }
 
-function Details({ structure, route, selected, projectPath, copied, onAsk }: { structure: Structure; route: StructureRoute; selected: string; projectPath: string; copied: boolean; onAsk: () => void }) {
+function Details({ structure, route, selected, copied, onAsk, onOpen, children }: { structure: Structure; route: StructureRoute; selected: string; copied: boolean; onAsk: () => void; onOpen: (file: string) => void; children?: ReactNode }) {
   const { kicker, title, file, sections } = describe(structure, route, selected);
   return (
     <aside aria-label="Details" className={`${card} flex w-64 shrink-0 flex-col gap-3.5 overflow-y-auto p-4`}>
@@ -413,8 +426,9 @@ function Details({ structure, route, selected, projectPath, copied, onAsk }: { s
           <div className={`${mono} whitespace-pre-line leading-[1.7]`}>{body}</div>
         </div>
       ))}
+      {children}
       <div className="mt-auto flex flex-wrap gap-2">
-        {file && <Button onPress={() => openFile(projectPath, file).catch(console.error)}>Open in editor</Button>}
+        {file && <Button onPress={() => onOpen(file)}>Open in editor</Button>}
         <Button variant="primary" onPress={onAsk}>
           {copied ? "Copied" : "Copy prompt"}
         </Button>

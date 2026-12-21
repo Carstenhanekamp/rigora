@@ -232,7 +232,7 @@ describe("structure", () => {
       layouts: ["app/layout.tsx"],
       components: ["components/ProductCard.tsx#ProductCard", "components/Nav.tsx#Nav"],
       apis: ["/api/orders"],
-      collections: ["products", "orders"], // getSettings is not imported
+      collections: ["products"], // getSettings is not imported; ProductCard POSTs to /api/orders and only GET reads orders
     });
     expect(route("/docs/[...slug]").client).toBe(true);
     expect(route("/api/orders", "api").collections).toEqual(["orders"]);

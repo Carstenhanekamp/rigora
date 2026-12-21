@@ -83,17 +83,73 @@ export interface Collection {
 
 export interface IndexedFile {
   path: string;
-  imports: string[];
+  imports: string[]; // import specifiers, also of re-exports (`export { X } from "./X"`, `export * from "./X"`)
   exports: string[];
   components: Component[];
   collections: Collection[];
-  fetches: string[]; // "/api/..." literals passed to fetch
+  fetches: string[]; // "/api/..." URLs passed to fetch; a template part is the segment `*` (`/api/products/*`)
   collectionRefs: string[]; // `collection: "slug"` and `findGlobal({ slug })` (Payload local API)
   client: boolean; // starts with "use client"
-  named: Record<string, string[]>; // per import specifier the names it takes: "default", "*" for a namespace
-  byExport: Record<string, { fetches: string[]; collectionRefs: string[] }>; // data per exported function, when it has any
+  named: Record<string, string[]>; // per import specifier the names it takes: "default", "*" for a namespace or `export *`
+  byExport: Record<string, ExportData>; // per exported function, when it has data or uses imports
   uses: Record<string, PreviewProps>; // per JSX tag name, the first use with only literal props (plan 0018)
   blockTypes?: Record<string, BlockType>; // `const Hero: Block = { … }` per variable name (plan 0061)
+  // Plan 0067 (data paths). Optional so files from older callers still type; parseFile always fills the first three.
+  where?: Record<string, number>; // first line of `import:<spec>`, `fetch:<METHOD> <url>` and `collection:<slug>`, also per export as `<export> fetch:…`
+  requests?: FetchCall[]; // fetch calls whose URL could be read
+  gaps?: { kind: "fetch-url"; line: number; detail: string }[]; // fetch calls whose URL could not be read
+  server?: boolean; // starts with "use server": every export is a server action
+  actions?: string[]; // exported functions with an inline "use server"
+  reexports?: { from: string; name: string; as: string }[]; // `export { name as as } from "from"`; name and as "*" for `export *`
+}
+
+export interface FetchCall {
+  url: string; // as written, a template part as the segment `*`; `${origin}/api/x` is `/api/x`
+  method: string; // from `{ method: "POST" }`, else GET
+  line: number;
+}
+
+// What one exported function reaches, following the declarations of its own file.
+export interface ExportData {
+  fetches: string[];
+  collectionRefs: string[];
+  requests?: string[]; // `<METHOD> <url>` of its fetch calls, also outside /api
+  gaps?: number[]; // lines of its fetch calls whose URL could not be read
+  imports?: Record<string, string[]>; // per import specifier the imported names it uses
+}
+
+// Data paths (plan 0067): how data reaches a page, hop by hop.
+export interface PathHop {
+  kind: "layout" | "import" | "helper" | "fetch" | "action" | "collection";
+  to: string; // the file a layout, import, helper or action hop arrives at; the API route path of a fetch; the collection slug
+  name: string; // component, function or layout name; API route path or `Payload REST: <slug>`; collection slug
+  file: string; // where the hop is written (a layout hop: the layout file)
+  line: number;
+  side: "server" | "client"; // where the code the hop arrives at runs
+  method?: string; // fetch hops
+  crosses?: true; // a fetch or action hop made from the browser to the server
+  inBrowser?: true; // a client-side hop into Payload: runs in the browser, not a crossing
+}
+
+export interface DataPath {
+  route: string; // page (or API route) path the path starts at
+  target: string; // collection slug or API route path
+  hops: PathHop[];
+}
+
+// What the index sees on a page's files but cannot follow.
+export interface PathGap {
+  kind: "fetch-url" | "deep-helper" | "deep-component";
+  file: string;
+  line: number;
+  detail: string; // the URL as read, the helper or the component
+}
+
+// An edge between two nodes of the Structure graph, folded over hidden hops.
+export interface PathEdge {
+  from: string;
+  to: string;
+  crosses: boolean;
 }
 
 // Structure of a project (plan 0003). Components are referred to by `${file}#${name}`.

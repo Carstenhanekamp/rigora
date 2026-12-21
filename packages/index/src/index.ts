@@ -1,4 +1,4 @@
-import type { Collection, Component, ComponentInfo, IndexedFile, IndexSummary, Issue, PreviewStatus, Route, Structure } from "@rigora/protocol";
+import type { Collection, Component, ComponentInfo, DataPath, IndexedFile, IndexSummary, Issue, PathEdge, PathGap, PreviewStatus, Route, Structure } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -10,15 +10,17 @@ import { parseFile, routeOf } from "./parse.ts";
 import { buildComponents } from "./components.ts";
 import { allCollections, buildStructure } from "./structure.ts";
 import { payloadIssues } from "./payloadChecks.ts";
+import { dataGraph, type DataGraph } from "./paths.ts";
 
 export { parseFile, routeOf };
+export { dataGraph, type DataGraph } from "./paths.ts";
 export { buildStructure, matchesRoute, resolveImport } from "./structure.ts";
 export { buildComponents } from "./components.ts";
 export { payloadIssues } from "./payloadChecks.ts";
 export { diffTables, parsePrisma, payloadTables, payloadTablesOf } from "./datamodel.ts";
 
 // Bump when parseFile's output changes, so old cache rows are thrown away.
-const SCHEMA = 15;
+const SCHEMA = 16;
 const sourceFile = /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/;
 const skipDirs = new Set(["node_modules", "dist", "build", "out", "coverage", "target"]);
 // Hidden folders (.git, .next, .claude/worktrees, ...) and the folders above are never app source.
@@ -238,6 +240,38 @@ export class ProjectIndex {
 
   structure(): Structure {
     return buildStructure([...this.files.values()], this.tsconfig());
+  }
+
+  // Plan 0067. With route and target (a collection slug or an API route path): the paths between them, shortest
+  // first, at most 6 (`more` when there are others), and the page's gaps. With collection (a slug or an API route
+  // path) alone: every page and API route that reaches it, with its shortest path.
+  paths(query: { route: string; target: string }): { paths: DataPath[]; more: boolean; gaps: PathGap[] };
+  paths(query: { collection: string }): { upstream: { route: string; path: DataPath }[] };
+  paths(query: { route: string; target: string } | { collection: string }) {
+    const graph = this.dataGraph();
+    if ("collection" in query) return { upstream: graph.upstream(query.collection) };
+    return { ...graph.pathsBetween(query.route, query.target), gaps: graph.gapsOf(query.route) };
+  }
+
+  // Plan 0067: what the index sees on a route's files but cannot follow (Not traced).
+  gaps(route: string): PathGap[] {
+    return this.dataGraph().gapsOf(route);
+  }
+
+  // Plan 0067: the edges of a route's Structure graph and what it reaches. Node keys as Structure.tsx draws them:
+  // the route itself as `page:<path>` (`api:<path>` for an API route), `c:<file>#<Name>` for a direct component,
+  // `api:<path>` for an API route it reaches and `col:<slug>` for a collection.
+  graph(route: string): { edges: PathEdge[]; reaches: { apis: string[]; collections: string[] } } {
+    const graph = this.dataGraph();
+    const found = graph.findRoute(route);
+    return { edges: graph.graphEdges(route), reaches: found ? graph.reaches(found) : { apis: [], collections: [] } };
+  }
+
+  // One hop graph per index state: paths(), graph() and the screens ask several times between saves.
+  private cachedGraph?: { at: number; graph: DataGraph };
+  private dataGraph(): DataGraph {
+    if (this.cachedGraph?.at !== this.indexedAt) this.cachedGraph = { at: this.indexedAt, graph: dataGraph([...this.files.values()], this.tsconfig()) };
+    return this.cachedGraph.graph;
   }
 
   componentInfo(): ComponentInfo[] {

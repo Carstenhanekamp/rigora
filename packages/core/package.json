@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./slug": "./src/slug.ts",
+    "./paths": "./src/paths.ts",
     "./issue-keys": "./src/issueKeys.ts"
   },
   "scripts": {

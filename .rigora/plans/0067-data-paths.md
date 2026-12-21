@@ -164,6 +164,28 @@ below it). Each gap has file and line.
    - Tests: section grouping (groups in brackets, `@slot`, `[locale]`, `(payload)`, the home page), lines through
      API routes, `formatStructure` with `map`. Docs: a section *Map*.
 
+## As built (part A)
+
+- Route matching moved to a new `packages/index/src/resolve.ts`, so `structure.ts` and `paths.ts` do not import each
+  other; `structure.ts` still exports the same functions.
+- `side` on a hop is the side of the code it arrives at (`import ProductCard` is client, a fetch is server).
+- In a template URL, `[id]` beats a static segment: `/api/posts/${x}` goes to `[id]`, not `featured`.
+- Graph nodes are per component, not per file: a fetch inside `ProductCard` no longer lights `BlogCard` from the
+  same file; module-level code counts for every imported component. Components a page does not import from a file
+  are no longer drawn.
+- Collections keep their old order (the page's own data first, then layouts, then components, then through API
+  routes), because Findability takes the first one as a page's CMS collection.
+- `ProjectIndex.gaps(route)` was added; `structure.graph` returns the page's gaps with its edges.
+- The graph lights every line on some route to the target (not only the 6 listed paths); until `structure.graph`
+  answers it shows the page's direct components.
+- MCP answers show at most 5 *Not traced* lines, then `and N more not traced`.
+- The one-line path formatter is `@rigora/core/paths` (browser-safe subpath), shared by the screen and MCP.
+- Reviews: plan reviewed three rounds; code reviewed twice (index; screen, sidecar, MCP, editor), all findings
+  fixed. Performance: a 24-file barrel cycle took 113 s per save before the fix, 3 ms after (test with a limit).
+- `cargo check` cannot run here (no GTK libraries); `editor.rs` was compiled with `rustc` for the Linux, macOS and
+  Windows branches and its unit tests pass. Opening at a line on macOS and Windows is still to be checked by hand.
+- No boards: screenshots of each state are the material for acceptance.
+
 ## Files
 
 `packages/protocol/src/index.ts`, `packages/index/src/parse.ts`, `packages/index/src/structure.ts`, new

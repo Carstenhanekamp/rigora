@@ -15,6 +15,9 @@ export const promptData = (v: unknown, max = 120) => JSON.stringify(oneLine(v).s
 export const APPROVED = "The user approved this plan. Build exactly this:";
 export const CHANGE = "Later the user asked for this change:";
 export const TOO_LATE = "The pull request was merged before your change started. Send the change as a new task.";
+// Why there is no pull request; the Fix page picks the next step from these.
+export const NO_ACCESS = "GitHub cannot find this repository, or the GitHub account on this computer may not open it";
+export const NO_ANSWER = "GitHub did not answer, so it is not certain whether there is a pull request";
 // The titles an issue task names: lines that start with quoted data of promptData. Only real JSON strings, so reading them never fails.
 export const titlesIn = (prompt: string): string[] =>
   [...prompt.split(`\n${APPROVED}`)[0].split(`\n${CHANGE}`)[0].matchAll(/^- ("(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")/gm)].map((m) => JSON.parse(m[1]) as string);
@@ -75,6 +78,9 @@ export const claudeLink = (to: Exclude<Resume, "copy">, dir: string, prompt: str
 export const stemOf = (key: string) => key.replace(/^(git:ci-failed:.+):[0-9a-f]{7}$/, "$1");
 // A task can also be about a blog post or a hosting step; those are no issue Rigora can look for again.
 export const isIssueKey = (key: string) => /^(index|payload|memory|scanner|git:ci-failed|domain|findability):/.test(key);
+
+// New feature on Workflows: a task like the others, that builds instead of solves (decision 0105).
+export const isFeature = (t: Pick<ClaudeTask, "issues">) => t.issues.some((k) => k.startsWith("feature:"));
 
 // The checks of a project by name (plan 0068).
 export const CHECK_LABEL: Record<CheckId, string> = {

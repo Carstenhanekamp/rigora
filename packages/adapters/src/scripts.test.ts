@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { runPackage, runScript } from "./scripts.ts";
+import { failReason, runPackage, runScript } from "./scripts.ts";
 
 it("runs a real script, and a signal ends the script's children too", async () => {
   const root = mkdtempSync(join(tmpdir(), "rigora-script-"));
@@ -40,3 +40,13 @@ it.skipIf(process.platform === "win32")("never hangs on a script that ignores th
   await new Promise((r) => setTimeout(r, 2500));
   expect(existsSync(join(root, "server.txt"))).toBe(false);
 }, 30_000);
+
+it("says why an install failed instead of where the log is", () => {
+  const log = "npm error A complete log of this run can be found in: /x/debug-0.log";
+  const script = ["npm warn deprecated x", "npm error code 1", "npm error path /p/node_modules/esbuild", "npm error command failed", "npm error command sh -c node install.js", "npm error     throw new Error(`Expected ${a}`);", "npm error           ^", "npm error", 'npm error Error: Expected "0.25.12" but got "0.28.2"', "npm error", "npm error Node.js v22.0.0", log];
+  expect(failReason(script.join("\n"))).toBe('Error: Expected "0.25.12" but got "0.28.2"');
+  expect(failReason(["npm error code EUSAGE", "npm error", "npm error `npm ci` can only install packages when they are in sync.", "npm error", 'npm error Run "npm help ci" for more info', log].join("\n"))).toBe("`npm ci` can only install packages when they are in sync.");
+  expect(failReason("Lockfile is there\n ERR_PNPM_OUTDATED_LOCKFILE  Cannot install\n\nNote: more")).toBe("ERR_PNPM_OUTDATED_LOCKFILE  Cannot install");
+  expect(failReason("pnpm not found")).toBe("pnpm not found");
+  expect(failReason("")).toBe("");
+});

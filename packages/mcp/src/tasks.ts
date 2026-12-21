@@ -178,13 +178,13 @@ export const waitNote = (root: string, id: string, note: string): Promise<void> 
     await save(root, tasks);
   });
 
-// Opnieuw controleren: a draft goes back to Rigora's checks, on the user's click.
+// Opnieuw controleren: a draft goes back to Rigora's checks, on the user's click. Also work without a pull request, which this opens.
 export const recheckTask = (root: string, id: string): Promise<ClaudeTask> =>
   serial(root, async () => {
     const tasks = await readTasks(root);
     const task = tasks.find((t) => t.id === id);
     // Also a ready PR: the user may have pushed to it since.
-    if (!task || !(task.state === "draft" || (task.state === "pr" && isOurs(task)))) throw new Error("Only a pull request from Rigora can be checked again");
+    if (!task || !(task.state === "draft" || ((task.state === "pr" || (task.state === "done" && !!task.commit && !task.merged)) && isOurs(task)))) throw new Error("Only a pull request from Rigora can be checked again");
     for (const k of ["note", ...PROOF] as const) delete task[k];
     Object.assign(task, { state: "check", updated: Date.now() });
     await save(root, tasks);

@@ -52,7 +52,7 @@ export function MergedTab({ load, onRefresh, issues, checks, onAgain }: { projec
   const recent = load.tasks.filter((t) => Date.now() - at(t) < WEEK);
   const groups = [["This week", recent], ["Earlier", load.tasks.filter((t) => !recent.includes(t))]] as const;
   return (
-    <div className="flex min-h-0 max-w-260 flex-1 flex-col gap-5 overflow-y-auto">
+    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto">
       {groups
         .filter(([, list]) => list.length)
         .map(([label, list]) => (

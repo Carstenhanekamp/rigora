@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { expect, it } from "vitest";
 import { checkTask, claudeArgs, killTask, onTaskEnd, pickUpTasks, setRunOptions, startTask, worktreeOf, type Spawn } from "./runTask.ts";
-import { runOptionsOf } from "./taskPrompt.ts";
+import { NO_ACCESS, runOptionsOf } from "./taskPrompt.ts";
 import { addTask, readTasks, reportTask, stopTask } from "./tasks.ts";
 import type { Pkg } from "./verifyTask.ts";
 
@@ -282,6 +282,25 @@ it("checks the work of a Claude that forgot to report", async () => {
     await startTask(root, b.id, { ...tools().deps, spawn: (_b, _a, cwd) => ({ kill: () => {}, done: commit(cwd) }), gh: () => Promise.reject(new Error(error)) });
     expect((await stop).state).toBe(state);
   }
+});
+
+it("pushes and opens the pull request itself when Claude could not", async () => {
+  const root = project();
+  const { id } = await addTask(root, "Fix", "Los het op.");
+  const quiet: Spawn = (_b, _a, cwd) => ({ kill: () => {}, done: commit(cwd) }); // commits, but no push and no PR
+  const first = ended(root, id);
+  const refused = "Command failed: gh pr list\nGraphQL: Could not resolve to a Repository with the name 'x/y'. (repository)";
+  await startTask(root, id, { ...tools().deps, spawn: quiet, gh: () => Promise.reject(new Error(refused)) });
+  expect(await first).toMatchObject({ state: "draft", note: NO_ACCESS });
+
+  // The user signed in and clicks Check again.
+  const t = tools();
+  const end = ended(root, id);
+  await checkTask(root, id, { ...t.deps, gh: async (a) => (a[1] === "view" || t.gh.push(a), a[1] === "create" ? "https://github.com/x/y/pull/4\n" : "") });
+  expect(await end).toMatchObject({ state: "pr", pr: "https://github.com/x/y/pull/4" });
+  expect(git(root, "ls-remote", "origin", `refs/heads/rigora/${id}`)).not.toBe("");
+  expect(t.gh.map((a) => a[1])).toEqual(["list", "create", "ready"]);
+  expect(t.gh[1]).toEqual(expect.arrayContaining(["--draft", "--base", "main", "--head", `rigora/${id}`]));
 });
 
 it("compares with the old commit without build output of the new one", async () => {

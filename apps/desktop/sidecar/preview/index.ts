@@ -17,11 +17,22 @@ import { shimFor } from "./shims.ts";
 export type PreviewBuild = { ok: true; url: string } | Exclude<PreviewStatus, { ok: true }>;
 type Failure = Exclude<PreviewStatus, { ok: true }>;
 
+// esbuild reads this variable once, while it loads. It must not stay: every command Rigora starts would get it, and then
+// `npm ci` fails in a project with another version of esbuild.
+export async function withBinary<T>(binary: string, load: () => Promise<T>): Promise<T> {
+  process.env.ESBUILD_BINARY_PATH = binary;
+  try {
+    return await load();
+  } finally {
+    delete process.env.ESBUILD_BINARY_PATH;
+  }
+}
 async function loadEsbuild() {
-  // The packaged sidecar is one file; esbuild's binary ships next to it (scripts/build-sidecar.mjs). Set before esbuild loads.
+  const load = () => import("esbuild");
+  // The packaged sidecar is one file; esbuild's binary ships next to it (scripts/build-sidecar.mjs).
   if (!process.env.ESBUILD_BINARY_PATH && (await import("node:sea").then((sea) => sea.isSea()).catch(() => false)))
-    process.env.ESBUILD_BINARY_PATH = join(dirname(process.execPath), process.platform === "win32" ? "rigora-esbuild.exe" : "rigora-esbuild");
-  return import("esbuild");
+    return withBinary(join(dirname(process.execPath), process.platform === "win32" ? "rigora-esbuild.exe" : "rigora-esbuild"), load);
+  return load();
 }
 
 // The folders a preview may read: the project, and the Git checkout around it (a monorepo's other packages).

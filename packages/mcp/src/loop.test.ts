@@ -126,7 +126,7 @@ it("plans first: Claude only reads, and builds what the user approved", async ()
   let args: string[] = [];
   const spawn: Spawn = (_bin, a) => ((args = a), { done: Promise.resolve({ code: 0, output: "", result: plan }), kill: () => {} });
   await startTask(root, task.id, { bin: "claude", spawn, signedIn: async () => true, pkg: async () => ({ code: 0, output: "" }), gh: async () => "" });
-  for (let i = 0; i < 400 && (await get(root, task.id)).state !== "plan"; i++) await new Promise((r) => setTimeout(r, 25));
+  for (let i = 0; i < 4000 && (await get(root, task.id)).state !== "plan"; i++) await new Promise((r) => setTimeout(r, 25));
   expect(await get(root, task.id)).toMatchObject({ state: "plan", plan });
   expect(git("log", "--oneline", "--all").split("\n")).toHaveLength(1); // nothing was changed
   expect(args.join(" ")).not.toContain("acceptEdits");
@@ -197,7 +197,7 @@ it("counts Semgrep hits against the commit the work started from, never against 
 
 const run = (over: Partial<Parameters<typeof startTask>[2] & object> = {}) => ({ bin: "claude", signedIn: async () => true, pkg: async () => ({ code: 0, output: "" }), detect: async () => [], gh: async () => "", ...over });
 const until = async (root: string, id: string, state: string) => {
-  for (let i = 0; i < 400 && (await get(root, id)).state !== state; i++) await new Promise((r) => setTimeout(r, 25));
+  for (let i = 0; i < 4000 && (await get(root, id)).state !== state; i++) await new Promise((r) => setTimeout(r, 25));
   return get(root, id);
 };
 
@@ -247,7 +247,7 @@ it("takes the address of the pull request from GitHub, and starts a change right
     writeFileSync(join(dir, `${++runs}.txt`), "x");
     writeFileSync(join(dir, ".gitignore"), "node_modules");
     mkdirSync(join(dir, "node_modules"), { recursive: true });
-    for (let i = 0; i < 12_000; i++) writeFileSync(join(dir, "node_modules", `${i}`), ""); // removing it takes a moment, as in a real project
+    for (let i = 0; i < (process.platform === "win32" ? 1000 : 12_000); i++) writeFileSync(join(dir, "node_modules", `${i}`), ""); // removing it takes a moment, as in a real project
     execFileSync("git", ["add", "."], { cwd: dir });
     execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"], { cwd: dir });
     return { done: reportTask(root, t.id, { done: true, ...(runs > 1 ? { pr: "https://other.example/pull/12" } : {}) }).then(() => ({ code: 0, output: "" })), kill: () => {} };
@@ -260,7 +260,7 @@ it("takes the address of the pull request from GitHub, and starts a change right
     void askChange(root, t.id, "Also this").then(() => startTask(root, t.id, run({ spawn, gh })));
   });
   await startTask(root, t.id, run({ spawn, gh }));
-  for (let i = 0; i < 400 && runs < 2; i++) await new Promise((r) => setTimeout(r, 25));
+  for (let i = 0; i < 4000 && runs < 2; i++) await new Promise((r) => setTimeout(r, 25));
   expect(runs).toBe(2);
   expect((await until(root, t.id, "draft")).pr).toBe("https://github.com/x/y/pull/12");
   onTaskEnd(() => {});

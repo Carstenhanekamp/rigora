@@ -106,7 +106,7 @@ it("leaves Rigora's own tasks alone, keeps a running task running, and never gue
 
 // The checks themselves (plan 0048, now behind rigora_check): a project with lint, typecheck and build, and a branch with fix.txt.
 function full(at = "") {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rigora-judge-full-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "rigora-judge-full-")));
   git(root, "init", "-q", "-b", "main");
   mkdirSync(join(root, at), { recursive: true });
   commit(root, join(at, "package.json"), JSON.stringify({ scripts: { lint: "eslint", typecheck: "tsc", build: "next build", "test:e2e": "playwright test" } }));

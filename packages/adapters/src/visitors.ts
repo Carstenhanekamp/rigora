@@ -94,9 +94,17 @@ export async function findScripts(root: string, files: readonly string[]): Promi
 export type Exec = (file: string, args: string[]) => Promise<string>;
 const liveExec: Exec = (file, args) => promisify(execFile)(file, args, { timeout: 30_000 }).then((r) => r.stdout);
 export async function readKeychain(name: string, exec: Exec = liveExec, platform = process.platform): Promise<string | undefined> {
-  const cmd: [string, string[]] | undefined =
-    platform === "darwin" ? ["security", ["find-generic-password", "-s", "rigora", "-a", name, "-w"]] : platform === "linux" ? ["secret-tool", ["lookup", "service", "rigora", "username", name]] : undefined;
+  const read = async (account: string) => {
+    const cmd: [string, string[]] | undefined =
+      platform === "darwin" ? ["security", ["find-generic-password", "-s", "rigora", "-a", account, "-w"]] : platform === "linux" ? ["secret-tool", ["lookup", "service", "rigora", "username", account]] : undefined;
+    return cmd && ((await exec(...cmd).catch(() => "")).trim() || undefined);
+  };
   // shortcut: Windows has no built-in reader for Credential Manager; the MCP tool answers without numbers there.
-  if (!cmd) return undefined;
-  return (await exec(...cmd).catch(() => "")).trim() || undefined;
+  if (platform !== "darwin") return read(name);
+  // On macOS the app keeps all secrets in one "vault" item (apps/desktop/src-tauri/src/secret.rs); older ones stand alone.
+  const vault = (await read("vault")) ?? "{}";
+  let inVault: unknown;
+  // `security -w` prints hex when the value holds non-ASCII; JSON itself never looks like hex.
+  try { inVault = JSON.parse(/^[0-9a-f]+$/i.test(vault) ? Buffer.from(vault, "hex").toString() : vault)[name]; } catch { /* unreadable vault: try the old item */ }
+  return typeof inVault === "string" ? inVault : read(name);
 }

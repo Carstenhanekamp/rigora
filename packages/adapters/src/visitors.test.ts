@@ -44,11 +44,20 @@ it("reads the key with the OS's own tool, not on Windows", async () => {
   const calls: string[][] = [];
   const exec = async (file: string, args: string[]) => (calls.push([file, ...args]), "secret\n");
   expect(await readKeychain("rybbit:https://a.example", exec, "darwin")).toBe("secret");
-  expect(calls[0]).toEqual(["security", "find-generic-password", "-s", "rigora", "-a", "rybbit:https://a.example", "-w"]);
+  expect(calls[0]).toEqual(["security", "find-generic-password", "-s", "rigora", "-a", "vault", "-w"]);
+  expect(calls[1]).toEqual(["security", "find-generic-password", "-s", "rigora", "-a", "rybbit:https://a.example", "-w"]);
   expect(await readKeychain("x", exec, "linux")).toBe("secret");
-  expect(calls[1][0]).toBe("secret-tool");
+  expect(calls[2][0]).toBe("secret-tool");
   expect(await readKeychain("x", exec, "win32")).toBeUndefined();
   expect(await readKeychain("x", async () => Promise.reject(new Error("no entry")), "darwin")).toBeUndefined();
+});
+
+it("reads the app's vault on macOS, also when security prints it as hex", async () => {
+  const vault = JSON.stringify({ x: "wachtwoord-é", y: "two" });
+  const from = (out: string) => async (_: string, args: string[]) => (args.includes("vault") ? out : "old\n");
+  expect(await readKeychain("x", from(vault), "darwin")).toBe("wachtwoord-é");
+  expect(await readKeychain("y", from(Buffer.from(vault).toString("hex")), "darwin")).toBe("two");
+  expect(await readKeychain("z", from(vault), "darwin")).toBe("old");
 });
 
 afterEach(() => vi.unstubAllGlobals());

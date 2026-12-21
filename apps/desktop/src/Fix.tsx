@@ -1,6 +1,6 @@
 import type { ClaudeTask, GitFile, GitPlaces, Issue, Project, PullState } from "@rigora/protocol";
 import { Badge, Button, Dialog, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
-import { isFeature, isIssueKey, isOurs, keysOf, NO_ACCESS, promptData, stemOf, titlesIn, TOO_LATE } from "@rigora/mcp/task-prompt";
+import { isFeature, isIssueKey, isOurs, keysOf, NO_ACCESS, stemOf, titlesIn, TOO_LATE } from "@rigora/mcp/task-prompt";
 import { useCallback, useEffect, useState } from "react";
 import { openUrl } from "./editor.ts";
 import { ago, Diff, type GitLoad } from "./Git.tsx";

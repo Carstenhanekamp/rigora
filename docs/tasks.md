@@ -48,7 +48,9 @@ What a person must do before the change goes live, such as a database migration,
 
 ## Package updates
 
-Known leaks in packages (OSV-Scanner) are not mixed with code issues. *Update packages* on Issues copies them as one task for your agent. Its prompt asks to keep packages that belong together on one version, to avoid a new major version, and to say whether a database migration is needed.
+Known leaks in packages (OSV-Scanner) are not mixed with code issues. *Update packages* on Issues copies them as one task for your agent.
+
+**Apply fix** (plan 0070, step 5) updates one package without an AI, when its fixed version is in the same major version (on `0.x`: the same minor). The window shows the change, such as `next 16.2.6 → 16.2.9`. On the click Rigora makes branch `rigora/<id>` from your base branch in its own folder, raises the version in `package.json` (keeping `^`, `~` or an exact version), installs with your package manager, and checks that the lockfile has the fixed version or newer and no longer the old one. Then it commits, pushes, opens a draft pull request and runs the checks of `rigora_check`; when they pass the pull request is marked ready. It is a task of Rigora's own, so you can merge it in Rigora. A new major version, a package with no fixed version, a version range that is not plain, or an old version that another package keeps in the lockfile has no button or ends as *Failed* with the reason: copy those for your agent. Its prompt asks to keep packages that belong together on one version, to avoid a new major version, and to say whether a database migration is needed.
 
 ## Stop and remove
 

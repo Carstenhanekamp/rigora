@@ -1,5 +1,5 @@
 import type { CiLog, ComponentInfo, DnsRecord, Issue, IssueArea, Project } from "@rigora/protocol";
-import { Badge, Button, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
+import { Badge, Button, Dialog, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChecksTab, missingText, ranOf, ranText, useChecks } from "./Checks.tsx";
 import { openFile, openUrl } from "./editor.ts";
@@ -10,7 +10,7 @@ import { card, Chevron, mono, Qa, qaList, sub } from "./parts.tsx";
 import { SendMany, type SendOption } from "./SendWindow.tsx";
 import { call } from "./sidecar.ts";
 import { packageTaskOf, SendButton, TaskChip, TasksSection, taskOf, useTasks, whyNot, type TasksLoad } from "./Tasks.tsx";
-import { isPackageIssue, keysOf, promptData } from "@rigora/mcp/task-prompt";
+import { canApply, isPackageIssue, keysOf, promptData } from "@rigora/mcp/task-prompt";
 
 const BATCH = 20;
 // One task with hundreds of issues is too much for one Claude run; the next click sends the next batch. Known leaks in
@@ -242,6 +242,7 @@ export const isKey = (i: Issue) => i.key.startsWith("scanner:gitleaks:");
 // One issue: a line, and opened in place what it is, what can go wrong and what happens next (plan 0068).
 function IssueRow({ issue: i, project, tasks, components, isOpen, isFocus, onToggle, onIgnore, onOpenArea }: { issue: Issue; project: Project; tasks: ReturnType<typeof useTasks>; components: ComponentInfo[]; isOpen: boolean; isFocus: boolean; onToggle: () => void; onIgnore: (keys: string[], ignored: boolean, reason?: string) => Promise<void>; onOpenArea: (area: IssueArea) => void }) {
   const [busy, setBusy] = useState(false);
+  const [applying, setApplying] = useState(false);
   const [failed, setFailed] = useState<string>();
   const row = useRef<HTMLLIElement>(null);
   const task = taskOf(tasks.load, keysOf(i));
@@ -283,7 +284,13 @@ function IssueRow({ issue: i, project, tasks, components, isOpen, isFocus, onTog
           {!i.ignored &&
             (task ? (
               <TaskChip task={task} onRetry={i.package ? undefined : tasks.retry} />
-            ) : i.package ? null : needsYou(i) ? (
+            ) : i.package ? (
+              canApply(i.package) && (
+                <Button variant="primary" className="min-w-26 justify-center" aria-label={`Apply fix: ${i.title}`} onPress={() => setApplying(true)}>
+                  Apply fix…
+                </Button>
+              )
+            ) : needsYou(i) ? (
               !isOpen && (
                 <Button variant="primary" className="min-w-26 justify-center" aria-label={`${i.records ? "Show record" : "Show steps"}: ${i.title}`} onPress={onToggle}>
                   {i.records ? "Show record" : "Show steps"}
@@ -303,8 +310,42 @@ function IssueRow({ issue: i, project, tasks, components, isOpen, isFocus, onTog
         </div>
       </div>
       {failed && <ErrorLine className="px-3.5 pb-2.5 pl-15">{failed}</ErrorLine>}
+      {applying && canApply(i.package) && <ApplyWindow issue={i} pkg={i.package} onClose={() => setApplying(false)} onDone={() => setApplying(false)} />}
       {isOpen && <IssueDetail issue={i} project={project} tasks={tasks} task={!!task} components={components} send={send({})} onOpenArea={onOpenArea} onFail={setFailed} />}
     </li>
+  );
+}
+
+// Apply fix (plan 0070, step 5): the change first; on the click Rigora updates the package on a branch, checks it and opens a draft pull request.
+function ApplyWindow({ issue: i, pkg, onClose, onDone }: { issue: Issue; pkg: { name: string; version: string; fix: string }; onClose: () => void; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string>();
+  const apply = async () => {
+    setBusy(true);
+    setFailed(undefined);
+    await call("packages.fix", { key: i.key }).then(onDone, (e: Error) => (setFailed(e.message), setBusy(false)));
+  };
+  return (
+    <Dialog title={`Update ${pkg.name}?`} isOpen isBusy={busy} onClose={onClose}>
+      <div className={`mt-2 ${mono}`}>
+        {pkg.name} {pkg.version} → {pkg.fix}
+      </div>
+      <div className="mt-1 text-fg-2">
+        {count(i.leaks?.length ?? 1, "vulnerability", "vulnerabilities")} · or a newer {pkg.version.split(".")[0]}.x if the lockfile picks one
+      </div>
+      <div className="mt-4 rounded-(--radius-sm) bg-surface px-3.5 py-2.5">
+        <span className="font-medium">What happens next: </span>a branch from your base branch, the update with your package manager, Rigora's checks, and a draft pull request. Nothing is merged.
+      </div>
+      {failed && <ErrorLine className="mt-2.5">{failed}</ErrorLine>}
+      <div className="mt-5 flex items-center gap-2 border-t border-line pt-3">
+        <Button className="ml-auto" isDisabled={busy} onPress={onClose}>
+          Cancel
+        </Button>
+        <Button variant="primary" isDisabled={busy} onPress={() => void apply()}>
+          Apply fix
+        </Button>
+      </div>
+    </Dialog>
   );
 }
 

@@ -35,6 +35,16 @@ export const isOurs = (t: Pick<ClaudeTask, "id" | "own" | "branch">) => !!t.own 
 export const isPackageIssue = (key: string) => key.startsWith("scanner:osv:");
 // A package row on Issues stands for all its leaks; tasks and ignores use their keys (plan 0050).
 export const keysOf = (i: Pick<Issue, "key" | "leaks">) => i.leaks?.map((l) => l.key) ?? [i.key];
+// Apply fix (plan 0070, step 5): only an update within the same line, which a package manager does without an AI. On 0.x the minor
+// version is the line. Everything else (a new major version, no fixed version) is a task for the agent.
+const VERSION = /^\d+\.\d+\.\d+$/;
+export const newer = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true }) > 0;
+export const sameLine = (a: string, b: string) => {
+  const [x, y] = [a.split("."), b.split(".")];
+  return x[0] === y[0] && (x[0] !== "0" || x[1] === y[1]);
+};
+export const canApply = (p?: { name: string; version: string; fix?: string }): p is { name: string; version: string; fix: string } =>
+  !!p?.fix && /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i.test(p.name) && VERSION.test(p.version) && VERSION.test(p.fix) && sameLine(p.version, p.fix) && newer(p.fix, p.version);
 export const isPackageTask = (t: { issues: string[] }) => t.issues.length > 0 && t.issues.every(isPackageIssue);
 
 // A new commit on a branch is a new failed build with a key of its own, but the same problem: without the commit.

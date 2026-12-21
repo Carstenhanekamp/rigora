@@ -8,7 +8,7 @@ import { deleteMedia, readLibrary, readMediaFile, readUsage, saveMediaAlt } from
 import { aiUsed, isFindStale, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { checkMerges, mergeTask, projectChecks, readLive, readPlaces, readPull, scanOne, readTasks, shownTasks, syncPulls, stopTask } from "@rigora/mcp";
+import { checkMerges, mergeTask, startPackageFix, projectChecks, readLive, readPlaces, readPull, scanOne, readTasks, shownTasks, syncPulls, stopTask } from "@rigora/mcp";
 import { claudeState, connectClient, isStale, leaksOutdated, loginClaude, onScan, sourceName, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, writeCi, runChecksOnce, saveSteps, scanAgain, scanLeaks, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile, realpath, stat } from "node:fs/promises";
@@ -328,6 +328,15 @@ const methods: Record<string, Handler> = {
     pulls.at = 0;
     void checkPulls(dir, notify).catch(() => {});
     return result;
+  },
+  // Apply fix (plan 0070, step 5): the row is looked up here, so only a package Rigora found can be updated.
+  "packages.fix": async (params) => {
+    if (!root || !index) throw new Error("No project");
+    const row = (await project(root, index)).issues.find((i) => i.key === String(params?.key ?? ""));
+    if (!row?.package || row.ignored) throw new Error("This package is no longer in the list. Scan again.");
+    const { task, done } = await startPackageFix(projectRoot(), { ...row.package, keys: row.leaks?.map((l) => l.key) ?? [row.key] }, { gh });
+    void done;
+    return task;
   },
   "tasks.stop": async (params) => {
     const id = String(params?.id ?? "");

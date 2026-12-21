@@ -901,6 +901,7 @@ export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "
 export { aiUsed } from "./aiUsage.ts";
 export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability, isFindStale, MAX_QUESTIONS, MAX_SITES, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sitesOf, sourcesOf, testAi } from "./findability.ts";
 export { addRecipe, formatPackages, installRecipe, projectRecipes, readPackages, RECIPES, retryExec } from "./packages.ts";
+export { startPackageFix } from "./packageFix.ts";
 export { addTask, formatTasks, readTasks, reportTask, shownTasks, stopTask, taskPrompt } from "./tasks.ts";
 export { mergeTask, readPull } from "./mergeTask.ts";
 export { checkMerges } from "./checkMerged.ts";

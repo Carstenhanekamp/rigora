@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { CheckRow, ClaudeTask, Issue } from "@rigora/protocol";
-import { APPROVED, CHANGE, NO_ACCESS, NO_ANSWER } from "@rigora/mcp/task-prompt";
+import { APPROVED, CHANGE, NO_ACCESS } from "@rigora/mcp/task-prompt";
 import { expect, it } from "vitest";
 import { nextStepOf, proofOf, solvesOf, stepsOf } from "./Fix.tsx";
 import { explain, hidesCode, needsYou } from "./issueText.ts";

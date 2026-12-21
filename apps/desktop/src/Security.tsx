@@ -5,6 +5,7 @@ import { promptData } from "@rigora/mcp/task-prompt";
 import { ago } from "./Git.tsx";
 import { PackagesButton } from "./Issues.tsx";
 import { useBusy, useRunning } from "./running.ts";
+import { SendMany } from "./SendWindow.tsx";
 import { call, on } from "./sidecar.ts";
 import { SendButton, TaskChip, taskOf, useTasks, whyNot } from "./Tasks.tsx";
 
@@ -17,8 +18,14 @@ const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
 const severityLabel: Record<Severity, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 const severityTone = { critical: "error", high: "error", medium: "warning", low: "neutral" } as const;
 const sourceName: Record<SecuritySource, string> = { semgrep: "Semgrep CE", gitleaks: "Gitleaks", osv: "OSV-Scanner", "security-review": "Claude /security-review", "cloudflare-audit": "Cloudflare security-audit", aikido: "Aikido" };
-const sourceKind: Record<SecuritySource, string> = { semgrep: "code", gitleaks: "secrets, including the Git history", osv: "dependencies", "security-review": "via MCP", "cloudflare-audit": "via MCP", aikido: "optional, via MCP" };
-const SOURCES: SecuritySource[] = ["semgrep", "gitleaks", "osv", "security-review", "cloudflare-audit", "aikido"];
+type Scanner = "gitleaks" | "semgrep" | "osv";
+// By what they protect; the tool's name is the small text (plan 0068).
+const SCANS: { id: Scanner; title: string; short: string; reads: string }[] = [
+  { id: "gitleaks", title: "Leaked keys and passwords", short: "leaked keys", reads: "Git history" },
+  { id: "semgrep", title: "Unsafe code patterns", short: "unsafe code", reads: "your code" },
+  { id: "osv", title: "Known leaks in packages", short: "packages with known leaks", reads: "lockfile" },
+];
+const AUDITS: SecuritySource[] = ["security-review", "cloudflare-audit", "aikido"];
 const statusLabel = { open: "Open", ignored: "False positive", resolved: "Resolved" } as const;
 
 const placeOf = (f: Finding) => [f.file && (f.line ? `${f.file}:${f.line}` : f.file), f.package, f.commit && `commit ${f.commit}`].filter(Boolean).join(" · ");
@@ -40,7 +47,7 @@ export const promptFor = (project: string, list: Finding[]) =>
 // Board Beveiliging (6.1): findings of local scanners and AI audits, worst first.
 // `requested`: Project › Beveiligingsscan starten in the menu bar (plan 0040). Called once the overview is there.
 // `issues`: the same findings as rows on Issues, for the packages.
-export function SecurityPage({ project, issues, onChange, requested }: { project: Project; issues: Issue[]; onChange: () => void; requested?: () => void }) {
+export function SecurityPage({ project, issues, onChange, onOpenIssue, requested }: { project: Project; issues: Issue[]; onChange: () => void; onOpenIssue: (key: string) => void; requested?: () => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [filter, setFilter] = useState<"open" | "all">("open");
   const [selected, setSelected] = useState<string>();
@@ -48,9 +55,10 @@ export function SecurityPage({ project, issues, onChange, requested }: { project
   const active = useRunning();
   const scansNow = (s: SecuritySource) => active.some((a) => a.id === `scan:${s}`);
   // Also a scan from before the user came to this page (plan 0051). OSV-Scanner alone may be the automatic one, which must not block a full scan.
-  const scanning = clicked || SOURCES.some((s) => s !== "osv" && scansNow(s));
-  const [own, setInstalling] = useState<SecuritySource>();
-  const installing = useBusy("security.install", (error) => void (own || (setFailed(error), fetch()))) || !!own;
+  const scanning = clicked || (["semgrep", "gitleaks"] as const).some(scansNow);
+  const [own, setInstalling] = useState(false);
+  const [tools, setTools] = useState(false);
+  const installing = useBusy("security.setup", (error) => void (own || (setFailed(error), fetch()))) || own;
   const [failed, setFailed] = useState<string>();
   const [sendFailed, setSendFailed] = useState<string>();
   const tasks = useTasks(project);
@@ -63,32 +71,23 @@ export function SecurityPage({ project, issues, onChange, requested }: { project
   useEffect(() => void fetch(), []);
   useEffect(() => on("security.changed", () => void fetch()), []);
 
-  const scan = async () => {
-    setScanning(true);
+  const work = async (method: "security.scan" | "security.setup", params: { scanner?: Scanner } = {}) => {
+    const set = method === "security.setup" ? setInstalling : setScanning;
+    set(true);
     setFailed(undefined);
     try {
-      setLoad({ state: "ready", data: await call<SecurityOverview>("security.scan") });
+      setLoad({ state: "ready", data: await call<SecurityOverview>(method, params) });
+    } catch (e) {
+      setFailed((e as Error).message);
+      await fetch(); // what did work is saved
+    } finally {
+      set(false);
       onChange();
-    } catch (e) {
-      setFailed((e as Error).message);
-    } finally {
-      setScanning(false);
-    }
-  };
-  const install = async (scanner: SecuritySource) => {
-    setInstalling(scanner);
-    setFailed(undefined);
-    try {
-      setLoad({ state: "ready", data: await call<SecurityOverview>("security.install", { scanner }) });
-    } catch (e) {
-      setFailed((e as Error).message);
-    } finally {
-      setInstalling(undefined);
     }
   };
   const ignore = async (f: Finding, on: boolean) => {
     try {
-      await call("issues.ignore", { key: `scanner:${f.key}`, ignored: on });
+      await call("issues.ignore", { key: `scanner:${f.key}`, ignored: on, ...(on ? { reason: "false positive" } : {}) });
       await fetch();
       onChange();
     } catch (e) {
@@ -101,9 +100,9 @@ export function SecurityPage({ project, issues, onChange, requested }: { project
   const findings = d?.runs.flatMap((r) => r.findings) ?? [];
   const isIgnored = (f: Finding) => ignored.has(`scanner:${f.key}`);
   const open = findings.filter((f) => !isIgnored(f));
-  // Leaks in packages go together, with Pakketten bijwerken. Worst first; the next click sends the next batch.
-  const code = open.filter((f) => f.source !== "osv").sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
-  const toClaude = code.filter((f) => !taskOf(tasks.load, keyOf(f))).slice(0, BATCH);
+  // Leaks in packages go together, with Pakketten bijwerken. A leaked key needs the user first: its steps are on Issues. Worst first; the next click sends the next batch.
+  const code = open.filter((f) => f.source !== "osv" && f.source !== "gitleaks").sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
+  const toClaude = code.filter((f) => !taskOf(tasks.load, keyOf(f)));
   const resolved = d?.runs.flatMap((r) => r.resolved) ?? [];
   const byWorst = (a: Row, b: Row) => SEVERITIES.indexOf(a.f.severity) - SEVERITIES.indexOf(b.f.severity);
   const rows: Row[] = (
@@ -119,36 +118,67 @@ export function SecurityPage({ project, issues, onChange, requested }: { project
     // Runs when the request or the data arrives; requested() clears it in App first, so the action runs once.
     if (!requested || !d) return;
     requested();
-    if (anyInstalled && !scanning && !installing) void scan(); // no scanner yet: the page shows how to install one
+    if (anyInstalled && !scanning && !installing) void work("security.scan"); // no scanner yet: the page shows how to install one
   }, [requested, d]);
-  const detail = d && (d.runs.length ? `${open.length} open · last scan ${ago(lastRun)}` : "not scanned yet");
+  // A failed or missing scan is never the same as a clean one (plan 0068).
+  const worked = (s: Scanner) => !!runOf(s)?.ranAt && !runOf(s)?.error;
+  const wrong = SCANS.filter((s) => !worked(s.id));
+  const failedScans = wrong.filter((s) => runOf(s.id)?.error);
+  const started = SCANS.some((s) => runOf(s.id));
+  const audited = !!d && AUDITS.some((s) => runOf(s));
+  const missing = !!d && SCANS.some((s) => !d.installed[s.id]);
+  const detail = d && (!started ? "Not checked yet" : [wrong.length ? `Not fully checked · ${SCANS.length - wrong.length} of ${SCANS.length} scans worked` : `${open.length} open`, `last scan ${ago(lastRun)}`].join(" · "));
+  const busy = scanning || installing;
+  const setupButton = (variant: "primary" | "secondary", label = "Install and scan") => (
+    <Button variant={variant} isDisabled={busy} onPress={() => void work("security.setup")}>
+      {installing ? "Installing…" : scanning ? "Scanning…" : label}
+    </Button>
+  );
+  const names = (list: typeof SCANS) => list.map((s) => s.short).join(list.length > 2 ? ", " : " and ").replace(/, ([^,]*)$/, " and $1");
+  const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 
-  const sources = d && (
-    <section className={`${card} p-4`}>
-      <h2 className="m-0 text-(length:--text-ui) font-semibold">Sources</h2>
-      {SOURCES.map((s) => {
+  const scanCards = d && (
+    <div className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
+      {SCANS.map((s) => {
+        const run = runOf(s.id);
+        const n = open.filter((f) => f.source === s.id).length;
+        const active = scansNow(s.id) || (installing && !worked(s.id));
+        return (
+          <section key={s.id} aria-label={s.title} className={`${card} flex flex-col gap-2 p-4`}>
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="m-0 text-(length:--text-ui) font-semibold">{s.title}</h2>
+              {active ? <Badge>Running</Badge> : run?.error ? <Badge tone="error">Scan failed</Badge> : !run ? <Badge>Not checked</Badge> : n ? <Badge tone={open.some((f) => f.source === s.id && severityTone[f.severity] === "error") ? "error" : "warning"}>{n} found</Badge> : <Badge tone="live">Nothing found</Badge>}
+            </div>
+            <span className="text-(length:--text-sm) text-fg-2">
+              {sourceName[s.id]} · {s.reads}
+            </span>
+            <div className="mt-auto flex min-h-7 items-center justify-between gap-2">
+              <span className="min-w-0 text-(length:--text-sm) break-words text-fg-2">{run?.error ?? (run?.ranAt ? ago(run.ranAt) : "never")}</span>
+              {!d.installed[s.id]
+                ? setupButton("secondary")
+                : (!run || run.error) && (
+                    <Button aria-label={`${run ? "Try again" : "Scan"}: ${s.title}`} isDisabled={busy || active} onPress={() => void work("security.scan", { scanner: s.id })}>
+                      {run ? "Try again" : "Scan"}
+                    </Button>
+                  )}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+  const audits = d && (
+    <section aria-label="Reviews by AI tools" className={`${card} p-4`}>
+      <h2 className="m-0 text-(length:--text-ui) font-semibold">Reviews by AI tools</h2>
+      {AUDITS.map((s) => {
         const run = runOf(s);
-        const scanner = s in d.installed ? d.installed[s as keyof SecurityOverview["installed"]] : undefined;
         return (
           <div key={s} className="flex items-center justify-between gap-2 border-b border-line py-2 last:border-0">
             <div className="min-w-0">
               <div className="font-medium">{sourceName[s]}</div>
-              <div className="text-(length:--text-sm) text-fg-2">
-                {sourceKind[s]} · {run?.ranAt ? ago(run.ranAt) : "never"}
-              </div>
-              {run?.error && <div className="text-(length:--text-sm) text-fg-2">{run.error}</div>}
+              <div className="text-(length:--text-sm) text-fg-2">{run?.ranAt ? ago(run.ranAt) : "never"}</div>
             </div>
-            {scanner === false ? (
-              <Button isDisabled={installing} onPress={() => install(s)}>
-                {own === s ? "Installing…" : "Install"}
-              </Button>
-            ) : scansNow(s) ? (
-              <Badge tone="neutral">Running</Badge>
-            ) : run?.error ? (
-              <Badge tone="error">Failed</Badge>
-            ) : scanner || run ? (
-              <Badge tone="live">Active</Badge>
-            ) : null}
+            {run?.error ? <Badge tone="error">Failed</Badge> : null}
           </div>
         );
       })}
@@ -160,22 +190,27 @@ export function SecurityPage({ project, issues, onChange, requested }: { project
       <TopBar crumbs={[project.name, "Security"]} detail={detail}>
         {d && (
           <>
-            <Button isDisabled={scanning || installing || !anyInstalled} onPress={scan}>
-              {scanning ? "Scanning…" : "Scan now"}
-            </Button>
+            {started && (
+              <Button isDisabled={busy || !anyInstalled} onPress={() => void work("security.scan")}>
+                {scanning ? "Scanning…" : "Scan again"}
+              </Button>
+            )}
             <PackagesButton project={project.name} issues={issues} tasks={tasks} onFail={setSendFailed} />
             {code.length > 0 && (
-              <SendButton
+              <SendMany
                 variant="primary"
                 tasks={tasks}
-                title={toClaude.length === 1 ? toClaude[0].title : `Fix ${toClaude.length} security problems`}
-                prompt={() => promptFor(project.name, toClaude)}
-                issues={toClaude.map(keyOf)}
+                options={toClaude.map((f, n) => ({ id: f.key, title: f.title, note: severityLabel[f.severity], issues: [keyOf(f)], on: n < BATCH }))}
+                build={(ids) => {
+                  const list = toClaude.filter((f) => ids.includes(f.key));
+                  return { title: list.length === 1 ? list[0].title : `Fix ${list.length} security problems`, prompt: promptFor(project.name, list) };
+                }}
+                max={BATCH}
                 why={toClaude.length ? undefined : whyNot(tasks.load, code.map(keyOf))}
                 onFail={setSendFailed}
               >
-                Send all to Claude
-              </SendButton>
+                {toClaude.length > 1 ? `Send ${Math.min(toClaude.length, BATCH)} problems to Claude` : "Send to Claude"}
+              </SendMany>
             )}
           </>
         )}
@@ -195,21 +230,20 @@ export function SecurityPage({ project, issues, onChange, requested }: { project
           <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-3">
             {failed && <ErrorLine>{failed}</ErrorLine>}
             {sendFailed && <ErrorLine>{sendFailed}</ErrorLine>}
-            {!d.runs.length ? (
+            {(started || audited || tools) && scanCards}
+            {!started && !audited ? (
               <Panel title="Security">
-                <PanelState
-                  title={anyInstalled ? "Not scanned yet" : "No scanner yet"}
-                  text={
-                    anyInstalled
-                      ? "Rigora runs the scanners on this computer; no code leaves it. A scan can take a few minutes."
-                      : "Install Semgrep CE, Gitleaks or OSV-Scanner (free, no account needed). Rigora runs them on this computer."
-                  }
-                >
-                  {anyInstalled && (
-                    <Button variant="primary" isDisabled={scanning} onPress={scan}>
-                      {scanning ? "Scanning…" : "Scan now"}
+                <PanelState title="Security is not checked yet" text={`Rigora looks for leaked keys, unsafe code and packages with known leaks.${missing ? " Free tools are needed for that." : ""} Your code stays on this computer.`}>
+                  {missing ? (
+                    setupButton("primary")
+                  ) : (
+                    <Button variant="primary" isDisabled={busy} onPress={() => void work("security.scan")}>
+                      {scanning ? "Scanning…" : "Scan"}
                     </Button>
                   )}
+                  <Button variant="ghost" aria-expanded={tools} onPress={() => setTools(!tools)}>
+                    {tools ? "Hide the three tools" : "Show the three tools"}
+                  </Button>
                 </PanelState>
               </Panel>
             ) : (
@@ -221,8 +255,8 @@ export function SecurityPage({ project, issues, onChange, requested }: { project
                     return (
                       <div key={s} className="bg-bg px-4 py-3">
                         <div className="text-(length:--text-sm) font-medium text-fg-2">{severityLabel[s]}</div>
-                        <div className={`mt-0.5 text-(length:--text-lg) font-semibold tabular-nums ${n && severityTone[s] === "error" ? "text-error-fg" : n && severityTone[s] === "warning" ? "text-warning-fg" : ""}`}>{n}</div>
-                        <div className="text-fg-2">{done ? `${done} resolved` : n ? "open" : "nothing open"}</div>
+                        <div className={`mt-0.5 text-(length:--text-lg) font-semibold tabular-nums ${n && severityTone[s] === "error" ? "text-error-fg" : n && severityTone[s] === "warning" ? "text-warning-fg" : ""}`}>{n || wrong.length < SCANS.length || audited ? n : "–"}</div>
+                        <div className="text-fg-2">{done ? `${done} resolved` : n ? "open" : !wrong.length ? "nothing open" : wrong.length < SCANS.length || audited ? "nothing found so far" : "not checked"}</div>
                       </div>
                     );
                   })}
@@ -241,7 +275,22 @@ export function SecurityPage({ project, issues, onChange, requested }: { project
                     />
                   </div>
                   {!rows.length ? (
-                    <PanelState title="Nothing open" text="The last scan found no problems, or you marked them as false positives." />
+                    wrong.length ? (
+                      <PanelState
+                        title="Not fully checked"
+                        text={`${wrong.length < SCANS.length ? `No open problems with ${names(SCANS.filter((s) => worked(s.id)))}. ` : ""}${cap(names(wrong))} ${failedScans.length ? "could not be checked." : "were not checked."}`}
+                      >
+                        {missing ? (
+                          setupButton("primary")
+                        ) : (
+                          <Button variant="primary" isDisabled={busy} onPress={() => void work("security.scan", wrong.length === 1 ? { scanner: wrong[0].id } : {})}>
+                            {scanning ? "Scanning…" : failedScans.length ? "Try again" : "Scan"}
+                          </Button>
+                        )}
+                      </PanelState>
+                    ) : (
+                      <PanelState title="Nothing open" text={findings.length ? "All three scans worked. You marked what they found as a false positive." : "All three scans worked and found nothing."} />
+                    )
                   ) : (
                     <table className="w-full min-w-[640px] border-collapse text-left">
                       <thead>
@@ -280,7 +329,11 @@ export function SecurityPage({ project, issues, onChange, requested }: { project
                                     <span className="inline-flex">
                                       <TaskChip task={task} onRetry={f.source === "osv" ? undefined : tasks.retry} />
                                     </span>
-                                  ) : f.source === "osv" ? null : (
+                                  ) : f.source === "osv" ? null : f.source === "gitleaks" ? (
+                                    <Button aria-label={`Show steps: ${f.title}`} onPress={() => onOpenIssue(keyOf(f))}>
+                                      Show steps
+                                    </Button>
+                                  ) : (
                                     <SendButton aria-label={`Send to Claude: ${f.title}`} tasks={tasks} title={f.title} prompt={() => promptFor(project.name, [f])} issues={[keyOf(f)]} onFail={setSendFailed} />
                                   ))}
                               </td>
@@ -313,9 +366,12 @@ export function SecurityPage({ project, issues, onChange, requested }: { project
                 {current.status !== "resolved" && (
                   <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                     {current.status === "open" ? (
-                      <Button variant="ghost" onPress={() => ignore(current.f, true)}>
-                        Ignore as false positive
-                      </Button>
+                      <>
+                        <Button onPress={() => onOpenIssue(keyOf(current.f))}>Explain</Button>
+                        <Button variant="ghost" onPress={() => ignore(current.f, true)}>
+                          Ignore as false positive
+                        </Button>
+                      </>
                     ) : (
                       <Button variant="ghost" onPress={() => ignore(current.f, false)}>
                         Show again
@@ -326,7 +382,7 @@ export function SecurityPage({ project, issues, onChange, requested }: { project
               </section>
             )}
             {!current && rows.length > 0 && <section className={`${card} p-4 text-fg-2`}>Choose a finding in the list</section>}
-            {sources}
+            {audits}
           </aside>
         </div>
       )}

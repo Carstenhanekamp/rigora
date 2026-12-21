@@ -34,7 +34,7 @@ pub fn tray_hide(app: AppHandle) {
     let _ = app;
 }
 
-// Open Rigora, and with `menu` also run that menu action there (All tasks opens Issues).
+// Open Rigora, and with `menu` also run that menu action there (Claude tasks opens Issues).
 #[tauri::command]
 pub fn tray_open(app: AppHandle, menu: Option<String>) {
     #[cfg(target_os = "macos")]

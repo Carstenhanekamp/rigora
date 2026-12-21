@@ -9,7 +9,7 @@ The first start of Rigora, when there is no recent project yet. Four steps; *Ski
    - *Open folder*: pick the folder of your web app. It opens right away; a box shows what was found (name and number of files, Next.js, Payload). When the folder itself is no app but has one in a subfolder (`site`, `apps/web`, at most two folders deep), Rigora opens that subfolder; with more than one it asks which. This goes for every way to open a project. A monorepo (`workspaces` or `pnpm-workspace.yaml`) opens at its root.
    - *Clone repository*: a URL (`https://…`, `git@host:owner/repo.git`, `ssh://…`, or short `github.com/owner/repo`) and the folder to clone into. Rigora makes a subfolder named after the repository and opens it. *Next* works once the project is open.
 3. **AI tools**: *Connect* puts Rigora's MCP server into Claude Code, Codex or Cursor, the same as on the MCP page. The profile (*Design*, *Build*, *Ship*) sets which tools they get.
-4. **Index**: Rigora reads the project once; the steps fill in with the number of routes, components and collections when it is done. *Go to overview* works at any time; indexing goes on in the background.
+4. **Index**: Rigora reads the project once; the steps fill in with the number of routes, components and collections when it is done. Then *Install and scan* looks for leaked keys, unsafe code and packages with known leaks: it installs the free scanners that are missing and runs them, and nothing happens without that click. *Go to overview* works at any time; both go on in the background.
 
 ## Cloning and access
 

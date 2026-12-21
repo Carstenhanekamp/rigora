@@ -7,10 +7,10 @@ import { isMac } from "./shortcuts.ts";
 // item's icon and title and passes the snapshot on to the panel window. Nothing new is read: it is the Bezig list.
 export interface TraySnapshot {
   project?: string;
-  lead?: { title: string; state: "run" | "check"; steps: string[]; done: number; branch?: string };
-  jobs: { label: string; detail: string }[]; // other Claude tasks that run, then the sidecar's own work
-  next?: string; // the first queued task
-  waiting?: { title: string; state: "draft" | "pr" };
+  lead?: { id: string; title: string; state: "run" | "check"; steps: string[]; done: number; branch?: string };
+  jobs: { id?: string; label: string; detail: string }[]; // id: a task, which a click opens; other Claude tasks that run, then the sidecar's own work
+  next?: { id: string; title: string }; // the first queued task
+  waiting?: { id: string; title: string; state: "plan" | "draft" | "pr" };
   doneToday: number;
 }
 export type TrayLook = "idle" | "busy" | "attention" | "done";
@@ -22,14 +22,15 @@ const stepOf = (t: { steps?: string[]; done?: number }) => (t.steps?.length ? `$
 // tasks: sorted as useTasks sorts them, running before checking.
 export function snapshotOf(project: string | undefined, tasks: ClaudeTask[], activity: { label: string; detail: string }[], now = Date.now()): TraySnapshot {
   const [lead, ...others] = tasks.filter((t) => t.state === "run" || t.state === "check");
-  const waiting = tasks.find((t) => t.state === "draft" || t.state === "pr");
+  const waiting = tasks.find((t) => t.state === "plan" || t.state === "draft" || t.state === "pr");
+  const next = tasks.find((t) => t.state === "queue");
   const today = new Date(now).toDateString();
   return {
     project,
-    lead: lead && { title: lead.title, state: lead.state as "run" | "check", steps: lead.steps ?? [], done: lead.done ?? 0, branch: lead.branch },
-    jobs: [...others.map((t) => ({ label: t.title, detail: t.state === "check" ? "checking" : stepOf(t) && `step ${stepOf(t).replace("/", " of ")}` })), ...activity],
-    next: tasks.find((t) => t.state === "queue")?.title,
-    waiting: waiting && { title: waiting.title, state: waiting.state as "draft" | "pr" },
+    lead: lead && { id: lead.id, title: lead.title, state: lead.state as "run" | "check", steps: lead.steps ?? [], done: lead.done ?? 0, branch: lead.branch },
+    jobs: [...others.map((t) => ({ id: t.id, label: t.title, detail: t.state === "check" ? "checking" : stepOf(t) && `step ${stepOf(t).replace("/", " of ")}` })), ...activity],
+    next: next && { id: next.id, title: next.title },
+    waiting: waiting && { id: waiting.id, title: waiting.title, state: waiting.state as "plan" | "draft" | "pr" },
     doneToday: tasks.filter((t) => t.state === "done" && new Date(t.updated).toDateString() === today).length,
   };
 }
@@ -41,7 +42,7 @@ export function trayTitle(s: TraySnapshot, justDone = false): { title: string; l
     return { title: `${cut(s.lead.title)}${step}${s.jobs.length ? ` +${s.jobs.length}` : ""}`, look: "busy" };
   }
   if (s.jobs.length) return { title: `${cut(s.jobs[0].label)}${s.jobs.length > 1 ? ` +${s.jobs.length - 1}` : ""}`, look: "busy" };
-  if (s.waiting) return { title: s.waiting.state === "pr" ? "Review ready" : "Your turn", look: "attention" };
+  if (s.waiting) return { title: s.waiting.state === "pr" ? "Ready for review" : s.waiting.state === "plan" ? "Plan ready" : "Your turn", look: "attention" };
   return justDone ? { title: "Done", look: "done" } : { title: "", look: "idle" };
 }
 

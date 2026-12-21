@@ -883,7 +883,7 @@ export function FindabilityPage({ project, onChange, onNavigate }: { project: Pr
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Findability"]} detail={r ? `${pagesText(r.pages.length)} · ${failed ? staleText(failed, r.checkedAt) : `crawled ${ago(r.checkedAt)}`}` : undefined}>
+      <TopBar crumbs={[project.name, "Findability"]} detail={r ? `${r.total && r.total > r.pages.length ? `${r.pages.length} of ${r.total} pages` : pagesText(r.pages.length)} · ${failed ? staleText(failed, r.checkedAt) : `crawled ${ago(r.checkedAt)}`}` : undefined}>
         {r && (
           <div className="hidden min-[1400px]:block">
             <Segmented label="View" value={tab} onChange={setTab} options={tabs} />

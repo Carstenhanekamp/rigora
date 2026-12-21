@@ -267,6 +267,14 @@ export interface PullRequest {
   ready: boolean; // checks green and mergeable
 }
 
+// A merged pull request, for a branch whose commits were squashed: Git alone cannot see that it was merged.
+export interface MergedPull {
+  number: number;
+  title: string;
+  url: string;
+  at: number; // ms
+}
+
 export interface GitBranch {
   name: string;
   head: string;
@@ -279,6 +287,7 @@ export interface GitBranch {
   behind: number;
   remote?: "only" | "newer"; // the row shows origin's copy: no local branch, or the local one is behind it
   pr?: PullRequest;
+  merged?: MergedPull; // its newest commit was merged through this pull request
   ci?: Ci;
   preview?: string; // address of its newest preview deployment (GitHub deployments)
 }
@@ -291,6 +300,25 @@ export interface GitOverview {
   commits: GitCommit[]; // last 14 days, newest first
   before?: number; // commits in the same number of days before those, for Overzicht's change
   github: { state: "ok" } | { state: "off"; reason: string };
+}
+
+// The three places a change goes through (plan 0068): the user's folder, the default branch on GitHub, and the live site.
+export interface GitPlaces {
+  base: string; // the default branch
+  folder: { branch?: string; head: string; behind: number };
+  main?: { head: string; subject: string; date: number; pull?: number };
+  production?: { sha: string; state: Deployment["state"]; at: number; url?: string; current: boolean }; // current: main's newest commit is live
+}
+
+// What Rigora can check in a project, and whether it did (plan 0068). An empty list of issues says nothing without this.
+export type CheckId = "code" | "osv" | "ci" | "gitleaks" | "semgrep" | "pages" | "domains" | "review";
+export interface CheckRow {
+  id: CheckId;
+  state: "ran" | "part" | "failed" | "never";
+  issues: number; // open ones from this check
+  at?: number; // ms
+  note?: string; // why it failed, did not run or read only a part
+  missing?: boolean; // the scanner is not installed
 }
 
 export interface GitFile {
@@ -310,9 +338,13 @@ export interface Issue {
   area: IssueArea; // the screen it belongs to
   at?: number; // ms, when known
   ignored?: boolean;
+  reason?: string; // why it is ignored, when the user or Rigora said so ("key replaced")
+  ignoredAt?: number; // ms
   package?: { name: string; version: string; fix?: string }; // a known leak: the version it needs at least
-  leaks?: Issue[]; // one package with its leaks as one row (plan 0050); key is the row's own
+  leaks?: Issue[]; // one package with its leaks (plan 0050), or one leaked key with the commits it is in (plan 0068), as one row; key is the row's own
   fix?: string; // what to change, in Rigora's own words (plan 0063); goes into the prompt and the MCP answer
+  detail?: string; // what the scanner or audit said about it
+  records?: DnsRecord[]; // DNS records the user can add; Rigora never does
 }
 
 // Plan 0051: something that runs now. id: the RPC method, or "scan:" and the scanner; page: where the user follows it.
@@ -325,12 +357,37 @@ export interface Activity {
 
 // Plan 0029: a task sent to Claude Code or Codex with "Naar Claude"; the client reports progress through rigora_task.
 // check: Rigora runs the project's checks on the branch; draft: something is open, the user is next (plan 0048).
-export type ClaudeTaskState = "queue" | "run" | "check" | "draft" | "pr" | "done" | "failed" | "stopped";
+// plan: Claude wrote a plan and waits for the user (plan 0068).
+export type ClaudeTaskState = "queue" | "run" | "plan" | "check" | "draft" | "pr" | "done" | "failed" | "stopped";
+// What GitHub says about a task's pull request, for the merge window.
+export interface PullState {
+  number: number;
+  url: string;
+  base: string;
+  state: "OPEN" | "MERGED" | "CLOSED";
+  same: boolean; // its newest commit is the one Rigora checked
+  draft: boolean;
+  conflict: boolean;
+  unsure?: boolean; // GitHub is still working out whether it conflicts
+  ci?: Ci; // none: this repository has no checks on GitHub
+}
+export interface TaskPlan {
+  change: string[]; // what will change
+  same: string[]; // what stays the same
+  files: string[];
+  you: string[]; // what the user must do
+  choices: { question: string; options: string[] }[]; // at most three; the first option is Claude's advice
+}
 export interface TaskCheck {
   name: string; // the script, e.g. "typecheck", or "second review"
   ok: boolean;
   before?: boolean; // it failed before the task too, so it does not hold the PR back
   place?: string; // file:line
+}
+// Whether the problem a task was sent for is still found on its branch. later: only visible after it is live, or not at all.
+export interface TaskProblem {
+  key: string; // Issue.key
+  state: "gone" | "open" | "later";
 }
 export interface ClaudeTask {
   id: string; // "t" + base36, short enough to type
@@ -349,10 +406,20 @@ export interface ClaudeTask {
   deploy?: string[]; // what a person must do before this goes live
   merged?: string; // the merge commit of its pull request (plan 0050)
   behind?: string; // the branch it was merged into, while the user's folder does not have that merge yet
+  mergedAt?: number; // ms
+  mergedBy?: string; // GitHub login
+  commit?: string; // the commit Rigora checked; only this one is merged (decision 0099)
+  fresh?: number; // commits on the pull request that came after that check
+  changed?: string[]; // what changed, in Claude's words
+  problems?: TaskProblem[]; // Rigora's own detection, run again on the branch, and after the merge on what was merged
+  mainAt?: number; // ms, when that was done after the merge
+  planFirst?: boolean; // write a plan and wait (decision 0103)
+  plan?: TaskPlan;
+  ask?: string; // a change the user asked for on the finished work; the next run goes on in the same pull request
+  before?: string; // why the run before this one failed
   created: number; // ms
   updated: number; // ms
 }
-
 
 export type McpProfile = "design" | "build" | "ship";
 export type McpClientId = "claude" | "codex" | "cursor";
@@ -826,6 +893,7 @@ export interface FindabilityReport {
   llms: { found: boolean; linked: number }; // linked: crawled pages llms.txt links to
   bots: FindBot[];
   speed?: FindSpeed | { error: string };
+  total?: number; // pages found, when there are more than were read
   health?: number; // mean SEO score of the indexable pages
   geo?: number;
 }

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildIssues, groupPackages, readIgnored, setIgnored, withIgnored } from "./issues.ts";
+import { buildIssues, groupKeys, groupPackages, readIgnored, setIgnored, withIgnored } from "./issues.ts";
 
 const comp = (name: string, usedIn: string[], similar: string[] = [], duplicate = false): ComponentInfo => ({
   name,
@@ -34,7 +34,7 @@ describe("issues", () => {
   it("lists failing CI as errors and copies as warnings", () => {
     const issues = buildIssues([comp("Button", ["/", "/shop"], ["PrimaryButton"]), comp("PrimaryButton", ["/"], ["Button"], true)], git);
     expect(issues.map((i) => [i.severity, i.title, i.area, i.key])).toEqual([
-      ["error", "CI failed on feature/blog", "git", "git:ci-failed:feature/blog"],
+      ["error", "CI failed on feature/blog", "git", "git:ci-failed:feature/blog:b"],
       ["warning", "PrimaryButton looks like Button", "components", "index:near-duplicate:components/PrimaryButton.tsx#PrimaryButton"],
     ]);
     expect(buildIssues(undefined, null)).toEqual([]);
@@ -65,15 +65,27 @@ describe("issues", () => {
     expect(new Set(split.map((r) => r.key)).size).toBe(2);
   });
 
+  it("puts what is dangerous first, and makes one row of a key that is in several commits", () => {
+    const f = (source: Finding["source"], key: string, more: Partial<Finding> = {}): Finding => ({ key, source, rule: "r", severity: "high", title: key, ...more }) as Finding;
+    const page = { site: "https://shop.example", checkedAt: 9, issues: [{ rule: "title-missing", severity: "error", title: "Title missing", paths: ["/"] }] };
+    const list = buildIssues(undefined, git, [], [f("gitleaks", "gitleaks:stripe:lib/pay.ts:c1:4", { title: "Stripe key", commit: "c1", file: "lib/pay.ts" }), f("gitleaks", "gitleaks:stripe:lib/pay.ts:c2:4", { title: "Stripe key", commit: "c2", file: "lib/pay.ts" })], [page as never]);
+    expect([...new Set(list.map((i) => i.area))]).toEqual(["security", "git", "findability"]);
+    const rows = groupKeys(list);
+    expect(rows[0]).toMatchObject({ title: "Stripe key · 2 commits", key: "scanner:gitleaks:key:stripe:lib/pay.ts" });
+    expect(rows[0].leaks!.map((l) => l.key)).toEqual(["scanner:gitleaks:stripe:lib/pay.ts:c1:4", "scanner:gitleaks:stripe:lib/pay.ts:c2:4"]);
+  });
+
   it("keeps ignores in the repo and survives a broken file", async () => {
     const root = mkdtempSync(join(tmpdir(), "rigora-issues-"));
     expect(await readIgnored(root)).toEqual([]);
-    await setIgnored(root, "git:ci-failed:x", true);
-    await setIgnored(root, "git:ci-failed:x", true); // twice stays once
-    expect((await readIgnored(root)).map((x) => x.key)).toEqual(["git:ci-failed:x"]);
+    await setIgnored(root, "git:ci-failed:x:b", true, "known");
+    await setIgnored(root, "git:ci-failed:x:b", true, "known"); // twice stays once
+    expect((await readIgnored(root)).map((x) => x.key)).toEqual(["git:ci-failed:x:b"]);
     const marked = withIgnored(buildIssues([], { ...git, branches: [{ ...git.branches[1], name: "x" }] }), await readIgnored(root));
-    expect(marked[0].ignored).toBe(true);
-    await setIgnored(root, "git:ci-failed:x", false);
+    expect(marked[0]).toMatchObject({ ignored: true, reason: "known", ignoredAt: expect.any(Number) });
+    const next = withIgnored(buildIssues([], { ...git, branches: [{ ...git.branches[1], name: "x", head: "c" }] }), await readIgnored(root));
+    expect(next[0].ignored).toBeFalsy(); // the next failed build is not hidden
+    await setIgnored(root, "git:ci-failed:x:b", false);
     expect(JSON.parse(readFileSync(join(root, ".rigora", "ignored.json"), "utf8"))).toEqual([]);
   });
 

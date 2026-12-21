@@ -16,9 +16,9 @@ const SCHEMA = JSON.stringify({
 
 // No Edit, Write or Rigora tools, and no allow rule for Bash: Claude Code lets plain reading (`git diff`, `git log`) through by
 // itself and refuses the rest. A rule like `Bash(git diff:*)` would also allow `git diff --output=<file>`, which writes.
-export const reviewArgs = ({ model, effort }: RunOptions, denied: string[]): string[] => [
+export const reviewArgs = ({ model, effort }: RunOptions, denied: string[], schema = SCHEMA, tools = "Read,Grep,Glob,Bash"): string[] => [
   ...["-p", "--model", model, "--effort", effort, "--output-format", "stream-json", "--verbose", "--permission-mode", "default", "--permission-prompts", "none"],
-  ...["--setting-sources", "project", "--strict-mcp-config", "--tools", "Read,Grep,Glob,Bash", "--json-schema", SCHEMA, "--disallowedTools", ...denied, "--allowedTools"],
+  ...["--setting-sources", "project", "--strict-mcp-config", "--tools", tools, "--json-schema", schema, "--disallowedTools", ...denied, "--allowedTools"],
   ...["Read", "Grep", "Glob"],
 ];
 
@@ -41,9 +41,11 @@ ${mark} end
 Put in blocking only what really stops a merge: a bug, a vulnerability, behaviour that breaks, something that gets lost, or a point of the task that is not solved and not explained either. Check a suspicion in the code before you write it down. No style, no wishes. If the task's goal is to fix a check that still fails, that blocks.
 Put in deploy what a person must do before this goes live and what the maker does not mention yet: a migration, permissions on a folder, a new variable, a backup.`;
 
+// An answer of a Claude as short lines without hidden characters.
+export const lines = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x).replace(HIDDEN, " ").trim().slice(0, 300)).filter(Boolean).slice(0, 8) : undefined);
+
 // The answer of Claude Code's --json-schema; undefined when it gave none.
 export function parseReview(result: unknown): { blocking: string[]; deploy: string[] } | undefined {
-  const lines = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x).replace(HIDDEN, " ").trim().slice(0, 300)).filter(Boolean).slice(0, 8) : undefined);
   const r = result as { blocking?: unknown; deploy?: unknown } | null | undefined;
   const [blocking, deploy] = [lines(r?.blocking), lines(r?.deploy)];
   return blocking && deploy ? { blocking, deploy } : undefined;

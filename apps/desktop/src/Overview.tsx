@@ -5,10 +5,11 @@ import { changeText } from "./activity.ts";
 import { openFile } from "./editor.ts";
 import { ago, type GitLoad } from "./Git.tsx";
 import { targetLabel } from "./Hosting.tsx";
-import { batchOf, issuesPrompt, sendTitle, placeOf, SeverityIcon, type IssuesLoad } from "./Issues.tsx";
+import { missingText, ranOf, ranText, useChecks } from "./Checks.tsx";
+import { areaLabel, PackagesButton, placeOf, SendIssues, SeverityIcon, type IssuesLoad } from "./Issues.tsx";
 import { profileLabel } from "./Mcp.tsx";
 import { call } from "./sidecar.ts";
-import { packageTaskOf, SendButton, TaskChip, TasksCard, taskOf, useTasks, whyNot } from "./Tasks.tsx";
+import { TaskChip, TasksCard, taskOf, useTasks } from "./Tasks.tsx";
 import { keysOf } from "@rigora/mcp/task-prompt";
 
 const DAYS = 14;
@@ -23,6 +24,7 @@ export function OverviewPage({
   issues,
   decisions,
   onOpenIssues,
+  onOpenIssue,
   onOpenMemory,
 }: {
   project: Project;
@@ -31,6 +33,7 @@ export function OverviewPage({
   issues: IssuesLoad;
   decisions?: MemoryItem[];
   onOpenIssues: () => void;
+  onOpenIssue: (key: string) => void;
   onOpenMemory: (id: string) => void;
 }) {
   const summary = index?.state === "ready" ? index.summary : undefined;
@@ -51,7 +54,7 @@ export function OverviewPage({
   const failing = overview?.branches.filter((b) => b.ci === "failed").length ?? 0;
   const near = open.filter((i) => i.key.startsWith("index:near-duplicate:")).length;
   const latest = decisions?.length ? Math.max(...decisions.map((d) => d.date)) : undefined;
-  const toClaude = batchOf(open.filter((i) => !taskOf(tasks.load, keysOf(i)) && !(i.package && packageTaskOf(tasks.load))));
+  const checks = useChecks(issues);
   const head = overview?.branches.find((b) => b.current);
   const detail = [
     head && `${head.name} @ ${head.head.slice(0, 7)}`,
@@ -71,15 +74,7 @@ export function OverviewPage({
       <TopBar crumbs={[project.name, "Overview"]} detail={detail || undefined}>
         {claude && <Badge tone="live">Claude Code connected</Badge>}
         <Button onPress={() => (setOpenFailed(undefined), openFile(project.path, "").catch((e) => setOpenFailed(String(e))))}>Open in editor</Button>
-        <SendButton
-          variant="primary"
-          tasks={tasks}
-          title={sendTitle(toClaude, "issue", "issues")}
-          prompt={() => issuesPrompt(project.name, toClaude)}
-          issues={toClaude.flatMap(keysOf)}
-          why={toClaude.length ? undefined : whyNot(tasks.load, open.flatMap(keysOf))}
-          onFail={setSendFailed}
-        />
+        {open.some((i) => !i.package) || !open.length ? <SendIssues project={project.name} issues={open} tasks={tasks} onFail={setSendFailed} /> : <PackagesButton project={project.name} issues={open} tasks={tasks} onFail={setSendFailed} />}
       </TopBar>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
         {openFailed && (
@@ -118,7 +113,7 @@ export function OverviewPage({
           <div className="flex items-center justify-between pb-2">
             <div>
               <h2 className="m-0 text-(length:--text-ui) font-semibold">Needs attention</h2>
-              {issues.state === "ready" && open.length > 0 && <div className="text-(length:--text-sm) text-fg-2">{Math.min(3, open.length)} of {open.length} open {open.length === 1 ? "issue" : "issues"}</div>}
+              {issues.state === "ready" && <div className="text-(length:--text-sm) text-fg-2">{[`${open.length} ${open.length === 1 ? "issue" : "issues"}`, ranText(checks.load)].filter(Boolean).join(" · ")}</div>}
             </div>
             <Button onPress={onOpenIssues}>All issues</Button>
           </div>
@@ -127,16 +122,16 @@ export function OverviewPage({
           ) : issues.state === "error" ? (
             <Empty text={issues.message} />
           ) : open.length === 0 ? (
-            <Empty text="Nothing needs attention." />
+            <Empty text={checks.load.state !== "ready" ? "Nothing found." : ranOf(checks.load.checks) === checks.load.checks.length ? "All checks ran and found nothing." : `Nothing found so far. Not checked: ${missingText(checks.load.checks)}.`} />
           ) : (
             <ul className="m-0 list-none p-0">
               {open.slice(0, 3).map((i: Issue) => (
                 <li key={i.key} className="flex items-center gap-3 border-b border-line py-2.5 last:border-0">
                   <SeverityIcon severity={i.severity} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium">{i.title}</div>
-                    {placeOf(i) && <div className="truncate text-(length:--text-sm) text-fg-2">{placeOf(i)}</div>}
-                  </div>
+                  <button type="button" onClick={() => onOpenIssue(i.key)} className="min-w-0 flex-1 cursor-pointer rounded-(--radius-sm) border-0 bg-transparent p-0 text-left text-(length:--text-ui) text-fg outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent-4">
+                    <span className="block truncate font-medium">{i.title}</span>
+                    <span className="block truncate text-(length:--text-sm) text-fg-2">{[areaLabel[i.area], placeOf(i)].filter(Boolean).join(" · ")}</span>
+                  </button>
                   {taskOf(tasks.load, keysOf(i)) && <TaskChip task={taskOf(tasks.load, keysOf(i))!} />}
                   {i.source === "memory" && i.place.file && <Button onPress={() => onOpenMemory(i.place.file!)}>Fill in</Button>}
                 </li>

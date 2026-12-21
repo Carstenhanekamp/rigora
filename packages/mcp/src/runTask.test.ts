@@ -131,11 +131,10 @@ it("puts a run back in the queue when the login of Claude Code expired, without 
   const t = await addTask(root, "X", "Doe X.");
   const ends: string[] = [];
   onTaskEnd((_, task) => ends.push(task.state));
-  let done!: () => void;
-  const finished = new Promise<void>((r) => (done = r));
-  const expired: Spawn = () => ({ done: Promise.resolve({ code: 1, output: "Failed to authenticate: this login reached its time limit. Run `claude auth login`" }).finally(() => setTimeout(done, 200)), kill: () => {} });
+  const expired: Spawn = () => ({ done: Promise.resolve({ code: 1, output: "Failed to authenticate: this login reached its time limit. Run `claude auth login`" }), kill: () => {} });
   await startTask(root, t.id, { bin: "claude", spawn: expired, signedIn });
-  await finished;
+  const waits = (t: { state: string; note?: string }) => t.state === "queue" && !!t.note; // it is failed for a moment first
+  for (let i = 0; i < 4000 && !waits((await readTasks(root))[0]); i++) await new Promise((r) => setTimeout(r, 25)); // a fixed wait is too short on a busy Windows runner
   expect((await readTasks(root))[0]).toMatchObject({ state: "queue", note: expect.stringMatching(/sign in/) });
   expect(ends).toEqual([]);
   onTaskEnd(() => {});

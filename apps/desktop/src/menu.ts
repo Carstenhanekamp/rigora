@@ -8,6 +8,8 @@ export type MenuAction =
   | { kind: "screen"; page: string }
   | { kind: "theme"; theme: Theme }
   | { kind: "recent"; path: string }
+  | { kind: "task"; id: string } // a row in the menu bar panel (plan 0068)
+  | { kind: "issue"; key: string }
   | { kind: "open" | "feature" | "editor" | "reindex" | "scan" | "deploy" | "shortcuts" | "docs" | "report" };
 
 const SCREENS = ["overview", "issues", "git", "findability"];
@@ -20,6 +22,8 @@ export function parseMenu(id: string): MenuAction | undefined {
   if (head === "screen" && SCREENS.includes(rest)) return { kind: "screen", page: rest };
   if (head === "theme" && THEMES.includes(rest as Theme)) return { kind: "theme", theme: rest as Theme };
   if (head === "recent" && rest) return { kind: "recent", path: rest };
+  if (head === "task" && rest) return { kind: "task", id: rest };
+  if (head === "issue" && rest) return { kind: "issue", key: rest };
   if (colon >= 0) return undefined;
   const shortcut = SHORTCUTS.find((s) => s.id === id);
   if (shortcut) return { kind: "shortcut", id: shortcut.id };

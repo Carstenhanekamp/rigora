@@ -1,5 +1,5 @@
 // Taken bij Claude (plan 0029). No Node imports: the app builds the prompt itself, so it can copy it inside the click (WebKit needs that).
-import type { ClaudeTask, Issue } from "@rigora/protocol";
+import type { CheckId, ClaudeTask, Issue } from "@rigora/protocol";
 
 export const TASK_ID = /^t[a-z0-9]{6}$/;
 export const newTaskId = () => "t" + Math.random().toString(36).slice(2, 8).padEnd(6, "0");
@@ -10,6 +10,14 @@ export const newTaskId = () => "t" + Math.random().toString(36).slice(2, 8).padE
 export const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\ufff9-\ufffb]|[\u{e0000}-\u{e007f}]/gu;
 export const oneLine = (v: unknown) => String(v).replace(HIDDEN, " ");
 export const promptData = (v: unknown, max = 120) => JSON.stringify(oneLine(v).slice(0, max));
+
+// What the user adds to a task later, under these lines. What stands above them names the problems.
+export const APPROVED = "The user approved this plan. Build exactly this:";
+export const CHANGE = "Later the user asked for this change:";
+export const TOO_LATE = "The pull request was merged before your change started. Send the change as a new task.";
+// The titles an issue task names: lines that start with quoted data of promptData. Only real JSON strings, so reading them never fails.
+export const titlesIn = (prompt: string): string[] =>
+  [...prompt.split(`\n${APPROVED}`)[0].split(`\n${CHANGE}`)[0].matchAll(/^- ("(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")/gm)].map((m) => JSON.parse(m[1]) as string);
 
 // The text the user copies: the task id and how to report, then the work itself.
 export const taskPrompt = (t: { id: string; prompt: string }) =>
@@ -45,7 +53,7 @@ export function continuePrompt(t: Pick<ClaudeTask, "id" | "title" | "prompt" | "
   const [before, after] = [
     [
       `Continue Rigora task ${t.id}: ${promptData(t.title, 200)}. You are in the task's folder, on branch ${branchOf(t.id)}${t.pr ? `; the pull request is ${promptData(t.pr, 200)}` : ""}.`,
-      t.state === "draft" && t.note ? `Still open: ${promptData(t.note, 1200)}` : "Nothing is open any more according to Rigora. Go through the change with me.",
+      (t.state === "draft" || t.state === "failed") && t.note ? `${t.state === "failed" ? "The last run failed" : "Still open"}: ${promptData(t.note, 1200)}` : "Nothing is open any more according to Rigora. Go through the change with me.",
       ...(checks ? [`Rigora's checks: ${checks}.`] : []),
       ...(t.deploy?.length ? [`Before the deploy: ${t.deploy.slice(0, 8).map((d) => promptData(d, 150)).join(", ")}`] : []),
     ].join("\n\n"),
@@ -62,3 +70,24 @@ export type Resume = (typeof RESUME)[number];
 // Links of Claude Code: they open a session in the folder with the prompt filled in, and send nothing.
 export const claudeLink = (to: Exclude<Resume, "copy">, dir: string, prompt: string) =>
   to === "desktop" ? `claude://code/new?folder=${encodeURIComponent(dir)}&q=${encodeURIComponent(prompt)}` : `claude-cli://open?cwd=${encodeURIComponent(dir)}&q=${encodeURIComponent(prompt)}`;
+
+// A new commit on a branch is a new failed build with a key of its own, but the same problem: without the commit.
+export const stemOf = (key: string) => key.replace(/^(git:ci-failed:.+):[0-9a-f]{7}$/, "$1");
+// A task can also be about a blog post or a hosting step; those are no issue Rigora can look for again.
+export const isIssueKey = (key: string) => /^(index|payload|memory|scanner|git:ci-failed|domain|findability):/.test(key);
+
+// The checks of a project by name (plan 0068).
+export const CHECK_LABEL: Record<CheckId, string> = {
+  code: "Code and database rules",
+  osv: "Known leaks in packages",
+  ci: "Build and tests on GitHub",
+  gitleaks: "Leaked keys and passwords",
+  semgrep: "Unsafe code patterns",
+  pages: "Pages and search engines",
+  domains: "Domain and mail",
+  review: "Second look by Claude",
+};
+
+// The check that finds an issue with this key.
+export const checkOf = (key: string): CheckId =>
+  key.startsWith("scanner:") ? ((["semgrep", "gitleaks", "osv"] as const).find((s) => key.startsWith(`scanner:${s}:`)) ?? "review") : key.startsWith("git:") ? "ci" : key.startsWith("domain:") ? "domains" : key.startsWith("findability:") ? "pages" : "code";

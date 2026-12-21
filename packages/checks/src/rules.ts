@@ -20,6 +20,7 @@ export interface Crawl {
   llms?: Fetched;
   http?: Fetched; // the home page asked over http://
   pages: { path: string; res?: Fetched; error?: string }[];
+  total?: number; // pages found, when there are more than were read
   speed?: FindSpeed | { error: string };
 }
 
@@ -234,6 +235,7 @@ export function buildReport(crawl: Crawl, sourceOf: SourceOf = () => undefined):
     llms: { found: !!llmsText, linked: indexable.filter((p) => llmsLinks.has(p.path)).length },
     bots,
     ...(crawl.speed ? { speed: crawl.speed } : {}),
+    ...(crawl.total ? { total: crawl.total } : {}),
     ...(indexable.length ? { health: mean(indexable.map((p) => p.seo!)), geo: mean(indexable.map((p) => p.geo!)) } : {}),
   };
 }

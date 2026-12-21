@@ -197,7 +197,7 @@ describe("git", () => {
     expect(o).toMatchObject({ remote: "github.com/example/shop", protected: true, github: { state: "ok" } });
     expect(o.branches.find((b) => b.name === "main")!.ci).toBe("passed");
     expect(o.branches.find((b) => b.name === "feature/blog")).toMatchObject({ ci: "failed", pr: { number: 18, ready: false, draft: false } });
-    expect(calls).toEqual(["api graphql", "pr list", "run list", "api repos/{owner}/{repo}/branches/main"]);
+    expect(calls).toEqual(["api graphql", "pr list", "pr list", "run list", "api repos/{owner}/{repo}/branches/main"]);
     expect(o.branches.every((b) => !b.preview)).toBe(true); // "true" is no deployment list
   });
 
@@ -260,6 +260,9 @@ describe("helpers", () => {
       [19, "running", false, true],
     ]);
     expect(ciOf([])).toBeUndefined();
+    const run = (workflowName: string, conclusion: string, startedAt: string) => ({ name: "test", workflowName, status: "COMPLETED", conclusion, startedAt });
+    expect(ciOf([run("CI", "FAILURE", "1"), run("E2E", "SUCCESS", "2")])).toBe("failed"); // the same job name in two workflows
+    expect(ciOf([run("CI", "FAILURE", "1"), run("CI", "SUCCESS", "2")])).toBe("passed");
   });
 
   it("names remotes and commit authors", () => {

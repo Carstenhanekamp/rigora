@@ -9,9 +9,15 @@ const days = (d: number) => (d < 0 ? "expired" : d === 0 ? "today" : d === 1 ? "
 
 export const taskNotice = (t: ClaudeTask): Notice => ({
   kind: "claude",
-  title: t.state === "failed" ? "Claude got stuck" : t.state === "draft" ? "Your turn" : "Claude is done",
+  title: t.state === "failed" ? "Claude got stuck" : t.state === "plan" ? "The plan is ready" : t.state === "draft" ? "Your turn" : "Claude is done",
   body: t.state === "pr" ? `${t.title} · ready for review` : t.state === "draft" && t.note ? `${t.title} · ${t.note}` : t.title,
 });
+
+// "#42 is merged": also when someone merged it on GitHub.
+export const mergedNotice = (t: ClaudeTask): Notice => {
+  const n = t.pr?.match(/(\d+)\/?$/)?.[1];
+  return { kind: "claude", title: n ? `#${n} is merged` : "Merged", body: t.behind ? `${t.title} · not in your folder yet` : t.title, key: `merged:${t.id}` };
+};
 
 // Branch heads whose CI failed. A head that was not failing at the last look is new; the first look is only the baseline.
 export const failing = (o: GitOverview) => new Set(o.branches.filter((b) => b.ci === "failed").map((b) => `${b.name}\n${b.head}`));

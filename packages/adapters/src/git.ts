@@ -157,6 +157,26 @@ export async function readCommitFiles(root: string, hash: string): Promise<GitFi
     });
 }
 
+// What a branch changes since it left `base` (plan 0068): its files, and the diff as the Fix page shows it.
+export async function readBranchDiff(root: string, base: string, head: string): Promise<{ files: GitFile[]; text: string; cut: number }> {
+  const commit = async (ref: string) => {
+    const hash = ref.startsWith("-") ? undefined : await ok(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+    if (!hash) throw new Error("The branch of this work is not on this computer any more. See the pull request on GitHub.");
+    return hash;
+  };
+  const [from, to] = [await commit(base), await commit(head)];
+  const fork = (await ok(root, ["merge-base", from, to])) ?? from;
+  const diff = (...args: string[]) => git(root, ["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-renames", ...args, fork, to]);
+  const files = (await diff("--numstat")).split("\n").filter(Boolean).map((line) => {
+    const [added, removed, ...path] = line.split("\t");
+    return { path: path.join("\t"), added: added === "-" ? -1 : Number(added), removed: removed === "-" ? -1 : Number(removed) };
+  });
+  const raw = await diff("--patch").catch((e: Error & { code?: string }) => {
+    throw e.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? new Error("Diff too large to show") : e;
+  });
+  return { files, ...cutDiff(raw) };
+}
+
 // Bekijk diff: one commit as `git show` prints it, the stat and then the patch against its first parent.
 export async function readCommitDiff(root: string, hash: string): Promise<{ text: string; cut: number }> {
   if (!/^[0-9a-f]{7,40}$/i.test(hash)) throw new Error(`Not a commit: ${hash}`);
@@ -198,6 +218,33 @@ export async function fetchRemote(root: string, timeout = 60_000): Promise<void>
   await git(root, ["fetch", "--prune"], timeout).catch((e) => {
     throw e?.killed ? new Error("Fetching took too long") : e; // execFile's timeout kills git and says only "Command failed"
   });
+}
+
+// How far the user's folder is from the default branch on GitHub, as last fetched.
+export async function readFolder(root: string, base: string): Promise<{ branch?: string; head: string; behind: number } | undefined> {
+  const head = await ok(root, ["rev-parse", "HEAD"]);
+  if (!head) return undefined;
+  const branch = (await ok(root, ["branch", "--show-current"])) || undefined;
+  return { branch, head, behind: Number(await ok(root, ["rev-list", "--count", `HEAD..refs/remotes/origin/${base}`])) || 0 };
+}
+
+// Update folder (decision 0100): only adds the commits from GitHub. Anything of the user's own in the way: it stops, says what, and
+// changes nothing. Gives how many commits came in.
+export async function updateFolder(root: string, base: string, fetch = fetchRemote): Promise<number> {
+  const branch = await ok(root, ["branch", "--show-current"]);
+  if (branch !== base) throw new Error(`Your folder is on ${branch ? `branch ${branch}` : "a single commit"}, not on ${base}. Nothing changed. Switch to ${base} first.`);
+  await fetch(root);
+  const remote = `refs/remotes/origin/${base}`;
+  const [ahead, behind] = (await git(root, ["rev-list", "--left-right", "--count", `HEAD...${remote}`])).trim().split(/\s+/).map(Number);
+  if (!behind) return 0;
+  if (ahead) throw new Error(`Your folder has ${ahead} ${ahead === 1 ? "commit" : "commits"} of its own that ${ahead === 1 ? "is" : "are"} not on GitHub. Nothing changed. Put your own work in a pull request first.`);
+  // The user's own changes are left to Git: it refuses when the update touches one of those files, and names it.
+  // --no-autostash: a setting of the user could put them away and bring them back with a conflict. --no-overwrite-ignore: by default Git writes over an ignored file, such as .env.local, without a word.
+  await git(root, ["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", remote], 60_000).catch((e: Error & { stderr?: string }) => {
+    const files = [...String(e.stderr ?? "").matchAll(/^\t(.+)$/gm)].map((m) => m[1]);
+    throw new Error(files.length ? `Files of your own are in the way: ${files.slice(0, 3).join(", ")}. Nothing changed. Commit or move them first.` : `Git refused: ${String(e.stderr || e.message).trim().split("\n")[0]}`);
+  });
+  return behind;
 }
 
 // When the last fetch reached the remote: the time of .git/FETCH_HEAD (also right in a worktree).

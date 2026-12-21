@@ -154,7 +154,7 @@ it("stops with Stoppen, and starts the checks again after the app was closed", a
   await stopTask(root, b.id);
   killTask(b.id);
   await new Promise((r) => setTimeout(r, 300));
-  expect((await readTasks(root)).find((x) => x.id === b.id)?.state).toBe("stopped");
+  expect((await readTasks(root)).find((x) => x.id === b.id)?.state).toBe("draft"); // its pull request is still open on GitHub
 });
 
 it("passes only listed models and efforts to Claude Code", () => {
@@ -236,7 +236,7 @@ it("runs nothing when Stoppen comes right after Claude is done", async () => {
   await stopTask(root, id);
   killTask(id);
   await new Promise((r) => setTimeout(r, 400));
-  expect((await readTasks(root))[0].state).toBe("stopped");
+  expect((await readTasks(root))[0].state).toBe("draft"); // its pull request is still open on GitHub
   expect([t.ran, t.gh]).toEqual([[], []]);
 });
 

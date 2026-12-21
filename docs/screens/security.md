@@ -5,11 +5,12 @@ Every security finding of the project on one screen: leaked secrets, vulnerable 
 ## The screen
 
 - **Key figures**: open findings per severity (critical, high, medium, low) and how many were resolved since the run before.
-- **Issues**: worst first, with the place (file and line, package, commit), severity, source and status. *Open* shows what still needs work; *All* also shows false positives and what the last run no longer found (*Resolved*).
-- **Send to Claude** sends the finding, its place and the fix to Claude as a task (see [Claude tasks](../tasks.md)); the row then shows the state of the task, as on Issues. *Send all to Claude* sends the worst 20 findings that are not with Claude yet; click again for the next batch. Known leaks in packages have no button of their own: *Update packages* sends them together. For a leaked key Claude cleans the code and names the key under *Before the deploy*; you revoke it yourself.
+- **Issues**: worst first, with the place (file and line, package, commit), severity, source and status. *Open* shows what still needs work; *All* also shows false positives and what the last run no longer found (*Resolved*). An empty list says whether everything was checked. *Explain* opens the same finding on Issues, in plain words.
+- **Send to Claude** sends the finding, its place and the fix to Claude as a task (see [Claude tasks](../tasks.md)); the row then shows the state of the task, as on Issues. *Send all to Claude* opens a window with the worst 20 findings that are not with Claude yet. Known leaks in packages have no button of their own: *Update packages* sends them together. For a leaked key Claude cleans the code and names the key under *Before the deploy*; you revoke it yourself.
 - **Detail**: the rule, the description, the fix (for example the version to update to) and *Ignore as false positive*.
-- **Sources**: each source with its last run. A scanner that is not installed shows *Install*: Rigora downloads it into its own tools folder (Gitleaks and OSV-Scanner from their GitHub releases, checked against a fixed SHA-256; Semgrep CE with pip into a private Python environment, which needs Python 3.10 or newer). A scanner you installed yourself is used first.
-- **Scan now** runs every installed scanner side by side; it can take a few minutes. You can open other pages meanwhile: the sidebar shows which scanners still run, and *Sources* says *Running* until each one is done.
+- **The three scans**: one card per question: leaked keys, unsafe code, packages with known leaks. Each has its last run, what it found, and its own *Scan* or *Try again* with the reason when it failed. *Install and scan* installs what is missing: Rigora downloads it into its own tools folder (Gitleaks and OSV-Scanner from their GitHub releases, checked against a fixed SHA-256; Semgrep CE with pip into a private Python environment, which needs Python 3.10 or newer). A scanner you installed yourself is used first. *Show the three tools* names them.
+- **Not fully checked**: shows as long as a scan failed or never ran, with how many of the three worked. A scan that fails keeps the findings of the last good one.
+- **Scan now** runs every installed scanner side by side; it can take a few minutes. You can open other pages meanwhile: the sidebar shows which scanners still run, and each card says *Running* until it is done.
 - Once you have scanned, OSV-Scanner runs again by itself when a lockfile changes, for example after an update or a pull (decision 0075). The scanners you have used run once more when the merge of a task's pull request has reached your folder. Otherwise they only run on a click.
 
 ## Sources
@@ -36,7 +37,7 @@ Risks in the Payload config itself (write access for everyone, a secret in the c
 
 ## Not yet
 
-Downloading the scanners from the app, a *Claude running* status, ticket fields and GitHub Issues sync, a scan after every commit, and Gitleaks on files that are not committed yet.
+Ticket fields and GitHub Issues sync, a scan after every commit, and Gitleaks on files that are not committed yet.
 
 ## MCP
 

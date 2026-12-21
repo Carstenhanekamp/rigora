@@ -14,7 +14,7 @@ const commit = (cwd: string, file: string, text = "x") => (writeFileSync(join(cw
 
 // A project on main with a lint script, and the agent's branch "fix" with one small commit.
 function project() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rigora-judge-root-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "rigora-judge-root-")));
   git(root, "init", "-q", "-b", "main");
   commit(root, "package.json", JSON.stringify({ scripts: { lint: "eslint" } }));
   git(root, "switch", "-q", "-c", "fix");
@@ -74,7 +74,7 @@ it("stops on a branch that copied its base instead of starting from it", async (
 
 it("knows the project from a worktree, and shows the result on the task", async () => {
   const root = project();
-  const tree = join(realpathSync(mkdtempSync(join(tmpdir(), "rigora-judge-wt-"))), "w");
+  const tree = join(realpathSync.native(mkdtempSync(join(tmpdir(), "rigora-judge-wt-"))), "w");
   git(root, "worktree", "add", "-q", "-b", "agent", tree, "main");
   commit(tree, "agent.txt");
   expect(await mainFolder(tree)).toBe(root);

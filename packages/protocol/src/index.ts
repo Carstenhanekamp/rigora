@@ -368,6 +368,7 @@ export interface PullState {
   same: boolean; // its newest commit is the one Rigora checked
   draft: boolean;
   conflict: boolean;
+  unsure?: boolean; // GitHub is still working out whether it conflicts
   ci?: Ci; // none: this repository has no checks on GitHub
 }
 export interface TaskPlan {

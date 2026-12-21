@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChecksTab, missingText, ranOf, ranText, useChecks } from "./Checks.tsx";
 import { openFile, openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
-import { explain, needsYou } from "./issueText.ts";
+import { explain, hidesCode, needsYou } from "./issueText.ts";
 import { MergedTab, useMerged } from "./Merged.tsx";
 import { card, Chevron, mono, Qa, qaList, sub } from "./parts.tsx";
 import { SendMany, type SendOption } from "./SendWindow.tsx";
@@ -317,7 +317,7 @@ function IssueDetail({ issue: i, project, tasks, task, components, send, onOpenA
   const [log, setLog] = useState<LogLoad>();
   const e = explain(i);
   const key = isKey(i);
-  const secret = key || i.key.startsWith("payload:secret:");
+  const secret = hidesCode(i);
   const { file, line } = i.place;
   // Never the line with a leaked key or a secret written in the code: it would be on the screen.
   useEffect(() => {

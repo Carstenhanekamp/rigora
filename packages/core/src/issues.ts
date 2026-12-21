@@ -50,7 +50,7 @@ export function buildIssues(
 }
 
 // The commit is in the key: ignoring one failed build does not hide the next one.
-export const ciIssue = (b: GitBranch): Issue => ({
+const ciIssue = (b: GitBranch): Issue => ({
   key: `git:ci-failed:${b.name}:${b.head.slice(0, 7)}`,
   source: "git",
   severity: "error",

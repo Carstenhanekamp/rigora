@@ -10,7 +10,7 @@ async function pullOf(root: string, id: string, gh: Run) {
   if (!task?.pr || !isOurs(task)) throw new Error("This task has no pull request of Rigora");
   const branch = branchOf(id); // never what a client reported
   const p = JSON.parse(await gh(["pr", "view", branch, "--json", "number,url,state,isDraft,headRefOid,baseRefName,mergeable,statusCheckRollup"], root).catch(fail));
-  const pull: PullState = { number: Number(p.number), url: String(p.url), base: String(p.baseRefName), state: p.state, same: !!task.commit && p.headRefOid === task.commit, draft: !!p.isDraft, conflict: p.mergeable === "CONFLICTING", ...((ci?: Ci) => (ci ? { ci } : {}))(ciOf(p.statusCheckRollup)) };
+  const pull: PullState = { number: Number(p.number), url: String(p.url), base: String(p.baseRefName), state: p.state, same: !!task.commit && p.headRefOid === task.commit, draft: !!p.isDraft, conflict: p.mergeable === "CONFLICTING", ...(p.state === "OPEN" && p.mergeable === "UNKNOWN" ? { unsure: true } : {}), ...((ci?: Ci) => (ci ? { ci } : {}))(ciOf(p.statusCheckRollup)) };
   return { task, branch, pull };
 }
 const fail = (e: Error & { stderr?: string }): never => {

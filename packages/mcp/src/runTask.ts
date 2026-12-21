@@ -12,8 +12,8 @@ import type { Profile } from "./tools.ts";
 import { detectProblems } from "./detect.ts";
 import { parsePlan, planArgs, planPrompt } from "./planTask.ts";
 import { parseReview, reviewArgs, reviewPrompt } from "./reviewTask.ts";
-import { branchOf, isOurs, isPackageTask, RUN_DEFAULTS, runOptionsOf, promptData, TASK_ID, taskPrompt, type RunOptions } from "./taskPrompt.ts";
-import { readTasks, recheckTask, reportTask, retryTask, setPlan, updateCheck, waitNote } from "./tasks.ts";
+import { branchOf, isOurs, isPackageTask, RUN_DEFAULTS, runOptionsOf, promptData, TASK_ID, taskPrompt, TOO_LATE, type RunOptions } from "./taskPrompt.ts";
+import { readTasks, recheckTask, reportTask, retryTask, setPlan, settleTask, updateCheck, waitNote } from "./tasks.ts";
 import { git, isClean, LEFT_OUT, leftOut, verifyTask, type Pkg, type Review } from "./verifyTask.ts";
 
 // Send to Claude starts Claude Code (plan 0033, decision 0035): `claude -p` in its own worktree, with a fixed list of allowed tools.
@@ -305,7 +305,7 @@ async function runTaskOnce(root: string, id: string, bin: string, deps: Deps): P
   const branch = branchOf(id);
   const gh = deps.gh ?? ghRun;
   if (task.ask && task.pr && (await gh(["pr", "view", branch, "--json", "state", "--jq", ".state"], root).catch(() => "")).trim() === "MERGED")
-    return tellEnd(root, (await reportTask(root, id, { failed: "The pull request was merged before this change started. Send the change as a new task." })).task);
+    return tellEnd(root, await settleTask(root, id, "queue", { state: "draft", ask: undefined, note: TOO_LATE })); // syncPulls records the merge
   const dir = await folderOf(root, id, await baseOf(root));
   // Running from here on, so no other client takes it as "next"; a stop click during `worktree add` ends it here.
   if ((await reportTask(root, id, { start: true, branch, own: true }, "claude-code")).closed) return;

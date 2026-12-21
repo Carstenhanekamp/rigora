@@ -11,6 +11,14 @@ export const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u20
 export const oneLine = (v: unknown) => String(v).replace(HIDDEN, " ");
 export const promptData = (v: unknown, max = 120) => JSON.stringify(oneLine(v).slice(0, max));
 
+// What the user adds to a task later, under these lines. What stands above them names the problems.
+export const APPROVED = "The user approved this plan. Build exactly this:";
+export const CHANGE = "Later the user asked for this change:";
+export const TOO_LATE = "The pull request was merged before your change started. Send the change as a new task.";
+// The titles an issue task names: lines that start with quoted data of promptData. Only real JSON strings, so reading them never fails.
+export const titlesIn = (prompt: string): string[] =>
+  [...prompt.split(`\n${APPROVED}`)[0].split(`\n${CHANGE}`)[0].matchAll(/^- ("(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")/gm)].map((m) => JSON.parse(m[1]) as string);
+
 // The text the user copies: the task id and how to report, then the work itself.
 export const taskPrompt = (t: { id: string; prompt: string }) =>
   `Rigora task ${t.id}.\n${t.prompt}\n\nReport your progress with the MCP tool rigora_task (task "${t.id}"): first "start" with your steps, "step" after each step, and at the end "done" with the PR or failed with the reason. If rigora_task says the task was stopped, stop.`;

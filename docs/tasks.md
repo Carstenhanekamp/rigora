@@ -26,13 +26,13 @@ A click on a task opens it, from Issues, Overview, Security, the menu bar or sea
 
 - **The strip**: planned, built, checked, merged, live. *Live* is filled only when your host told GitHub that the merged version is on the production site; otherwise Rigora does not know.
 - **What changed**: in plain words from Claude, or the code per file. The code is cut when it is long.
-- **How we know it works**: whether the problem is still found when Rigora looks again the same way it was found, then the project's own checks and the second review. A live site, a domain, a build or the Git history cannot be checked on a branch, so for those it says that it is checked after the merge.
-- **Ask for a change**: one sentence; Claude goes on in the same pull request and everything is checked again. Stopping that leaves the pull request as it was, to be checked again. When the pull request is merged before the change is in it, the task stays with you and says that the newest work is still on its branch.
+- **How we know it works**: whether the problem is still found when Rigora looks again the same way it was found, then the project's own checks and the second review. A live site, a domain, a build or the Git history cannot be checked on a branch, so for those it says that it is checked after the merge. The same goes for a problem that is only in files you did not push: the branch never had it, so Rigora does not call it solved.
+- **Ask for a change**: one sentence; Claude goes on in the same pull request and everything is checked again. Stopping that, also while Rigora checks, leaves the pull request as it was, to be checked again. When somebody merged the pull request before Claude started, the task goes to *Merged* and says that you can send the change as a new task. When the pull request is merged before the change is in it, the task stays with you and says that the newest work is still on its branch.
 - **Remember for next time**: adds a short rule about this kind of problem to `AGENTS.md` in your folder, after a click.
 - **Merge** (decision 0099): opens a window that says what goes in, what happens at your host, and what to do first. Rigora merges with the method your repository uses, and only the commit it checked. It stops, and says why, when the pull request has newer commits, a check on GitHub failed or still runs, there is a conflict, or you have not ticked the points of *Before the deploy*. With a merge queue GitHub merges a little later. Claude and the MCP tools can never merge.
 - **What is left**: after the merge, the open steps: update your folder, what you do yourself, and whether it is live.
 
-*Update folder* (decision 0100) only adds the commits from GitHub to your default branch. When you are on another branch, have changes that are not committed, commits that are not on GitHub, or a file of your own in the way (also one that Git ignores, such as `.env.local`), it changes nothing and says which.
+*Update folder* (decision 0100) only adds the commits from GitHub to your default branch. Your own changes stay as they are. When you are on another branch, have commits that are not on GitHub, or the update touches a file you changed or made yourself (also one that Git ignores, such as `.env.local`), it changes nothing and says which.
 
 ## What Rigora checks
 

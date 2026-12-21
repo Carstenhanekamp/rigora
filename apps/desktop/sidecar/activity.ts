@@ -30,7 +30,6 @@ export const LONG: Record<string, Omit<Activity, "id" | "since">> = {
   "domains.check": { label: "Checking domains", page: "domains" },
   "workflow.run": { label: "Running checks", page: "workflows" },
   "security.setup": { label: "Installing scanners", page: "security" },
-  "security.install": { label: "Installing scanner", page: "security" },
   "packages.install": { label: "Installing package", page: "packages" },
   "packages.retry": { label: "Installing package", page: "packages" },
   "git.fetch": { label: "Fetching from GitHub", page: "git" },

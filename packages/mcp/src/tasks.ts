@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { join } from "node:path";
-import { isOurs, newTaskId, oneLine, TASK_ID, taskPrompt } from "./taskPrompt.ts";
+import { APPROVED, CHANGE, isOurs, newTaskId, oneLine, TASK_ID, taskPrompt } from "./taskPrompt.ts";
 
 export { taskPrompt };
 
@@ -93,9 +93,9 @@ async function stopOne(root: string, id: string): Promise<void> {
   const task = tasks.find((t) => t.id === id);
   if (!task) throw new Error(`No task ${id}`);
   // Weghalen: any other task, so the issues of one that did not get merged can go to Claude again.
-  // A change on a pull request that was ready: only the change stops, the pull request still waits for the user.
-  const keep = !!task.ask && !!task.pr && OPEN.has(task.state);
-  if (task.state !== "stopped") Object.assign(task, keep ? { state: "draft", note: "you stopped the last change; check the work again" } : { state: "stopped" }, { updated: Date.now() });
+  // Work on a pull request, also Rigora's check of it: only that stops, the pull request still waits for the user.
+  const keep = !!task.pr && OPEN.has(task.state);
+  if (task.state !== "stopped") Object.assign(task, keep ? { state: "draft", note: "you stopped this before the check was done; check the work again" } : { state: "stopped" }, { updated: Date.now() });
   if (keep) delete task.ask;
   await save(root, tasks);
 }
@@ -129,8 +129,9 @@ export const askChange = (root: string, id: string, text: unknown): Promise<Clau
     const task = tasks.find((t) => t.id === id);
     if (!task || !isOurs(task) || !["pr", "draft", "done"].includes(task.state) || task.merged) throw new Error("Only finished work of Rigora that is not merged yet can be changed");
     const ask = clip(text);
-    for (const k of ["note", "steps", "done", "before", ...PROOF] as const) delete task[k];
-    Object.assign(task, { state: "queue", ask, prompt: `${task.prompt}\n\nLater the user asked for this change: ${ask}`, updated: Date.now() });
+    // own: until Rigora starts it, another client may take it, and then no check of Rigora follows.
+    for (const k of ["note", "steps", "done", "before", "own", ...PROOF] as const) delete task[k];
+    Object.assign(task, { state: "queue", ask, prompt: `${task.prompt}\n\n${CHANGE} ${ask}`, updated: Date.now() });
     await save(root, tasks);
     return task;
   });
@@ -159,8 +160,9 @@ export const answerPlan = (root: string, id: string, answer: { build?: unknown; 
       const choices = task.plan.choices.map((c, i) => `- ${c.question} ${c.options[picked[i]] ?? c.options[0]}`);
       delete task.planFirst;
       const list = (title: string, lines: string[]) => (lines.length ? [`${title}:`, ...lines.map((l) => `- ${l}`)] : []);
-      task.prompt = [task.prompt, "", "The user approved this plan. Build exactly this:", ...list("What changes", task.plan.change), ...list("What stays the same", task.plan.same), ...list("Files", task.plan.files), ...(choices.length ? ["The user chose:", ...choices] : [])].join("\n");
+      task.prompt = [task.prompt, "", APPROVED, ...list("What changes", task.plan.change), ...list("What stays the same", task.plan.same), ...list("Files", task.plan.files), ...(choices.length ? ["The user chose:", ...choices] : [])].join("\n");
     }
+    delete task.own; // as in askChange
     Object.assign(task, { state: "queue", updated: Date.now() });
     await save(root, tasks);
     return task;
@@ -201,7 +203,7 @@ export const updateCheck = (root: string, id: string, change: Partial<Pick<Claud
   });
 
 // What GitHub says about a task's pull request (plan 0050). Under the lock it must still be in the state that was asked about.
-export const settleTask = (root: string, id: string, from: ClaudeTask["state"], change: Partial<Pick<ClaudeTask, "state" | "merged" | "behind" | "mergedAt" | "mergedBy" | "fresh" | "problems" | "mainAt" | "note">>): Promise<ClaudeTask | undefined> =>
+export const settleTask = (root: string, id: string, from: ClaudeTask["state"], change: Partial<Pick<ClaudeTask, "state" | "merged" | "behind" | "mergedAt" | "mergedBy" | "fresh" | "problems" | "mainAt" | "note" | "ask">>): Promise<ClaudeTask | undefined> =>
   serial(root, async () => {
     const tasks = await readTasks(root);
     const task = tasks.find((t) => t.id === id);

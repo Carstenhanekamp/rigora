@@ -38,7 +38,7 @@ Source: the loop review of 14 findings and 12 small fixes, approved by the maint
 
 - A project with a failed or missing scanner never shows "no issues" or "nothing open" without saying what was not checked.
 - A merge stops when the pull request has a commit that Rigora did not check.
-- *Update folder* never changes a folder with unsaved changes or with commits of its own.
+- *Update folder* never writes over a file with unsaved changes, and never changes a folder with commits of its own.
 - `pnpm guard`, `pnpm typecheck` and `pnpm test` are green, and the docs pages match.
 
 ## Out of scope

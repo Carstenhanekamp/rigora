@@ -108,10 +108,16 @@ describe("updateFolder and readBranchDiff", () => {
       await expect(updateFolder(mine, "main")).rejects.toThrow(why);
       expect(head()).toBe(before);
     };
+    // A changed file that the update changes too: it stops, also with autostash on in the user's Git.
+    commit(work, "a.txt", "new text");
+    git(mine, "config", "merge.autostash", "true");
     writeFileSync(join(mine, "a.txt"), "my own text");
-    await stays(/not committed yet/);
-    expect(readFileSync(join(mine, "a.txt"), "utf8")).toBe("my own text");
-    git(mine, "checkout", "-q", "a.txt");
+    for (const add of [false, true]) {
+      if (add) git(mine, "add", "a.txt");
+      await stays(/in the way: a\.txt/);
+      expect(readFileSync(join(mine, "a.txt"), "utf8")).toBe("my own text");
+    }
+    git(mine, "checkout", "-q", "HEAD", "a.txt");
 
     writeFileSync(join(mine, "b.txt"), "my own file"); // not in Git, and the update has one with this name
     await stays(/in the way: b\.txt/);
@@ -126,8 +132,18 @@ describe("updateFolder and readBranchDiff", () => {
     await stays(/on branch other/);
     git(mine, "switch", "-q", "main");
 
-    expect(await updateFolder(mine, "main")).toBe(1);
+    expect(await updateFolder(mine, "main")).toBe(2);
     expect(readFileSync(join(mine, "b.txt"), "utf8")).toBe("b.txt");
+
+    // Changes in other files stay as they are, staged or not.
+    for (const add of [false, true]) {
+      writeFileSync(join(mine, "a.txt"), "a rule of my own");
+      if (add) git(mine, "add", "a.txt");
+      commit(work, `d${add}.txt`);
+      expect(await updateFolder(mine, "main")).toBe(1);
+      expect(readFileSync(join(mine, "a.txt"), "utf8")).toBe("a rule of my own");
+    }
+    git(mine, "checkout", "-q", "HEAD", "a.txt");
     expect(await updateFolder(mine, "main")).toBe(0);
 
     commit(mine, "own.txt");

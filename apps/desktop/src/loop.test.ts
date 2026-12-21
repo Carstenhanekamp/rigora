@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import type { CheckRow, ClaudeTask, Issue } from "@rigora/protocol";
+import { APPROVED, CHANGE } from "@rigora/mcp/task-prompt";
 import { expect, it } from "vitest";
 import { solvesOf, stepsOf } from "./Fix.tsx";
-import { explain, needsYou } from "./issueText.ts";
+import { explain, hidesCode, needsYou } from "./issueText.ts";
 import { issueOptions, issuesPrompt } from "./Issues.tsx";
 import { outcomeOf, outcomeText } from "./merged.ts";
 import { withLimits } from "./SendWindow.tsx";
@@ -79,4 +80,15 @@ it("reads what a task solves from its prompt, so a solved problem keeps its name
   const list = [issue("a", { title: 'Say "hi"' }), issue("b", { title: "Two" })];
   expect(solvesOf({ title: "Fix 2 errors", prompt: issuesPrompt("shop", list), issues: ["a", "b"] }, [])).toEqual(['Say "hi"', "Two"]);
   expect(solvesOf({ title: "Review", prompt: "Check commit abc", issues: [] }, [])).toEqual(["Review"]);
+  // The plan and the change the user asked for are not problems, and odd quotes never break the page.
+  const prompt = issuesPrompt("shop", list);
+  for (const added of [`${APPROVED}\n- "Save" says what it does`, `${CHANGE} this\n- "Cancel" too`]) expect(solvesOf({ title: "x", prompt: `${prompt}\n\n${added}`, issues: [] }, [])).toEqual(['Say "hi"', "Two"]);
+  expect(solvesOf({ title: "x", prompt: 'Do\n- "\\d+" is matched\n- "two\nlines"', issues: [] }, [])).toEqual(["x"]);
+});
+
+it("never shows the code of an issue that can hold a key or password", () => {
+  const hides = ["scanner:gitleaks:key:a:b", "payload:secret:a", "scanner:semgrep:javascript.jsonwebtoken.security.jwt-hardcode.hardcoded-jwt-secret:a.js:1", "scanner:semgrep:generic.detected-private-key:a.js:1", "scanner:semgrep:generic.detected-generic-secret:a.js:1", "scanner:semgrep:x.password-in-url:a.js:1"];
+  expect(hides.filter((k) => !hidesCode(issue(k)))).toEqual([]);
+  expect(hidesCode(issue("scanner:security-review:1", { title: "API key in the code" }))).toBe(true);
+  expect(["scanner:semgrep:javascript.express.open-redirect:a.js:1", "payload:open-write:a", "index:near-duplicate:PasswordInput"].filter((k) => hidesCode(issue(k)))).toEqual([]);
 });

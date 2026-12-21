@@ -233,17 +233,16 @@ export async function readFolder(root: string, base: string): Promise<{ branch?:
 export async function updateFolder(root: string, base: string, fetch = fetchRemote): Promise<number> {
   const branch = await ok(root, ["branch", "--show-current"]);
   if (branch !== base) throw new Error(`Your folder is on ${branch ? `branch ${branch}` : "a single commit"}, not on ${base}. Nothing changed. Switch to ${base} first.`);
-  // Untracked files are left to Git, which refuses when one of them would be overwritten.
-  if ((await git(root, ["status", "--porcelain", "--untracked-files=no"])).trim()) throw new Error("Your folder has changes that are not committed yet. Nothing changed. Commit them first.");
   await fetch(root);
   const remote = `refs/remotes/origin/${base}`;
   const [ahead, behind] = (await git(root, ["rev-list", "--left-right", "--count", `HEAD...${remote}`])).trim().split(/\s+/).map(Number);
   if (!behind) return 0;
   if (ahead) throw new Error(`Your folder has ${ahead} ${ahead === 1 ? "commit" : "commits"} of its own that ${ahead === 1 ? "is" : "are"} not on GitHub. Nothing changed. Put your own work in a pull request first.`);
-  // --no-overwrite-ignore: by default Git writes over an ignored file, such as .env.local, without a word.
-  await git(root, ["merge", "--ff-only", "--no-overwrite-ignore", remote], 60_000).catch((e: Error & { stderr?: string }) => {
+  // The user's own changes are left to Git: it refuses when the update touches one of those files, and names it.
+  // --no-autostash: a setting of the user could put them away and bring them back with a conflict. --no-overwrite-ignore: by default Git writes over an ignored file, such as .env.local, without a word.
+  await git(root, ["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", remote], 60_000).catch((e: Error & { stderr?: string }) => {
     const files = [...String(e.stderr ?? "").matchAll(/^\t(.+)$/gm)].map((m) => m[1]);
-    throw new Error(files.length ? `Files of your own are in the way: ${files.slice(0, 3).join(", ")}. Nothing changed. Move them first.` : `Git refused: ${String(e.stderr || e.message).trim().split("\n")[0]}`);
+    throw new Error(files.length ? `Files of your own are in the way: ${files.slice(0, 3).join(", ")}. Nothing changed. Commit or move them first.` : `Git refused: ${String(e.stderr || e.message).trim().split("\n")[0]}`);
   });
   return behind;
 }

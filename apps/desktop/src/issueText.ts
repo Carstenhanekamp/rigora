@@ -171,3 +171,7 @@ export const explain = (i: Issue): Explained => {
 
 // Only what a pull request can change goes to Claude in a batch: a leaked key or a domain needs the user first.
 export const needsYou = (i: Issue) => i.key.startsWith("domain:") || i.key.startsWith("scanner:gitleaks:");
+
+// The code of these can have a key or password in it, so it never goes on the screen. Semgrep and the AI reviews name such a rule in
+// the key or title; one too many hidden costs nothing.
+export const hidesCode = (i: Issue) => /^(scanner:gitleaks|payload:secret):/.test(i.key) || (i.key.startsWith("scanner:") && /secret|passw|credential|token|hard-?_?coded|(api|private|access)[-_ ]?key/i.test(`${i.key} ${i.title}`));

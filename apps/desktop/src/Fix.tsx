@@ -1,6 +1,6 @@
 import type { ClaudeTask, GitFile, GitPlaces, Issue, Project, PullState } from "@rigora/protocol";
 import { Badge, Button, Dialog, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
-import { isIssueKey, isOurs, keysOf, stemOf } from "@rigora/mcp/task-prompt";
+import { isIssueKey, isOurs, keysOf, stemOf, titlesIn, TOO_LATE } from "@rigora/mcp/task-prompt";
 import { useCallback, useEffect, useState } from "react";
 import { openUrl } from "./editor.ts";
 import { ago, Diff, type GitLoad } from "./Git.tsx";
@@ -15,7 +15,7 @@ type Load = { state: "loading" } | { state: "ready"; task: ClaudeTask } | { stat
 
 // The titles stand in the prompt as quoted data, so a problem that is solved still has its name.
 export function solvesOf(task: Pick<ClaudeTask, "title" | "prompt" | "issues">, issues: Issue[]): string[] {
-  const written = [...task.prompt.matchAll(/^- ("(?:[^"\\]|\\.)*")/gm)].map((m) => JSON.parse(m[1]) as string);
+  const written = titlesIn(task.prompt);
   if (written.length) return written;
   const now = issues.filter((i) => keysOf(i).some((k) => task.issues.includes(k))).map((i) => i.title);
   return now.length ? now : [task.title];
@@ -78,7 +78,7 @@ function proofOf(t: ClaudeTask, preview?: string): { state: "ok" | "open" | "off
     ...(names(false).length ? [{ state: "open" as const, text: `${cap(list(names(false)))} ${names(false).length === 1 ? "fails" : "fail"}` }] : []),
     ...(names(false, true).length ? [{ state: "off" as const, text: `${cap(list(names(false, true)))} already failed before this task` }] : []),
     ...(review ? [review.ok ? { state: "ok" as const, text: "A second Claude read the change and found nothing blocking" } : { state: "open" as const, text: "A second Claude found something", note: t.note }] : []),
-    ...(n("later") ? [{ state: "off" as const, text: `${n("later")} ${n("later") === 1 ? "problem" : "problems"} cannot be checked here`, note: "This shows on the live site, on GitHub or in the history of the project" }] : []),
+    ...(n("later") ? [{ state: "off" as const, text: `${n("later")} ${n("later") === 1 ? "problem" : "problems"} cannot be checked here`, note: "This shows on the live site, on GitHub, in the history of the project, or only in files you did not push" }] : []),
     ...(!review && t.checks ? [{ state: "off" as const, text: "Not checked: a second look at the code", note: "Switch on the second review in Settings › AI tools" }] : []),
     ...(!t.merged ? [{ state: "off" as const, text: "Not checked: the site in a browser", note: preview ? "Open the preview and try the part that changed" : undefined }] : []),
   ];
@@ -183,8 +183,8 @@ export function FixPage({ project, id, git, issues, onBack, onChange }: { projec
         ) : (
           <div className="flex flex-wrap items-start gap-4">
             <div className="flex min-w-0 flex-[999_1_440px] flex-col gap-4">
-              {(t.state === "failed" || t.state === "draft") && t.note && (
-                <Section title={t.state === "failed" ? "Why it failed" : "Still open"} right={ours && <ResumeButton task={t} onFail={setFailed} className="" />}>
+              {(t.state === "failed" || t.state === "draft" || t.note === TOO_LATE) && t.note && (
+                <Section title={t.state === "failed" ? "Why it failed" : "Still open"} right={ours && !t.merged && <ResumeButton task={t} onFail={setFailed} className="" />}>
                   <div className="px-4.5 py-3.5 break-words select-text">{t.note}</div>
                 </Section>
               )}
@@ -481,7 +481,7 @@ function MergeWindow({ task, onClose, onMerged }: { task: ClaudeTask; onClose: (
         { state: p.same ? "ok" : "open", text: p.same ? "This is exactly what Rigora checked" : "There are new commits that Rigora did not check" },
         ...(p.draft ? [{ state: "open" as const, text: "It is still a draft on GitHub" }] : []),
         p.ci === "passed" ? { state: "ok", text: "All checks are green on GitHub" } : p.ci ? { state: "open", text: p.ci === "failed" ? "A check on GitHub failed" : "GitHub is still running its checks" } : { state: "off", text: "GitHub has no checks for this project" },
-        { state: p.conflict ? "open" : "ok", text: p.conflict ? `It conflicts with ${p.base}` : `No conflicts with ${p.base}` },
+        p.unsure ? { state: "off", text: `GitHub is still looking for conflicts with ${p.base}` } : { state: p.conflict ? "open" : "ok", text: p.conflict ? `It conflicts with ${p.base}` : `No conflicts with ${p.base}` },
       ]
     : [];
   const ready = !!p && lines.every((l) => l.state !== "open") && todo.every((d) => done.has(d));

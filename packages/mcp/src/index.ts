@@ -850,7 +850,7 @@ export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability,
 export { addRecipe, formatPackages, installRecipe, projectRecipes, readPackages, RECIPES, retryExec } from "./packages.ts";
 export { addTask, answerPlan, askChange, formatTasks, readTasks, reportTask, retryTask, shownTasks, stopTask, taskPrompt } from "./tasks.ts";
 export { mergeTask, readPull } from "./mergeTask.ts";
-export { checkMerged } from "./checkMerged.ts";
+export { checkMerges } from "./checkMerged.ts";
 export { readLive, readPlaces } from "./places.ts";
 export { projectChecks } from "./projectChecks.ts";
 export { syncPulls } from "./mergedTasks.ts";

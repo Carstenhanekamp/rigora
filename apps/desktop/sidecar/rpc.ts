@@ -1,4 +1,4 @@
-import { cachedRun, changedFiles, cloneRepo, createBranch, fetchedAt, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveNet, liveWeb, readBranchDiff, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, type Scanner, SCANNERS, scannerPath, secretOf, testKey, updateFolder } from "@rigora/adapters";
+import { cachedRun, changedFiles, cloneRepo, createBranch, fetchedAt, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveNet, liveWeb, readBranchDiff, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, SCANNERS, scannerPath, secretOf, testKey, updateFolder } from "@rigora/adapters";
 import { addNote, buildIssues, fileOf, findApps, groupKeys, groupPackages, inboxKey, newMemoryFile, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, finishMove, markMoveStep, moveDns, planStaging, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove } from "@rigora/mcp";
@@ -8,7 +8,7 @@ import { deleteMedia, readLibrary, readMediaFile, readUsage, saveMediaAlt } from
 import { aiUsed, isFindStale, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { addTask, answerPlan, askChange, checkMerged, checkTask, mergeTask, projectChecks, readLive, readPlaces, readPull, scanOne, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, setRunOptions, shownTasks, startTask, syncPulls, taskFolder, stopTask } from "@rigora/mcp";
+import { addTask, answerPlan, askChange, checkMerges, checkTask, mergeTask, projectChecks, readLive, readPlaces, readPull, scanOne, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, setRunOptions, shownTasks, startTask, syncPulls, taskFolder, stopTask } from "@rigora/mcp";
 import { claudeState, connectClient, isStale, leaksOutdated, loginClaude, onScan, sourceName, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, writeCi, runChecksOnce, saveSteps, scanAgain, scanLeaks, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile, realpath, stat } from "node:fs/promises";
@@ -106,15 +106,15 @@ async function checkPulls(dir: string, notify: Notify) {
   pulls = { root: dir, at: Date.now() };
   pulling.add(dir);
   const ended = await syncPulls(dir, () => scanned(dir, notify, scanAgain)).finally(() => pulling.delete(dir));
-  if (!ended.length) return;
-  gh.clear();
-  const merged = (await readTasks(dir)).filter((t) => ended.includes(t.id) && t.merged);
-  if (root === dir) {
-    for (const id of ended) notify("task.ended", { id });
-    for (const t of merged) notify("notice", mergedNotice(t));
+  if (ended.length) {
+    gh.clear();
+    const merged = (await readTasks(dir)).filter((t) => ended.includes(t.id) && t.merged);
+    if (root === dir) {
+      for (const id of ended) notify("task.ended", { id });
+      for (const t of merged) notify("notice", mergedNotice(t));
+    }
   }
-  // One at a time: a scan can be part of it. Problems only a live site shows stay "after it is live".
-  for (const t of merged) await checkMerged(dir, t.id).catch(() => {});
+  await checkMerges(dir); // problems only a live site shows stay "after it is live"
 }
 let pullTimer: ReturnType<typeof setInterval> | undefined;
 function watchPulls(dir: string, notify: Notify) {
@@ -622,13 +622,6 @@ const methods: Record<string, Handler> = {
   },
   "security.get": async () => (root ? { ...(await readSecurity(root)), ignored: (await readIgnored(root)).map((i) => i.key) } : null),
   // Plan 0032: installs one scanner into Rigora's tools folder, on the user's click.
-  "security.install": async (params) => {
-    const scanner = String(params?.scanner ?? "");
-    if (!(SCANNERS as string[]).includes(scanner)) throw new Error(`Unknown scanner: ${scanner}`);
-    await installScanner(scanner as Scanner);
-    const dir = projectRoot();
-    return { ...(await readSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
-  },
   // Install and scan (plan 0068): what is missing, then every scanner. One that cannot be installed does not stop the others.
   "security.setup": async (_params, notify) => {
     const dir = projectRoot();

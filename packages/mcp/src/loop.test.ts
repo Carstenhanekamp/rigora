@@ -4,14 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Finding, SecurityOverview } from "@rigora/protocol";
 import { expect, it } from "vitest";
-import { checkMerged } from "./checkMerged.ts";
+import { checkMerged, checkMerges } from "./checkMerged.ts";
 import { detectProblems } from "./detect.ts";
 import { mergeTask, readPull } from "./mergeTask.ts";
 import { syncPulls } from "./mergedTasks.ts";
 import { parsePlan, planArgs } from "./planTask.ts";
 import { formatUnchecked, projectChecks } from "./projectChecks.ts";
 import { DENIED, onTaskEnd, setRunOptions, startTask, sweepWorktrees, worktreeOf, type Spawn } from "./runTask.ts";
-import { addTask, answerPlan, askChange, readTasks, reportTask, retryTask, setPlan, settleTask, shownTasks, stopTask, tasksFile, updateCheck } from "./tasks.ts";
+import { addTask, answerPlan, askChange, formatTasks, readTasks, reportTask, retryTask, setPlan, settleTask, shownTasks, stopTask, tasksFile, updateCheck } from "./tasks.ts";
 
 // The loop from scan to live (plan 0068).
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-loop-"));
@@ -67,6 +67,8 @@ it("merges only the commit it checked, with green checks, without a conflict", a
   }
   expect((await get(root, id)).fresh).toBe(1); // the new commit is known now
   expect(await readPull(root, id, github({ statusCheckRollup: running }).gh)).toMatchObject({ number: 7, same: true, ci: "running" });
+  expect(await readPull(root, id, github({ mergeable: "UNKNOWN" }).gh)).toMatchObject({ conflict: false, unsure: true }); // not a green tick yet
+  expect((await readPull(root, id, github({}).gh)).unsure).toBeUndefined();
 
   const good = github({});
   expect(await mergeTask(root, id, good.gh)).toBe("merged");
@@ -99,6 +101,32 @@ it("asks for a change in the same work, and a stop leaves the pull request waiti
   expect([t.state, t.ask]).toEqual(["draft", undefined]);
   await expect(askChange(root, id, " ")).rejects.toThrow(/one sentence/);
   expect(shownTasks([t])).toHaveLength(1);
+
+  // Also when Claude is done and Rigora checks the change.
+  await askChange(root, id, "And refund");
+  await reportTask(root, id, { start: true, own: true });
+  await reportTask(root, id, { done: true });
+  expect((await get(root, id)).state).toBe("check");
+  await stopTask(root, id);
+  expect((await get(root, id)).state).toBe("draft");
+  await stopTask(root, id); // Remove
+  expect((await get(root, id)).state).toBe("stopped");
+});
+
+it("lets another client finish a task that waits after a plan or a change", async () => {
+  const { root } = repo();
+  const t = await addTask(root, "x", "x", [], undefined, true);
+  await reportTask(root, t.id, { start: true, own: true, branch: `rigora/${t.id}` }, "claude-code");
+  await setPlan(root, t.id, { change: ["a"], same: [], files: [], you: [], choices: [] });
+  await answerPlan(root, t.id, { build: [] });
+  const changed = await ready(root);
+  await askChange(root, changed, "More");
+  expect(formatTasks(await readTasks(root))).toContain(`next: ${t.id}`);
+  for (const id of [t.id, changed]) {
+    await reportTask(root, id, { start: true }, "cursor");
+    await reportTask(root, id, { done: true, branch: "cursor/fix", pr: "https://github.com/x/y/pull/9" }, "cursor");
+    expect(await get(root, id)).toMatchObject({ state: "pr", branch: "cursor/fix", pr: "https://github.com/x/y/pull/9" }); // no check of Rigora that never comes
+  }
 });
 
 it("keeps a pull request that waits, however old, and the reason of a failed run", async () => {
@@ -143,12 +171,12 @@ it("plans first: Claude only reads, and builds what the user approved", async ()
 });
 
 it("looks for the problem again the way it was found", async () => {
-  const root = mkdtempSync(join(tmpdir(), "rigora-detect-"));
-  mkdirSync(join(root, "app"));
-  writeFileSync(join(root, "package.json"), '{"dependencies":{"next":"15","payload":"3"}}');
+  const { root } = repo();
   const finding = (key: string) => ({ key, source: "osv", rule: "r", severity: "high", title: "x" }) as Finding;
   const keys = ["scanner:osv:a", "scanner:osv:b", "domain:dns:error:shop.example", "scanner:gitleaks:k:f:c:1", "blog:post:1"];
-  const found = await detectProblems(root, keys, undefined, async () => [finding("osv:b")], () => "/bin/osv");
+  // At the start both were there; now only b.
+  const twice = (start: Finding[], now: Finding[]) => { let n = 0; return async () => (n++ ? start : now); };
+  const found = await detectProblems(root, keys, "HEAD", twice([finding("osv:a"), finding("osv:b")], [finding("osv:b")]), () => "/bin/osv");
   expect(found).toEqual([
     { key: "scanner:osv:a", state: "gone" },
     { key: "scanner:osv:b", state: "open" },
@@ -156,7 +184,27 @@ it("looks for the problem again the way it was found", async () => {
     { key: "scanner:gitleaks:k:f:c:1", state: "later" },
   ]);
   // A scanner that fails or is missing never reads as solved.
-  for (const [scan, has] of [[async () => Promise.reject(new Error("no")), () => "/bin/osv"], [async () => [], () => undefined]] as const) expect((await detectProblems(root, ["scanner:osv:a"], undefined, scan as never, has as never))[0].state).toBe("later");
+  for (const [scan, has] of [[async () => Promise.reject(new Error("no")), () => "/bin/osv"], [async () => [], () => undefined]] as const) expect((await detectProblems(root, ["scanner:osv:a"], "HEAD", scan as never, has as never))[0].state).toBe("later");
+  // Never in the commit the work started from, only in files the user did not push: not solved.
+  expect((await detectProblems(root, ["scanner:osv:a", "scanner:semgrep:r:a.ts:1"], "HEAD", async () => [], () => "/bin/x")).map((p) => p.state)).toEqual(["later", "later"]);
+  expect((await detectProblems(root, ["scanner:osv:a"], "0".repeat(40), async () => [], () => "/bin/x"))[0].state).toBe("later"); // the start is not known
+});
+
+it("reads the project itself again too: gone only when it was in the pushed code", async () => {
+  const { root, git } = repo();
+  const file = join(root, ".rigora", "memory", "0001-cache.md");
+  mkdirSync(join(root, ".rigora", "memory"), { recursive: true });
+  writeFileSync(file, "# 0001 Cache\n\n## Choice\n\n[TO FILL IN]\n");
+  const at = async (from: string) => (await detectProblems(root, ["memory:unfilled:.rigora/memory/0001-cache.md"], from))[0].state;
+  git("add", "."), git("commit", "-qm", "open");
+  const open = git("rev-parse", "HEAD");
+  expect(await at(open)).toBe("open");
+  writeFileSync(file, "# 0001 Cache\n\n## Choice\n\nIt is faster.\n");
+  git("add", "."), git("commit", "-qm", "fixed");
+  const fixed = git("rev-parse", "HEAD");
+  expect(await at(open)).toBe("gone");
+  git("checkout", "-q", "--detach", fixed); // the look at the start left the old one
+  expect(await at(fixed)).toBe("later");
 });
 
 it("marks new commits after the check, and checks what was merged on a copy", async () => {
@@ -173,6 +221,22 @@ it("marks new commits after the check, and checks what was merged on a copy", as
   expect(t).toMatchObject({ problems: [{ key: "scanner:osv:a", state: "gone" }], mainAt: expect.any(Number) });
   expect(seen).toHaveLength(1);
   expect(git("worktree", "list").split("\n")).toHaveLength(1); // the copy is gone
+});
+
+it("checks a merge later when the app closed before it had a result, and tries a failing one once", async () => {
+  const { root, git } = repo();
+  const merged = git("rev-parse", "HEAD");
+  const [cut, fails, seen] = [await ready(root, ["scanner:osv:a"]), await ready(root, ["scanner:osv:b"]), await ready(root, ["scanner:osv:c"])];
+  for (const id of [cut, fails, seen]) await settleTask(root, id, "pr", { state: "done", merged, mergedAt: 1, ...(id === seen ? { mainAt: 2 } : {}) });
+  await ready(root, ["scanner:osv:d"]); // not merged
+  const tried: string[] = [];
+  const check = async (_root: string, id: string) => {
+    tried.push(id);
+    if (id === fails) throw new Error("no");
+  };
+  await Promise.all([checkMerges(root, check), checkMerges(root, check)]);
+  await checkMerges(root, check);
+  expect(tried.sort()).toEqual([cut, fails].sort());
 });
 
 it("counts Semgrep hits against the commit the work started from, never against the user's folder", async () => {
@@ -192,6 +256,7 @@ it("counts Semgrep hits against the commit the work started from, never against 
   expect(await at(1, 1, [1])).toEqual(["open"]);
   expect(await at(2, 1, [1])).toEqual(["gone"]);
   expect(await at(2, 1, [1, 2])).toEqual(["gone", "open"]);
+  expect(await at(0, 0, [1])).toEqual(["later"]);
   expect(await at(1, 1, [2])).toEqual(["later"]); // the second one was only in the user's own folder
 });
 
@@ -236,7 +301,10 @@ it("keeps a change that came too late for the merge, on the screen and on the br
   const late = await ready(root);
   await askChange(root, late, "Something else");
   await startTask(root, late, run({ gh, spawn: () => expect.unreachable() }));
-  expect((await until(root, late, "failed")).note).toMatch(/merged before this change started/);
+  const waiting = await until(root, late, "draft");
+  expect([waiting.note, waiting.ask]).toEqual([expect.stringMatching(/merged before your change started/), undefined]);
+  await syncPulls(root, undefined, gh, async () => {});
+  expect(await get(root, late)).toMatchObject({ state: "done", merged: old, note: waiting.note }); // on the Merged tab, and the user still knows why
 });
 
 it("takes the address of the pull request from GitHub, and starts a change right after a run", async () => {

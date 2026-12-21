@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { IndexedFile } from "@rigora/protocol";
-import { buildStructure, dataGraph, matchesRoute, parseFile, ProjectIndex } from "./index.ts";
+import { buildStructure, dataGraph, matchesRoute, parseFile, ProjectIndex, sectionOf } from "./index.ts";
 import { apiFor } from "./resolve.ts";
 
 const fixtures = join(import.meta.dirname, "..", "..", "..", "fixtures");
@@ -327,5 +327,161 @@ describe("data paths", () => {
     const graph = dataGraph(files);
     for (const route of graph.routes) graph.reaches(route), graph.graphEdges(route.path), graph.pathsBetween(route.path, "items"), graph.gapsOf(route.path);
     expect(performance.now() - start).toBeLessThan(3000);
+  });
+});
+
+describe("the map (plan 0067, part B)", () => {
+  const none = { edges: [], reaches: { apis: [], collections: [] } };
+  it("groups pages into sections by their first static segment", () => {
+    expect(["/", "/products", "/products/[slug]", "/[locale]/blog/[slug]", "/@modal/photos/[id]", "/(.)photos/[id]", "/[locale]", "/[...slug]"].map(sectionOf)).toEqual([
+      "/", "/products", "/products", "/blog", "/photos", "/photos", "/", "/",
+    ]);
+    const page = (path: string, body = "export default function P() { return null; }") => parseFile(path, body);
+    const graph = dataGraph([
+      page("app/page.tsx"),
+      page("app/(shop)/products/page.tsx"),
+      page("app/(shop)/products/[slug]/page.tsx"),
+      page("app/[locale]/blog/page.tsx"),
+      page("app/[locale]/page.tsx"),
+      page("app/@modal/photos/[id]/page.tsx"),
+      page("app/(payload)/admin/[[...segments]]/page.tsx"),
+      parseFile("app/(payload)/api/[...slug]/route.ts", "export const GET = () => null;"),
+      parseFile("app/api/ping/route.ts", "export function GET() { return new Response(); }"),
+    ]);
+    expect(graph.map()).toEqual({
+      sections: [
+        { key: "sec:/", label: "/", pages: ["/", "/[locale]"], ...none },
+        { key: "sec:/blog", label: "/blog", pages: ["/[locale]/blog"], ...none },
+        { key: "sec:/photos", label: "/photos", pages: ["/@modal/photos/[id]"], ...none },
+        { key: "sec:/products", label: "/products", pages: ["/products", "/products/[slug]"], ...none },
+      ],
+      apis: ["/api/ping"], // the (payload) REST route only when something reaches it
+      collections: [],
+      edges: [],
+      free: [],
+    });
+    expect(graph.map()).toBe(graph.map()); // worked out once per index state
+  });
+
+  it("keeps each section's own lines: the handlers its pages call", () => {
+    const graph = dataGraph([
+      parseFile("lib/posts.ts", 'export async function getPosts() { return payload.find({ collection: "posts" }); }'),
+      parseFile("app/api/orders/route.ts", 'export async function GET() { return payload.find({ collection: "products" }); }\nexport async function POST() { return payload.create({ collection: "orders" }); }'),
+      parseFile("app/api/stats/route.ts", 'export async function GET() { return payload.find({ collection: "stats" }); }'),
+      parseFile("components/Order.tsx", '"use client";\nexport function Order() { fetch("/api/orders", { method: "POST" }); return <b />; }'),
+      parseFile("app/a/page.tsx", 'import { getPosts } from "../../lib/posts";\nexport default async function P() { await getPosts(); await fetch("/api/orders"); return null; }'),
+      parseFile("app/b/page.tsx", 'import { Order } from "../../components/Order";\nexport default function P() { return <Order />; }'),
+      parseFile("app/page.tsx", "export default function P() { return null; }"),
+    ]);
+    const m = graph.map();
+    const [, a, b] = m.sections;
+    expect(a.edges).toEqual([
+      { from: "api:/api/orders", to: "col:products", crosses: false },
+      { from: "sec:/a", to: "api:/api/orders", crosses: false },
+      { from: "sec:/a", to: "col:posts", crosses: false },
+    ]);
+    expect(a.reaches).toEqual({ apis: ["/api/orders"], collections: ["posts", "products"] });
+    expect(graph.reaches(graph.findRoute("/a")!)).toEqual({ apis: ["/api/orders"], collections: ["posts", "products"] });
+    expect(b.edges).toEqual([
+      { from: "api:/api/orders", to: "col:orders", crosses: false },
+      { from: "sec:/b", to: "api:/api/orders", crosses: true },
+    ]);
+    expect(b.reaches).toEqual({ apis: ["/api/orders"], collections: ["orders"] });
+    expect(m.edges).toEqual([
+      { from: "api:/api/orders", to: "col:orders", crosses: false },
+      { from: "api:/api/orders", to: "col:products", crosses: false },
+      { from: "api:/api/stats", to: "col:stats", crosses: false }, // no page calls it: all its handlers
+      { from: "sec:/a", to: "api:/api/orders", crosses: false },
+      { from: "sec:/a", to: "col:posts", crosses: false },
+      { from: "sec:/b", to: "api:/api/orders", crosses: true },
+    ]);
+    expect(m.collections).toEqual(["orders", "posts", "products", "stats"]);
+  });
+
+  it("draws an API route reached through another API route", () => {
+    const graph = dataGraph([
+      parseFile("lib/y.ts", 'export const loadY = () => fetch("/api/y");'),
+      parseFile("app/api/x/route.ts", 'import { loadY } from "../../../lib/y";\nexport function GET() { return loadY(); }'),
+      parseFile("app/api/y/route.ts", 'export function GET() { return payload.find({ collection: "ys" }); }'),
+      parseFile("app/api/z/route.ts", 'export function GET() { return fetch("/api/y"); }'),
+      parseFile("app/c/page.tsx", 'export default async function P() { await fetch("/api/x"); return null; }'),
+    ]);
+    const [c] = graph.map().sections;
+    expect(c.edges).toEqual([
+      { from: "api:/api/x", to: "api:/api/y", crosses: false },
+      { from: "api:/api/y", to: "col:ys", crosses: false },
+      { from: "sec:/c", to: "api:/api/x", crosses: false }, // a section's line stops at the first API route
+    ]);
+    expect(c.reaches).toEqual({ apis: ["/api/x", "/api/y"], collections: ["ys"] });
+    expect(graph.map().edges.filter((e) => e.from === "api:/api/z")).toEqual([{ from: "api:/api/z", to: "api:/api/y", crosses: false }]); // no page calls /api/z
+  });
+
+  it("keeps the lines of handlers no page calls in a group per handler", () => {
+    const graph = dataGraph([
+      parseFile("app/api/q/route.ts", 'export function GET() { return payload.find({ collection: "r" }); }\nexport function DELETE() { return payload.delete({ collection: "qq" }); }'),
+      parseFile("app/api/p/route.ts", 'export function GET() { return fetch("/api/q"); }'),
+      parseFile("app/api/w/route.ts", 'export function GET() { return payload.find({ collection: "w1" }); }\nexport function POST() { return payload.create({ collection: "w2" }); }'),
+      parseFile("app/s/page.tsx", 'export default async function P() { await fetch("/api/q"); await fetch("/api/w", { method: "PUT" }); return null; }'),
+    ]);
+    const m = graph.map();
+    // The page calls GET /api/q, so its DELETE is free; /api/p is not called at all. A PUT that /api/w does not
+    // export counts as calling every handler, so /api/w has no free lines.
+    expect(m.free).toEqual([
+      { from: "api:/api/p", edges: [{ from: "api:/api/p", to: "api:/api/q", crosses: false }, { from: "api:/api/q", to: "col:r", crosses: false }] },
+      { from: "api:/api/q", edges: [{ from: "api:/api/q", to: "col:qq", crosses: false }] },
+    ]);
+    expect(m.sections[0].reaches).toEqual({ apis: ["/api/q", "/api/w"], collections: ["r", "w1", "w2"] });
+  });
+
+  it("agrees with the page graphs on the fixtures", () => {
+    const m = app.map();
+    expect(m.sections.map((s) => s.key)).toEqual(["sec:/", "sec:/blog", "sec:/deep", "sec:/many", "sec:/shop"]);
+    expect(m.apis).toEqual(["/api/[...slug]", "/api/orders", "/api/posts/[id]", "/api/posts/featured", "/api/search"]);
+    const shopSection = m.sections.find((s) => s.label === "/shop")!;
+    expect(shopSection.edges.map((e) => `${e.from} ${e.to}${e.crosses ? " crosses" : ""}`)).toEqual([
+      "api:/api/[...slug] col:tags",
+      "api:/api/orders col:orders",
+      "sec:/shop api:/api/[...slug] crosses",
+      "sec:/shop api:/api/orders crosses",
+      "sec:/shop col:carts",
+      "sec:/shop col:feedback crosses",
+      "sec:/shop col:subscribers crosses",
+    ]);
+    const sorted = (l: string[]) => [...l].sort((a, b) => a.localeCompare(b));
+    for (const r of app.structure().routes.filter((r) => r.kind === "page")) {
+      const s = m.sections.find((x) => x.pages.includes(r.path))!;
+      expect(s.reaches).toEqual({ apis: sorted(r.apis), collections: sorted(r.collections) }); // one page per section here
+    }
+    expect(m.edges.filter((e) => e.from.startsWith("api:")).map((e) => `${e.from} ${e.to}`)).toEqual([
+      "api:/api/[...slug] col:tags",
+      "api:/api/orders col:orders",
+      "api:/api/orders col:products", // the GET no page calls: a free line
+      "api:/api/posts/[id] col:posts",
+      "api:/api/search col:posts",
+    ]);
+    expect(shop.map()).toEqual({
+      sections: [
+        { key: "sec:/", label: "/", pages: ["/"], ...none },
+        { key: "sec:/docs", label: "/docs", pages: ["/docs/[...slug]"], ...none },
+        {
+          key: "sec:/products",
+          label: "/products",
+          pages: ["/products/[slug]"],
+          edges: [
+            { from: "sec:/products", to: "api:/api/orders", crosses: true },
+            { from: "sec:/products", to: "col:products", crosses: false },
+          ],
+          reaches: { apis: ["/api/orders"], collections: ["products"] },
+        },
+      ],
+      apis: ["/api/orders"],
+      collections: ["orders", "products", "settings"],
+      edges: [
+        { from: "api:/api/orders", to: "col:orders", crosses: false }, // the GET no page calls: free, not the section's
+        { from: "sec:/products", to: "api:/api/orders", crosses: true },
+        { from: "sec:/products", to: "col:products", crosses: false },
+      ],
+      free: [{ from: "api:/api/orders", edges: [{ from: "api:/api/orders", to: "col:orders", crosses: false }] }],
+    });
   });
 });

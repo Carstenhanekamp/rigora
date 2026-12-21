@@ -186,6 +186,28 @@ below it). Each gap has file and line.
   Windows branches and its unit tests pass. Opening at a line on macOS and Windows is still to be checked by hand.
 - No boards: screenshots of each state are the material for acceptance.
 
+## As built (part B)
+
+- Each section carries its own lines (`MapSection.edges`) and what they reach (`reaches`). Lighting walks a
+  section's own lines, never merged ones, so a page that only GETs an API route does not light what its POST writes.
+  `reaches` equals the page's own `reaches()` (a test checks it on the fixtures).
+- An API route's lines are those of the handlers pages call. Handlers no page calls add free lines, owned by no
+  section and kept in one group per handler (`StructureMap.free`), each walked on its own when lighting: on example-shop the page POSTs `/api/orders` and the GET that reads `orders` is drawn, but selecting
+  `orders` lights no section (*Reached by: none*). An API route can lead to another API route; the map draws that line.
+- A section's line stops at the first API route; collections are listed even without lines; `(payload)` API routes
+  only when a line touches them; an intercepting folder `(.)photos` counts as `/photos`.
+- MCP `map: true`: one line per section from `formatMapSection` (`@rigora/core/paths`, shared with Copy prompt),
+  then `API routes:` with one line per API route (`/api/orders → orders; handlers no page calls → products`);
+  sections and API lines page together, 50 at a time. Crossings stay
+  in route and path answers.
+- The Sections and Collections columns scroll with a thin bar on their outer side, so it never covers a line; the
+  headless screenshots use overlay scrollbars, so the bars still need a look by hand on Windows and Linux.
+- No fixture has an API → API line; it is covered by unit tests only. Its drawing is plain: all API → API lines share
+  one vertical right of the API column, so two of them can look joined. Improve when a real project has them.
+- The map canvas has a fixed width, as the graph; a narrow window cuts off the Collections column.
+- Reviews: code reviewed three times, all MUST findings fixed (merged lines lit paths that did not exist, an ambiguous MCP
+  line, free lines merged across handlers). The two points above were left as known limits.
+
 ## Files
 
 `packages/protocol/src/index.ts`, `packages/index/src/parse.ts`, `packages/index/src/structure.ts`, new

@@ -152,6 +152,31 @@ export interface PathEdge {
   crosses: boolean;
 }
 
+// The map of a whole app (plan 0067, part B): pages grouped into sections by their first static URL segment.
+// Edges use the node keys `sec:<label>`, `api:<path>` and `col:<slug>`.
+export interface MapSection {
+  key: string; // `sec:<label>`
+  label: string; // `/products`; the home page and pages without a static segment: `/`
+  pages: string[]; // route paths
+  // This section's own lines: section → API route (the first a page fetches), section → collection (reached without
+  // an API route), and API route → API route and API route → collection for the handlers its pages call, within each
+  // page's 8 hops. Merged over its pages; crosses when any crosses.
+  edges: PathEdge[];
+  // Every API route and collection at the end of those lines, sorted; without the key prefix.
+  reaches: { apis: string[]; collections: string[] };
+}
+
+export interface StructureMap {
+  sections: MapSection[];
+  apis: string[];
+  collections: string[];
+  // Every section's edges (crosses when any crosses), plus the free lines.
+  edges: PathEdge[];
+  // Free lines, owned by no section: one group per handler no page calls, `from` its API route. Lighting walks each
+  // group on its own, as it walks each section.
+  free: { from: string; edges: PathEdge[] }[];
+}
+
 // Structure of a project (plan 0003). Components are referred to by `${file}#${name}`.
 export interface StructureRoute extends Route {
   client: boolean;

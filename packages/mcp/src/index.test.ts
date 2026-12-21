@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
 import type { ComponentInfo, GitOverview } from "@rigora/protocol";
-import { createMcpServer, formatCiLog, formatComponents, formatGit, formatIssues, formatUsedBy, gapLines } from "./index.ts";
+import { createMcpServer, formatCiLog, formatComponents, formatGit, formatIssues, formatMap, formatUsedBy, gapLines } from "./index.ts";
 
 const fixtures = join(import.meta.dirname, "..", "..", "..", "fixtures");
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-mcp-"));
@@ -104,6 +104,45 @@ it("answers rigora_get_structure with where a collection is used and what is not
   expect((await call({ path: "data-paths", to: "posts" }, "rigora_get_structure")).isError).toBe(true);
   expect((await call({ path: "data-paths", route: "/blog", collection: "posts" }, "rigora_get_structure")).isError).toBe(true);
   expect((await call({ path: "data-paths", route: "/nope", to: "posts" }, "rigora_get_structure")).isError).toBe(true);
+});
+
+it("answers rigora_get_structure with the map (plan 0067, part B)", async () => {
+  const get = async (args: Record<string, unknown>) => (await call(args, "rigora_get_structure")).content[0].text;
+  expect(await get({ path: "data-paths", map: true })).toBe(
+    [
+      "5 sections · 5 API routes · 9 collections",
+      "/ (1 page) · no data",
+      "/blog (1 page) · API routes: /api/posts/[id] · collections: posts",
+      "/deep (1 page) · collections: cycles, metrics",
+      "/many (1 page) · collections: products",
+      "/shop (1 page) · API routes: /api/[...slug], /api/orders · collections: carts, feedback, orders, subscribers, tags",
+      "API routes:",
+      "/api/[...slug] → tags",
+      "/api/orders → orders; handlers no page calls → products",
+      "/api/posts/[id] → posts",
+      "/api/search (no page calls it) → posts",
+    ].join("\n"),
+  );
+  expect(await get({ path: "example-shop", map: true })).toBe(
+    ["3 sections · 1 API route · 3 collections", "/ (1 page) · no data", "/docs (1 page) · no data", "/products (1 page) · API routes: /api/orders · collections: products", "API routes:", "/api/orders; handlers no page calls → orders"].join("\n"),
+  );
+  expect((await call({ path: "data-paths", map: true, route: "/shop" }, "rigora_get_structure")).isError).toBe(true);
+  expect((await call({ path: "data-paths", map: true, collection: "posts" }, "rigora_get_structure")).isError).toBe(true);
+});
+
+it("pages the map's sections and API routes together, 50 at a time", () => {
+  const label = (i: number) => `/s${String(i).padStart(2, "0")}`;
+  const sections = Array.from({ length: 49 }, (_, i) => ({ key: `sec:${label(i)}`, label: label(i), pages: ["/a", "/b"], edges: [], reaches: { apis: i ? [] : ["/api/x"], collections: i ? [] : ["xs", "ys"] } }));
+  const edges = [
+    { from: "api:/api/x", to: "api:/api/y", crosses: false },
+    { from: "api:/api/x", to: "col:xs", crosses: false },
+    { from: "api:/api/y", to: "col:ys", crosses: false },
+    { from: "sec:/s00", to: "api:/api/x", crosses: false },
+  ];
+  const map = { sections: sections.map((s, i) => (i ? s : { ...s, edges })), apis: ["/api/x", "/api/y"], collections: ["xs", "ys"], edges, free: [] };
+  const first = formatMap(map).split("\n");
+  expect([first.length, first[0], first[1], ...first.slice(-3)]).toEqual([53, "49 sections · 2 API routes · 2 collections", "/s00 (2 pages) · API routes: /api/x · collections: xs, ys", "API routes:", "/api/x → /api/y, xs", "More: cursor 50"]);
+  expect(formatMap(map, 50).split("\n").slice(1)).toEqual(["API routes:", "/api/y → ys"]);
 });
 
 it("keeps Not traced to five lines", () => {

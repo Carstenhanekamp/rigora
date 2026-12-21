@@ -11,7 +11,7 @@ afterAll(closeIndex);
 const fixture = join(import.meta.dirname, "..", "..", "..", "fixtures", "example-shop");
 
 it("answers structure questions with null before a project is open", async () => {
-  for (const [method, params] of [["structure.get", {}], ["structure.graph", { route: "/" }], ["structure.paths", { collection: "products" }]] as const)
+  for (const [method, params] of [["structure.get", {}], ["structure.graph", { route: "/" }], ["structure.paths", { collection: "products" }], ["structure.map", {}]] as const)
     expect(JSON.parse((await handleLine(JSON.stringify({ jsonrpc: "2.0", id: 2, method, params })))!).result).toBeNull();
 });
 
@@ -39,6 +39,11 @@ it("opens a project and reports the index", async () => {
   expect(paths.paths[0].hops.map((h: any) => h.name)).toEqual(["getProduct", "products"]);
   expect(paths).toMatchObject({ more: false, gaps: [] });
   expect((await rpc("structure.paths", { collection: "products" })).upstream.map((u: any) => u.route)).toEqual(["/products/[slug]"]);
+  // Part B: the map, one section per first URL segment.
+  const map = await rpc("structure.map", {});
+  expect(map.sections.map((s: any) => s.key)).toContain("sec:/products");
+  expect(map.sections.find((s: any) => s.key === "sec:/products").pages).toEqual(["/products/[slug]"]);
+  expect(map.edges).toContainEqual({ from: "sec:/products", to: "api:/api/orders", crosses: true });
 
   // Opnieuw indexeren: the same project, indexed again.
   sent.length = 0;

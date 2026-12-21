@@ -1,6 +1,6 @@
 import type { DataPath, PathEdge, PathGap, PathHop, Structure, StructureRoute } from "@rigora/protocol";
 import { ErrorLine } from "@rigora/ui";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { call } from "./sidecar.ts";
 
 // Plan 0067: data paths on Structure. The graph's real lines, a lit path with its hops, Not traced and Where used.
@@ -17,7 +17,7 @@ const targetOf = (key: string) => (key.startsWith("col:") || key.startsWith("api
 
 // One answer per key. A new answer for the same key (after an index update) replaces the old one only when it is
 // in, so the screen never blinks; a new key starts as loading.
-function useLoad<T>(key: string | undefined, fetch: () => Promise<T | null>, version: unknown): Loaded<T> | undefined {
+export function useLoad<T>(key: string | undefined, fetch: () => Promise<T | null>, version: unknown): Loaded<T> | undefined {
   const [load, setLoad] = useState<{ key: string; load: Loaded<T> }>();
   useEffect(() => {
     if (!key) return;
@@ -43,6 +43,32 @@ export function usePaths(structure: Structure | undefined, route: StructureRoute
   const used = useLoad<Upstream>(structure && target, () => call("structure.paths", { collection: target }), structure);
   return { lit, used, target };
 }
+
+// Layout of the three fixed columns (decision 0008), shared by the page graph and the map.
+export const COLS = { X: [12, 226, 440], W: 170, WIDTH: 630, H: 48, PITCH: 80, TOP: 51 } as const;
+
+// One node of the graph or the map. `ring`: on a lit path or chain.
+export function NodeButton({ label, sub, mono, strong, selected, ring, style, node, onPress }: { label: string; sub: string; mono?: boolean; strong?: boolean; selected: boolean; ring: boolean; style: CSSProperties; node?: string; onPress: () => void }) {
+  return (
+    <button
+      data-node={node}
+      onClick={onPress}
+      aria-pressed={selected}
+      className={`absolute box-border overflow-hidden rounded-[9px] bg-bg px-[11px] py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-4 ${strong ? "border-[1.5px] border-fg" : "border border-line"} ${ring ? "shadow-[0_0_0_1.5px_var(--text-2)]" : ""}`}
+      style={{ width: COLS.W, height: COLS.H, ...style }}
+    >
+      <div className={`truncate ${mono ? "font-(family-name:--font-mono) " : ""}${selected || strong ? "font-semibold" : "font-medium"}`}>{label}</div>
+      <div className="truncate text-(length:--text-xs) text-fg-2">{sub}</div>
+    </button>
+  );
+}
+
+// A line of the graph or the map: lit lines dark, the rest grey; dashed where the browser calls the server.
+export const edgeStroke = (dark: boolean, crosses: boolean) => ({
+  stroke: dark ? "var(--text)" : "var(--text-3)",
+  strokeOpacity: dark ? 1 : 0.6,
+  strokeDasharray: crosses ? "5 4" : undefined,
+});
 
 // Every line on some route from the page to the target: `from` is reachable from the page and the target from `to`.
 // Worked out on the graph's own edges, so the lines are complete even when the hop list stops at 6 paths.

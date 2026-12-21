@@ -4,7 +4,7 @@ A map of a Next.js app: which components a page renders, which API routes and Pa
 
 ## The screen
 
-- **Top bar**: the number of routes, components, API routes and Payload collections, a switch between *Graph* and *List*, *Changed only*, and *Copy prompt*.
+- **Top bar**: the number of routes, components, API routes and Payload collections, a switch between *Graph*, *List* and *Map*, *Changed only* (not on the map), and *Copy prompt*.
 - **Routes**: the pages of the app router in `app/` or `src/app/`, nested under the pages above them, and the API routes under `app/api/`.
 - **Graph**, for a page: the page, the components it and its layouts import, and the API routes and collections it reaches. For an API route: the components that fetch it, the route, and the collections it uses. Every line is a real connection, also when it runs through files the graph does not draw (layouts, helpers, deeper components). Select a node to see its lines and its details; a selected component also rings the API routes and collections it feeds.
 - **Changed only**: shows only routes whose page, a layout around it or a component it imports changed on this branch (since it left the main branch) or is not committed yet. Click again for all routes.
@@ -33,6 +33,15 @@ On `/products/[slug]` in `fixtures/example-shop`, selecting `/api/orders` shows:
 ```
 
 The page does not reach `orders`, so the graph does not draw it; asking for it through *Where used* or `rigora_get_structure` gives *No path*: ProductCard only POSTs to `/api/orders`, and only the GET handler reads `orders`.
+
+## Map
+
+*Map* shows the whole app in three columns: sections, API routes and collections. Components are left out; the Components screen shows them.
+
+- **Sections**: pages grouped by the first static segment of their URL (`/products`, `/blog`), with the number of pages. The home page is the section `/`. Route groups in brackets, `@slot` folders and dynamic segments such as `[locale]` are skipped to the next static segment; the Payload admin is left out.
+- **Lines**: a section to an API route its pages fetch, a section to a collection its pages reach without an API route, an API route to a collection or to another API route. A line from client code to the server is dashed, as on a path. An API route's lines follow the handlers the pages call: if a page only POSTs to `/api/orders` and only its GET reads `orders`, the line from `/api/orders` to `orders` belongs to the GET, and selecting `orders` does not light that page. Handlers no page calls still draw their lines; they light no section.
+- **Select** a collection or API route to light the sections that reach it; Details lists them under *Reached by*. Select a section to see its pages and what it reaches; click a page to open its graph.
+- A column with more nodes than fit scrolls on its own.
 
 ## Not traced
 
@@ -78,4 +87,14 @@ Not read yet: data passed down as props (a path ends at the file that loads the 
 
   ```
   /products/[slug] → getProduct app/(shop)/products/[slug]/page.tsx:2 → products lib/shop.ts:6
+  ```
+
+- `map: true` (alone): the map. One line per section with the API routes and collections its pages reach (also those behind an API route), then one line per API route with what the handlers pages call reach, and after `handlers no page calls` what only the other handlers reach; 50 lines at a time, then `More: cursor N`.
+
+  ```
+  5 sections · 5 API routes · 9 collections
+  /shop (1 page) · API routes: /api/[...slug], /api/orders · collections: carts, feedback, orders, subscribers, tags
+  API routes:
+  /api/orders → orders; handlers no page calls → products
+  /api/search (no page calls it) → posts
   ```

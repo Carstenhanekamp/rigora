@@ -1,4 +1,4 @@
-import type { DataPath, IndexedFile, PathEdge, PathGap, PathHop, Route } from "@rigora/protocol";
+import type { DataPath, IndexedFile, PathEdge, PathGap, MapSection, PathHop, Route, StructureMap } from "@rigora/protocol";
 import { posix } from "node:path";
 import { routeOf } from "./parse.ts";
 import { aliasesOf, apiFor, payloadRest, resolveImport, type ApiMatch } from "./resolve.ts";
@@ -29,6 +29,21 @@ type Out = { steps: Step[]; gaps: Gap[] };
 type Data = { requests: { url: string; method: string; line: number }[]; refs: string[]; gaps: number[]; imports: [string, string[]][]; scope?: string };
 
 const unique = <T,>(items: T[]) => [...new Set(items)];
+
+// The map's section of a page (plan 0067, part B): its first static URL segment. Route groups are already left out of
+// the path; `@slot` folders and dynamic segments (`[locale]`) are skipped to the next static one, and an intercepting
+// folder (`(.)photos`) counts as the segment it intercepts. The home page, and a page without a static segment, is
+// the section `/`.
+export function sectionOf(path: string): string {
+  const first = path
+    .split("/")
+    .map((s) => s.replace(/^(\(\.{1,3}\))+/, ""))
+    .find((s) => s && !s.startsWith("[") && !s.startsWith("@") && !s.startsWith("("));
+  return first ? `/${first}` : "/";
+}
+
+// A route in the `(payload)` route group: Payload's admin and its REST API.
+const inPayloadGroup = (r: Route) => r.file.split("/").includes("(payload)");
 
 export type DataGraph = ReturnType<typeof dataGraph>;
 
@@ -469,23 +484,10 @@ export function dataGraph(list: IndexedFile[], tsconfigText?: string) {
       .sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
   }
 
-  // The hop graph folded onto the nodes the graph draws: an edge whenever two drawn nodes connect through hidden
-  // hops only, found by walking from each drawn node, not by listing paths.
-  function graphEdges(routePath: string): PathEdge[] {
-    const route = findRoute(routePath);
-    if (!route) return [];
-    const start = startOf(route);
-    const drawn = (id: string): string[] => {
-      const d = descs.get(id)!;
-      if (id === start) return [`${route.kind}:${route.path}`];
-      if (d.kind === "file" && d.depth === 1) return componentsOf(files.get(d.file)!, d.names).map((c) => `c:${c.file}#${c.name}`);
-      if (d.kind === "api" || d.kind === "rest") return [`api:${d.route.path}`];
-      if (d.kind === "collection") return [`col:${d.slug}`];
-      return [];
-    };
-    const edges = new Map<string, PathEdge>();
-    const inReach = new Set(reachable(start)); // within MAX_HOPS, as the third column
-    for (const source of inReach) {
+  // Folds the hop graph onto drawn nodes: from each source, an edge to every drawn node it reaches through hidden
+  // nodes only (within `inReach`), found by walking, not by listing paths. An edge crosses when a hop on the way does.
+  function fold(sources: Iterable<string>, drawn: (id: string) => string[], inReach: Set<string>, edges: Map<string, PathEdge>): void {
+    for (const source of sources) {
       const from = drawn(source);
       if (!from.length) continue;
       const seen = new Set<string>();
@@ -505,7 +507,106 @@ export function dataGraph(list: IndexedFile[], tsconfigText?: string) {
           } else if (!seen.has(`${s.next} ${crosses}`)) seen.add(`${s.next} ${crosses}`), queue.push([s.next, crosses]);
         }
     }
+  }
+
+  // The hop graph folded onto the nodes the graph draws: an edge whenever two drawn nodes connect through hidden
+  // hops only.
+  function graphEdges(routePath: string): PathEdge[] {
+    const route = findRoute(routePath);
+    if (!route) return [];
+    const start = startOf(route);
+    const drawn = (id: string): string[] => {
+      const d = descs.get(id)!;
+      if (id === start) return [`${route.kind}:${route.path}`];
+      if (d.kind === "file" && d.depth === 1) return componentsOf(files.get(d.file)!, d.names).map((c) => `c:${c.file}#${c.name}`);
+      if (d.kind === "api" || d.kind === "rest") return [`api:${d.route.path}`];
+      if (d.kind === "collection") return [`col:${d.slug}`];
+      return [];
+    };
+    const edges = new Map<string, PathEdge>();
+    const inReach = new Set(reachable(start)); // within MAX_HOPS, as the third column
+    fold(inReach, drawn, inReach, edges);
     return [...edges.values()];
+  }
+
+  // Part B: the whole app as sections, API routes and collections, folded from the same hop graphs as the pages, so
+  // the map agrees with them. Each section keeps its own lines: an API route's lines are those of the handlers its
+  // pages call (a POST does not claim what only the GET reads), within each page's MAX_HOPS. Handlers no page calls
+  // add free lines.
+  let built: StructureMap | undefined;
+  function map(): StructureMap {
+    if (built) return built;
+    const target = (id: string): string[] => {
+      const d = descs.get(id)!;
+      return d.kind === "api" || d.kind === "rest" ? [`api:${d.route.path}`] : d.kind === "collection" ? [`col:${d.slug}`] : [];
+    };
+    const isApi = (id: string) => target(id)[0]?.startsWith("api:") ?? false;
+    const sorted = (edges: Map<string, PathEdge>) => [...edges.values()].sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+    const groups = new Map<string, string[]>();
+    for (const r of routes) if (r.kind === "page" && !inPayloadGroup(r)) groups.get(sectionOf(r.path))?.push(r.path) ?? groups.set(sectionOf(r.path), [r.path]);
+    const all = new Map<string, PathEdge>();
+    const merge = (into: Map<string, PathEdge>, edges: Iterable<PathEdge>) => {
+      for (const e of edges) {
+        const key = `${e.from}>${e.to}`;
+        into.set(key, { ...e, crosses: e.crosses || !!into.get(key)?.crosses });
+      }
+    };
+    const called = new Map<string, Set<string>>(); // route file → the methods pages call on it ("*" for all)
+    const sections: MapSection[] = [...groups]
+      .map(([label, pages]) => {
+        const key = `sec:${label}`;
+        const edges = new Map<string, PathEdge>();
+        for (const path of pages) {
+          const start = startOf(findRoute(path)!);
+          const inReach = new Set(reachable(start));
+          fold([start], (id) => (id === start ? [key] : target(id)), inReach, edges); // stops at the first API route
+          const apis = [...inReach].filter(isApi);
+          for (const id of apis) {
+            const d = descs.get(id) as { route: Route; method?: string };
+            const f = files.get(d.route.file);
+            // A method the route does not export reads the whole file, as if every handler were called.
+            const m = d.method && f?.exports.includes(d.method) ? d.method : "*";
+            called.get(d.route.file)?.add(m) ?? called.set(d.route.file, new Set([m]));
+          }
+          fold(apis, target, inReach, edges); // API routes drawn wherever they appear: API → API and API → collection
+        }
+        const list = sorted(edges);
+        merge(all, list);
+        // Everything at the end of the section's lines.
+        const got = new Set([key]);
+        const queue = [key];
+        for (const k of queue) for (const e of list) if (e.from === k && !got.has(e.to)) got.add(e.to), queue.push(e.to);
+        const ends = (prefix: string) => [...got].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)).sort((a, b) => a.localeCompare(b));
+        return { key, label, pages, edges: list, reaches: { apis: ends("api:"), collections: ends("col:") } };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label));
+    // Free lines, owned by no section: API routes no page calls show all their handlers; a route some page calls
+    // shows the handlers no page calls (example-shop: the page POSTs /api/orders, the GET that reads orders is free).
+    const free: StructureMap["free"] = [];
+    for (const r of handlers) {
+      const got = called.get(r.file);
+      if (got?.has("*")) continue;
+      const starts = got ? (r.methods ?? []).filter((m) => !got.has(m)).map((method) => node({ kind: "api", route: r, method })) : [startOf(r)];
+      for (const start of starts) {
+        const inReach = new Set(reachable(start));
+        const edges = new Map<string, PathEdge>();
+        fold([...inReach].filter(isApi), target, inReach, edges);
+        for (const [k, e] of edges) if (e.from === e.to) edges.delete(k); // a handler fetching its own route draws no line
+        merge(all, edges.values());
+        if (edges.size) free.push({ from: `api:${r.path}`, edges: sorted(edges) });
+      }
+    }
+    const list = sorted(all);
+    const keys = (prefix: string) => list.flatMap((e) => [e.from, e.to]).filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+    const slugs = [...files.values()].flatMap((f) => f.collections.map((c) => c.slug));
+    built = {
+      sections,
+      apis: unique([...handlers.filter((r) => !inPayloadGroup(r)).map((r) => r.path), ...keys("api:")]).sort((a, b) => a.localeCompare(b)),
+      collections: unique([...slugs, ...keys("col:")]).sort((a, b) => a.localeCompare(b)),
+      edges: list,
+      free,
+    };
+    return built;
   }
 
   return {
@@ -519,6 +620,7 @@ export function dataGraph(list: IndexedFile[], tsconfigText?: string) {
     upstream,
     gapsOf,
     graphEdges,
+    map,
     findRoute,
   };
 }

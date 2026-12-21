@@ -1,4 +1,4 @@
-import type { DataPath, PathGap } from "@rigora/protocol";
+import type { DataPath, MapSection, PathGap } from "@rigora/protocol";
 
 // Plan 0067: a data path on one line, in the same words in the MCP answer and the app. Browser-safe: no Node imports.
 //
@@ -24,3 +24,15 @@ export function formatPath(path: DataPath, options: { lines?: boolean } = {}): s
 
 // What Rigora cannot follow on a page, one line each.
 export const formatGap = (gap: PathGap) => `Not traced: ${gap.detail}, ${gap.file}:${gap.line}`;
+
+// Plan 0067, part B: a section of the map on one line, in the same words in the MCP answer and the app. Its
+// collections include those behind its API routes; crossings are left to the route and path answers.
+//
+//   /shop (1 page) · API routes: /api/orders · collections: carts, orders
+export function formatMapSection(s: MapSection): string {
+  const groups = [
+    ...(s.reaches.apis.length ? [`API routes: ${s.reaches.apis.join(", ")}`] : []),
+    ...(s.reaches.collections.length ? [`collections: ${s.reaches.collections.join(", ")}`] : []),
+  ];
+  return [`${s.label} (${s.pages.length} page${s.pages.length === 1 ? "" : "s"})`, ...(groups.length ? groups : ["no data"])].join(" · ");
+}

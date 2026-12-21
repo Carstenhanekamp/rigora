@@ -1,4 +1,4 @@
-import type { Collection, Component, ComponentInfo, DataPath, IndexedFile, IndexSummary, Issue, PathEdge, PathGap, PreviewStatus, Route, Structure } from "@rigora/protocol";
+import type { Collection, Component, ComponentInfo, DataPath, IndexedFile, IndexSummary, Issue, PathEdge, PathGap, PreviewStatus, Route, Structure, StructureMap } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -13,7 +13,7 @@ import { payloadIssues } from "./payloadChecks.ts";
 import { dataGraph, type DataGraph } from "./paths.ts";
 
 export { parseFile, routeOf };
-export { dataGraph, type DataGraph } from "./paths.ts";
+export { dataGraph, sectionOf, type DataGraph } from "./paths.ts";
 export { buildStructure, matchesRoute, resolveImport } from "./structure.ts";
 export { buildComponents } from "./components.ts";
 export { payloadIssues } from "./payloadChecks.ts";
@@ -265,6 +265,12 @@ export class ProjectIndex {
     const graph = this.dataGraph();
     const found = graph.findRoute(route);
     return { edges: graph.graphEdges(route), reaches: found ? graph.reaches(found) : { apis: [], collections: [] } };
+  }
+
+  // Plan 0067, part B: the whole app as sections, API routes and collections, with the lines between them. Cached
+  // with the hop graph until the next index update.
+  map(): StructureMap {
+    return this.dataGraph().map();
   }
 
   // One hop graph per index state: paths(), graph() and the screens ask several times between saves.

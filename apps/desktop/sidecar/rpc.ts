@@ -199,6 +199,8 @@ const methods: Record<string, Handler> = {
     const route = String(params?.route ?? "");
     return { ...index.graph(route), gaps: index.gaps(route) };
   },
+  // Plan 0067, part B: the map of the whole app (sections, API routes, collections and the lines between them).
+  "structure.map": async () => index?.map() ?? null,
   "structure.changed": async () => (root ? changedFiles(root, (await readGitOverview(root, gh).catch(() => undefined))?.defaultBranch ?? "main") : []),
   "components.get": async () => index?.componentInfo() ?? null,
   "preview.build": async (params) => {

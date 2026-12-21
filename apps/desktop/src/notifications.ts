@@ -37,6 +37,14 @@ export async function saveNotices(change: Partial<NoticeSettings>): Promise<Noti
   return next;
 }
 
+// The question after the first task (plan 0068): once, and not to someone who already set this up.
+const ASKED = "rigora.notifications.asked";
+export const mayAsk = () => !readNotices().os && !localStorage.getItem(ASKED) && !localStorage.getItem(STORE);
+export async function askForNotices(on: boolean): Promise<void> {
+  if (on) await saveNotices({ os: true });
+  localStorage.setItem(ASKED, "1");
+}
+
 // Once, when the app starts. Returns the unsubscribe function.
 export function startNotices(): () => void {
   void tell(readNotices());

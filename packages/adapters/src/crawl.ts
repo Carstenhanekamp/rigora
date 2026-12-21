@@ -136,7 +136,8 @@ export async function crawlSite(site: string, paths: string[], web: Web = liveWe
   }
 
   const fromSitemap = urls.filter(onSite).map((u) => new URL(u).pathname.replace(/(.)\/$/, "$1"));
-  const list = [...new Set(["/", ...paths, ...fromSitemap])].slice(0, MAX_PAGES);
+  const known = [...new Set(["/", ...paths, ...fromSitemap])];
+  const list = known.slice(0, MAX_PAGES);
   const pages = await pool(list, async (path) => {
     if (path === "/") return { path, res: first };
     try {
@@ -145,5 +146,5 @@ export async function crawlSite(site: string, paths: string[], web: Web = liveWe
       return { path, error: (e as Error).message };
     }
   });
-  return { site, at: now, robots, llms, http, sitemap: { found, urls }, pages, ...(measured ? { speed: await measured } : {}) };
+  return { site, at: now, robots, llms, http, sitemap: { found, urls }, pages, ...(known.length > list.length ? { total: known.length } : {}), ...(measured ? { speed: await measured } : {}) };
 }

@@ -38,8 +38,8 @@ it("keeps domains in config.json and results on this computer, and answers in sh
   expect(o.checks[0].registration).toEqual({ state: "none", error: "Registry gave no answer (429)" });
   expect(isStale(o)).toBe(false);
   expect(buildIssues([], null, o.checks).map((i) => i.title)).toEqual([
+    "gone.shop.nl: No A or CNAME record", // a site that is down comes before mail
     "SPF and DMARC missing on shop.nl",
-    "gone.shop.nl: No A or CNAME record",
     "SSL certificate of shop.nl expires in 10 days",
     "DKIM not found on shop.nl",
   ]);

@@ -19,7 +19,7 @@ it("shows each state of the States board", () => {
   const job = snapshotOf("acme", [], [{ label: "Crawling site", detail: "running" }], NOW);
   expect(trayTitle(job)).toEqual({ title: "Crawling site", look: "busy" });
 
-  expect(trayTitle(snapshotOf("acme", [task({ state: "pr" })], [], NOW))).toEqual({ title: "Review ready", look: "attention" });
+  expect(trayTitle(snapshotOf("acme", [task({ state: "pr" })], [], NOW))).toEqual({ title: "Ready for review", look: "attention" });
   expect(trayTitle(snapshotOf("acme", [task({ state: "draft" })], [], NOW)).title).toBe("Your turn");
   expect(trayTitle(idle, true)).toEqual({ title: "Done", look: "done" });
 });
@@ -33,8 +33,9 @@ it("leads with the running task, lists the rest and counts what finished today",
   );
   expect(s.lead).toMatchObject({ state: "run", done: 2, steps });
   expect(trayTitle(s).title).toMatch(/ 3\/5 \+1$/);
-  expect(s.jobs).toEqual([{ label: "Fix alt text", detail: "checking" }]);
-  expect(s.next).toBe("Next");
+  expect(s.jobs).toEqual([{ id: "t2", label: "Fix alt text", detail: "checking" }]);
+  expect(s.next).toEqual({ id: "t3", title: "Next" });
+  expect(snapshotOf("acme", [task({ state: "plan" })], [], NOW).waiting).toMatchObject({ id: "t1", state: "plan" });
   expect(s.doneToday).toBe(1);
 });
 

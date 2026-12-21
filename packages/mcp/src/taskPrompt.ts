@@ -1,5 +1,5 @@
 // Taken bij Claude (plan 0029). No Node imports: the app builds the prompt itself, so it can copy it inside the click (WebKit needs that).
-import type { ClaudeTask, Issue } from "@rigora/protocol";
+import type { CheckId, ClaudeTask, Issue } from "@rigora/protocol";
 
 export const TASK_ID = /^t[a-z0-9]{6}$/;
 export const newTaskId = () => "t" + Math.random().toString(36).slice(2, 8).padEnd(6, "0");
@@ -45,7 +45,7 @@ export function continuePrompt(t: Pick<ClaudeTask, "id" | "title" | "prompt" | "
   const [before, after] = [
     [
       `Continue Rigora task ${t.id}: ${promptData(t.title, 200)}. You are in the task's folder, on branch ${branchOf(t.id)}${t.pr ? `; the pull request is ${promptData(t.pr, 200)}` : ""}.`,
-      t.state === "draft" && t.note ? `Still open: ${promptData(t.note, 1200)}` : "Nothing is open any more according to Rigora. Go through the change with me.",
+      (t.state === "draft" || t.state === "failed") && t.note ? `${t.state === "failed" ? "The last run failed" : "Still open"}: ${promptData(t.note, 1200)}` : "Nothing is open any more according to Rigora. Go through the change with me.",
       ...(checks ? [`Rigora's checks: ${checks}.`] : []),
       ...(t.deploy?.length ? [`Before the deploy: ${t.deploy.slice(0, 8).map((d) => promptData(d, 150)).join(", ")}`] : []),
     ].join("\n\n"),
@@ -62,3 +62,24 @@ export type Resume = (typeof RESUME)[number];
 // Links of Claude Code: they open a session in the folder with the prompt filled in, and send nothing.
 export const claudeLink = (to: Exclude<Resume, "copy">, dir: string, prompt: string) =>
   to === "desktop" ? `claude://code/new?folder=${encodeURIComponent(dir)}&q=${encodeURIComponent(prompt)}` : `claude-cli://open?cwd=${encodeURIComponent(dir)}&q=${encodeURIComponent(prompt)}`;
+
+// A new commit on a branch is a new failed build with a key of its own, but the same problem: without the commit.
+export const stemOf = (key: string) => key.replace(/^(git:ci-failed:.+):[0-9a-f]{7}$/, "$1");
+// A task can also be about a blog post or a hosting step; those are no issue Rigora can look for again.
+export const isIssueKey = (key: string) => /^(index|payload|memory|scanner|git:ci-failed|domain|findability):/.test(key);
+
+// The checks of a project by name (plan 0068).
+export const CHECK_LABEL: Record<CheckId, string> = {
+  code: "Code and database rules",
+  osv: "Known leaks in packages",
+  ci: "Build and tests on GitHub",
+  gitleaks: "Leaked keys and passwords",
+  semgrep: "Unsafe code patterns",
+  pages: "Pages and search engines",
+  domains: "Domain and mail",
+  review: "Second look by Claude",
+};
+
+// The check that finds an issue with this key.
+export const checkOf = (key: string): CheckId =>
+  key.startsWith("scanner:") ? ((["semgrep", "gitleaks", "osv"] as const).find((s) => key.startsWith(`scanner:${s}:`)) ?? "review") : key.startsWith("git:") ? "ci" : key.startsWith("domain:") ? "domains" : key.startsWith("findability:") ? "pages" : "code";

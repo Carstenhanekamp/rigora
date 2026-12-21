@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { cloneError, cloneRepo, fetchedAt, fetchRemote, repoName, repoUrl } from "./git.ts";
+import { cloneError, cloneRepo, fetchedAt, fetchRemote, readBranchDiff, repoName, repoUrl, updateFolder } from "./git.ts";
 
 describe("repoUrl and repoName", () => {
   it("accepts https, ssh and scp-style URLs, and turns host/owner/repo into https", () => {
@@ -86,5 +86,64 @@ describe("cloneRepo", () => {
 
   it("needs a full folder path", async () => {
     await expect(cloneRepo(origin, "relative")).rejects.toThrow("Not a full folder path");
+  });
+});
+
+describe("updateFolder and readBranchDiff", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rigora-update-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, stdio: "pipe" }).toString().trim();
+  const commit = (cwd: string, name: string, text = name) => (writeFileSync(join(cwd, name), text), git(cwd, "add", "."), git(cwd, "commit", "-qm", name));
+  const [work, mine] = [join(dir, "work"), join(dir, "mine")];
+  mkdirSync(work);
+  git(work, "init", "-q", "-b", "main");
+  commit(work, "a.txt");
+  git(dir, "clone", "-q", work, mine);
+  const head = () => git(mine, "rev-parse", "HEAD");
+
+  it("adds the new commits, and changes nothing when something of the user is in the way", async () => {
+    commit(work, "b.txt");
+    const before = head();
+    const stays = async (why: RegExp) => {
+      await expect(updateFolder(mine, "main")).rejects.toThrow(why);
+      expect(head()).toBe(before);
+    };
+    writeFileSync(join(mine, "a.txt"), "my own text");
+    await stays(/not committed yet/);
+    expect(readFileSync(join(mine, "a.txt"), "utf8")).toBe("my own text");
+    git(mine, "checkout", "-q", "a.txt");
+
+    writeFileSync(join(mine, "b.txt"), "my own file"); // not in Git, and the update has one with this name
+    await stays(/in the way: b\.txt/);
+    expect(readFileSync(join(mine, "b.txt"), "utf8")).toBe("my own file");
+    // Git writes over an ignored file by default: often the only copy of the user's keys.
+    writeFileSync(join(mine, ".git", "info", "exclude"), "b.txt\n");
+    await stays(/in the way: b\.txt/);
+    expect(readFileSync(join(mine, "b.txt"), "utf8")).toBe("my own file");
+    rmSync(join(mine, "b.txt"));
+
+    git(mine, "switch", "-qc", "other");
+    await stays(/on branch other/);
+    git(mine, "switch", "-q", "main");
+
+    expect(await updateFolder(mine, "main")).toBe(1);
+    expect(readFileSync(join(mine, "b.txt"), "utf8")).toBe("b.txt");
+    expect(await updateFolder(mine, "main")).toBe(0);
+
+    commit(mine, "own.txt");
+    commit(work, "c.txt");
+    const own = head();
+    await expect(updateFolder(mine, "main")).rejects.toThrow(/1 commit of its own/);
+    expect(head()).toBe(own);
+  });
+
+  it("shows only the work of the branch, also when main went on", async () => {
+    git(work, "switch", "-qc", "fix", "HEAD~1");
+    commit(work, "fix.txt", "one\ntwo\n");
+    const d = await readBranchDiff(work, "main", "fix");
+    expect(d.files).toEqual([{ path: "fix.txt", added: 2, removed: 0 }]);
+    expect(d.text).toContain("+two");
+    await expect(readBranchDiff(work, "main", "gone")).rejects.toThrow(/not on this computer/);
+    await expect(readBranchDiff(work, "main", "--output=x")).rejects.toThrow(/not on this computer/);
   });
 });

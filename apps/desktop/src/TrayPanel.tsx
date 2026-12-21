@@ -33,6 +33,15 @@ export function TrayPanel() {
 
   const open = (menu?: string) => void invoke("tray_open", { menu });
   const s = load.state === "ready" ? load.s : undefined;
+  // A task's row opens that task in the app.
+  const name = (text: string, id?: string, style = "") =>
+    id ? (
+      <button type="button" onClick={() => open(`task:${id}`)} className={`min-w-0 cursor-pointer truncate rounded-(--radius-sm) border-0 bg-transparent p-0 text-left text-inherit outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent-4 ${style}`}>
+        {text}
+      </button>
+    ) : (
+      <span className={`truncate ${style}`}>{text}</span>
+    );
   const running = s ? (s.lead ? 1 : 0) + s.jobs.length : 0;
   const summary = s && [running && `${running} running`, s.next && "1 up next", s.waiting && (s.waiting.state === "pr" ? "1 ready for review" : "1 waiting for you")].filter(Boolean).join(" · ");
 
@@ -67,7 +76,7 @@ export function TrayPanel() {
                   </svg>
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="shimmer truncate font-semibold">{s.lead.title}</div>
+                  <div className="flex">{name(s.lead.title, s.lead.id, "shimmer font-semibold")}</div>
                   {s.lead.branch && <div className="truncate text-(length:--text-sm) text-fg-2">{s.lead.branch}</div>}
                 </div>
                 <span className="shrink-0 text-(length:--text-sm) text-fg-2 tabular-nums">
@@ -93,19 +102,19 @@ export function TrayPanel() {
           <ul className="m-0 list-none px-3.5 pt-1.5 pb-1">
             {s.jobs.map((j, i) => (
               <li key={i} className="flex items-center justify-between gap-3 border-b border-line py-2 last:border-0">
-                <span className="truncate font-medium">{j.label}</span>
+                {name(j.label, j.id, "font-medium")}
                 <span className="shrink-0 text-(length:--text-sm) text-fg-2 tabular-nums">{j.detail}</span>
               </li>
             ))}
             {s.waiting && (
               <li className="flex items-center justify-between gap-3 border-b border-line py-2 last:border-0">
-                <span className="truncate">{s.waiting.title}</span>
-                <span className={`shrink-0 text-(length:--text-sm) ${s.waiting.state === "pr" ? "text-live-fg" : "text-warning-fg"}`}>{s.waiting.state === "pr" ? "Ready for review" : "Your turn"}</span>
+                {name(s.waiting.title, s.waiting.id)}
+                <span className={`shrink-0 text-(length:--text-sm) ${s.waiting.state === "pr" ? "text-live-fg" : "text-warning-fg"}`}>{s.waiting.state === "pr" ? "Ready for review" : s.waiting.state === "plan" ? "Plan ready" : "Your turn"}</span>
               </li>
             )}
             {s.next && (
               <li className="flex items-center justify-between gap-3 py-2 text-fg-2">
-                <span className="truncate">Up next: {s.next}</span>
+                {name(`Up next: ${s.next.title}`, s.next.id)}
               </li>
             )}
           </ul>
@@ -116,7 +125,7 @@ export function TrayPanel() {
         <span>{s?.project ? `Done today: ${s.doneToday} ${s.doneToday === 1 ? "task" : "tasks"}` : ""}</span>
         {s?.project && (
           <Button variant="ghost" className="h-6 px-2" onPress={() => open("screen:issues")}>
-            All tasks
+            Claude tasks
           </Button>
         )}
       </div>

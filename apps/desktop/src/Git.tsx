@@ -1,12 +1,12 @@
-import type { Ci, CiLog, Deployment, EnvKind, GitBranch, GitCommit, GitFile, GitOverview, HostingOverview, HostTarget, Issue, Project, Who } from "@rigora/protocol";
+import type { Ci, CiLog, Deployment, EnvKind, GitBranch, GitCommit, GitFile, GitOverview, GitPlaces, HostingOverview, HostTarget, Issue, Project, Who } from "@rigora/protocol";
 import { Badge, Button, Dialog, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openUrl } from "./editor.ts";
 import { CiLogView, issuesPrompt, type LogLoad } from "./Issues.tsx";
 import { useBusy } from "./running.ts";
 import { call } from "./sidecar.ts";
 import { isOffline, staleText } from "./states.ts";
-import { TaskChip, taskOf, useTasks } from "./Tasks.tsx";
+import { TaskChip, taskOf, UpdateFolderButton, useTasks } from "./Tasks.tsx";
 import { promptData } from "@rigora/mcp/task-prompt";
 
 type Tasks = ReturnType<typeof useTasks>;
@@ -20,7 +20,7 @@ const ciColour: Record<Ci, string> = { passed: "#16A34A", failed: "#C8243F", run
 const ciLabel: Record<Ci, string> = { passed: "Passed", failed: "Failed", running: "Running" };
 const ciTone = { passed: "live", failed: "error", running: "warning" } as const;
 const targetLabel: Record<HostTarget, string> = { vercel: "Vercel", amplify: "AWS Amplify", vps: "VPS", homeserver: "Homeserver", other: "Other" };
-const deployStatus = (d: Deployment) =>
+const deployStatus = (d: Pick<Deployment, "state">) =>
   d.state === "success" ? ({ tone: "live", text: "Live" } as const) : d.state === "failure" || d.state === "error" ? ({ tone: "error", text: "Failed" } as const) : ["pending", "queued", "in_progress"].includes(d.state) ? ({ tone: "warning", text: "Running" } as const) : undefined;
 const whoLabel: Record<Who, string> = { you: "You", claude: "Claude Code", other: "" };
 const field = "h-(--size-input) w-full rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4";
@@ -61,7 +61,8 @@ const PERIODS = [
 ];
 // Where the row comes from, and whether its work is already on the default branch.
 const origin = (b: GitBranch) => (b.remote === "only" ? "only on GitHub" : b.remote === "newer" ? "GitHub version" : "");
-const merged = (b: GitBranch, git: GitOverview) => (b.name === git.defaultBranch || b.ahead > 0 ? "" : b.behind > 0 ? "merged" : `same as ${git.defaultBranch}`);
+// A squash merge leaves the branch "ahead"; GitHub knows better (plan 0068).
+export const merged = (b: GitBranch, git: GitOverview) => (b.name === git.defaultBranch ? "" : b.merged ? `#${b.merged.number} merged` : b.ahead > 0 ? "" : b.behind > 0 ? "merged" : `same as ${git.defaultBranch}`);
 
 // Git board: environments, the branch graph per day, the selected commit and the branches table.
 export function GitPage({ project, load, onRetry, onFetch }: { project: Project; load: GitLoad; onRetry: () => void; onFetch: () => Promise<void> }) {
@@ -132,7 +133,8 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
           {stale && !isOffline(stale.error) && <ErrorLine>Fetch failed: {stale.error}</ErrorLine>}
-          <Environments git={git} main={main} />
+          <Places git={git} again={load} onChange={onRetry} />
+          <Environments git={git} />
           <Graph store={`rigora:git-hidden:${project.path}`} git={longer?.git ?? git} period={longer?.git ? period : "14"} onPeriod={setPeriod} picked={period} busy={!!longer?.busy} failed={longer?.error} project={project.name} tasks={tasks} />
           <Branches git={git} />
           {failing && <BuildFailed key={failing.name} b={failing} project={project.name} tasks={tasks} />}
@@ -142,7 +144,70 @@ export function GitPage({ project, load, onRetry, onFetch }: { project: Project;
   );
 }
 
-function Environments({ git, main }: { git: GitOverview; main: GitBranch }) {
+const short = (sha: string) => sha.slice(0, 7);
+// Where the newest work is: this folder, the default branch on GitHub, and what visitors see (plan 0068).
+function Places({ git, again, onChange }: { git: GitOverview; again: unknown; onChange: () => void }) {
+  const [places, setPlaces] = useState<GitPlaces | null | { error: string }>();
+  const [failed, setFailed] = useState<string>();
+  useEffect(() => {
+    let current = true;
+    call<GitPlaces | null>("git.places").then((p) => current && setPlaces(p), (e: Error) => current && setPlaces({ error: e.message }));
+    return () => void (current = false);
+  }, [again]);
+  if (places === undefined)
+    return (
+      <Panel title="Where your work is">
+        <PanelSkeleton rows={2} slow="Asking GitHub…" />
+      </Panel>
+    );
+  if (places && "error" in places) return <ErrorLine>Could not read where your work is: {places.error}</ErrorLine>;
+  if (!places) return null;
+  const { base, folder, main, production: live } = places;
+  const status = live && deployStatus(live);
+  const card = (title: string, badge: ReactNode, at: string, text: string, action?: ReactNode) => (
+    <section aria-label={title} className="flex flex-col gap-2 rounded-(--radius-md) border border-line bg-bg px-4 py-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="m-0 text-(length:--text-ui) font-semibold">{title}</h2>
+        {badge}
+      </div>
+      <span className={`text-(length:--text-sm) break-words ${mono}`}>{at}</span>
+      <span className="text-(length:--text-sm) break-words text-fg-2">{text}</span>
+      <div className="mt-auto flex min-h-7 items-end">{action}</div>
+    </section>
+  );
+  return (
+    <>
+      <div className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
+        {card(
+          "Your folder",
+          !main ? undefined : folder.behind ? <Badge tone="warning">{folder.behind} {folder.behind === 1 ? "commit" : "commits"} behind</Badge> : <Badge tone="live">Up to date</Badge>,
+          [folder.branch, short(folder.head)].filter(Boolean).join(" · "),
+          "This computer",
+          folder.behind > 0 && <UpdateFolderButton onFail={setFailed} onDone={onChange} />,
+        )}
+        {main
+          ? card(`${base} on GitHub`, main.pull ? <Badge>#{main.pull} merged</Badge> : undefined, short(main.head), `${main.subject} · ${ago(main.date)}`)
+          : card(`${base} on GitHub`, undefined, "–", git.remote ? "Not fetched yet" : "This project is not on GitHub")}
+        {live
+          ? card(
+              "Production",
+              live.current ? <Badge tone="live">Live</Badge> : status?.tone === "error" ? <Badge tone="error">Failed</Badge> : live.state === "success" ? <Badge tone="warning">Older version</Badge> : <Badge tone="warning">Going live</Badge>,
+              live.current || !main || live.sha === main.head ? short(live.sha) : `${short(live.sha)} · ${base} is at ${short(main.head)}`,
+              live.current ? `Your newest work, live ${ago(live.at)}` : status?.tone === "error" ? `Putting it live failed ${ago(live.at)}; visitors still see the version before it` : live.state === "success" ? `Visitors see the version from ${ago(live.at)}` : `Your host is putting this version live, started ${ago(live.at)}`,
+              live.url && (
+                <Button variant="ghost" className="-ml-3" onPress={() => void openUrl(live.url!).catch((e) => setFailed(String(e)))}>
+                  Open site
+                </Button>
+              ),
+            )
+          : card("Production", undefined, "–", "Rigora cannot see what is live: your host does not tell GitHub")}
+      </div>
+      {failed && <ErrorLine>{failed}</ErrorLine>}
+    </>
+  );
+}
+
+function Environments({ git }: { git: GitOverview }) {
   const staging = git.branches.find((b) => b.name === "staging");
   // Host and deploy state come from the Hosting screen's data; without it the cards show the branch and CI only.
   const [hosting, setHosting] = useState<HostingOverview | null>();
@@ -176,9 +241,9 @@ function Environments({ git, main }: { git: GitOverview; main: GitBranch }) {
       ["version", version],
     ]);
   };
+  if (!staging && !preview) return null;
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
-      {branchCard("Production", "production", main, `${main.head.slice(0, 7)} · ${ago(main.date)}`)}
       {staging && branchCard("Staging", "staging", staging, `${staging.head.slice(0, 7)} · ${staging.ahead} ${staging.ahead === 1 ? "commit" : "commits"} ahead of ${git.defaultBranch}`)}
       {preview &&
         card("Previews", { tone: "neutral", text: `${preview.previews ?? 0} in 7 days` }, [
@@ -387,7 +452,7 @@ function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed, pro
               </svg>
               {commits.map(dot)}
               {lanes.map((b) => {
-                const text = b.name === git.defaultBranch ? "Production" : b.name === "staging" ? "Staging" : b.pr ? `PR #${b.pr.number}` : undefined;
+                const text = b.name === git.defaultBranch ? "Newest" : b.name === "staging" ? "Staging" : b.pr ? `PR #${b.pr.number}` : undefined;
                 const at = commits.find((c) => c.hash === b.head && c.lane === b.name) && x.get(b.head); // only on its own lane
                 if (!text || typeof at !== "number") return null;
                 return (
@@ -437,8 +502,8 @@ function Graph({ store, git, period, picked: chosen, onPeriod, busy, failed, pro
 
 function laneState(b: GitBranch, git: GitOverview) {
   const n = git.commits.filter((c) => c.lane === b.name).length;
-  if (!n && merged(b, git)) return [merged(b, git), origin(b), ago(b.date)].filter(Boolean).join(" · ");
-  const state = b.pr ? `#${b.pr.number} · ${b.pr.draft ? "draft" : b.pr.ready ? "ready to merge" : b.ci ? `CI ${ciLabel[b.ci].toLowerCase()}` : "open"}` : b.ci ? `CI ${ciLabel[b.ci].toLowerCase()}` : "";
+  if ((!n || b.merged) && merged(b, git)) return [merged(b, git), origin(b), ago(b.date)].filter(Boolean).join(" · ");
+  const state = b.pr ? `#${b.pr.number} · ${b.pr.draft ? "draft" : b.pr.ready ? "ready for review" : b.ci ? `CI ${ciLabel[b.ci].toLowerCase()}` : "open"}` : b.ci ? `CI ${ciLabel[b.ci].toLowerCase()}` : "";
   return [state, origin(b), `${n} ${n === 1 ? "commit" : "commits"} · ${ago(b.date)}`].filter(Boolean).join(" · ");
 }
 
@@ -556,7 +621,7 @@ function Selected({ c, ci, project, tasks }: { c: GitCommit; ci?: Ci; project: s
 }
 
 // Read-only, as git show prints it; added and removed lines in colour (they are data).
-function Diff({ diff }: { diff: { text: string; cut: number } | "loading" | { error: string } }) {
+export function Diff({ diff }: { diff: { text: string; cut: number } | "loading" | { error: string } }) {
   const small = "mx-4 mb-4 text-(length:--text-sm)";
   if (diff === "loading") return <div className={`${small} text-fg-2`}>Loading diff…</div>;
   if ("error" in diff)
@@ -591,7 +656,7 @@ function BuildFailed({ b, project, tasks }: { b: GitBranch; project: string; tas
     return () => void (live = false);
   }, [b.name, b.head]);
   // The issue core builds for a failed branch (packages/core/src/issues.ts), so both screens share the task.
-  const issue: Issue = { key: `git:ci-failed:${b.name}`, source: "git", severity: "error", title: `CI failed on ${b.name}`, place: { branch: b.name, url: b.pr?.url }, area: "git", at: b.date };
+  const issue: Issue = { key: `git:ci-failed:${b.name}:${b.head.slice(0, 7)}`, source: "git", severity: "error", title: `CI failed on ${b.name}`, place: { branch: b.name, url: b.pr?.url }, area: "git", at: b.date };
   const task = taskOf(tasks.load, issue.key);
   return (
     <section className="flex flex-col gap-2.5 rounded-(--radius-md) border border-line bg-bg px-4 py-3.5">
@@ -684,8 +749,11 @@ function Branches({ git }: { git: GitOverview }) {
               <td className="px-4 py-2 align-top">{b.ci ? <Badge tone={ciTone[b.ci]}>{ciLabel[b.ci]}</Badge> : <span className="text-fg-2">–</span>}</td>
               <td className="px-4 py-2 align-top">
                 {b.pr ? (
-                  <span title={b.pr.url}>
-                    #{b.pr.number} <span className="text-fg-2">{b.pr.draft ? "draft" : b.pr.ready ? "ready" : ""}</span>
+                  <span>
+                    <button type="button" title={b.pr.url} aria-label={`Open pull request ${b.pr.number} on GitHub`} onClick={() => void openUrl(b.pr!.url).catch(() => {})} className="cursor-pointer rounded-(--radius-sm) border-0 bg-transparent p-0 text-(length:--text-ui) text-fg underline outline-none hover:text-fg-2 focus-visible:ring-2 focus-visible:ring-accent-4">
+                      #{b.pr.number}
+                    </button>{" "}
+                    <span className="text-fg-2">{b.pr.draft ? "draft" : b.pr.ready ? "ready for review" : ""}</span>
                   </span>
                 ) : (
                   <span className="text-fg-2">–</span>

@@ -1,9 +1,10 @@
-import type { IndexStatus, McpClientId, McpProfile } from "@rigora/protocol";
+import type { IndexStatus, McpClientId, McpProfile, SecurityOverview } from "@rigora/protocol";
 import { Badge, Button, PanelSkeleton, Segmented } from "@rigora/ui";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { State } from "./App.tsx";
 import { profileLabel, useMcp } from "./Mcp.tsx";
+import { useRunning } from "./running.ts";
 import { call } from "./sidecar.ts";
 
 // First-run onboarding (plan 0039, boards Onboarding 1–4): Start, Project, AI-tools, Indexeren.
@@ -335,6 +336,39 @@ function ToolsStep() {
   );
 }
 
+// The first scan (plan 0068, decision 0075: only after a click). It goes on when the user leaves this step.
+function FirstScan() {
+  const [state, setState] = useState<"known" | "missing" | "ready">(); // known: scanned before; missing: a tool must be installed first
+  const [own, setOwn] = useState(false);
+  const [failed, setFailed] = useState<string>();
+  const [done, setDone] = useState(false);
+  const running = useRunning().some((a) => a.id === "security.setup") || own;
+  useEffect(() => {
+    call<SecurityOverview | null>("security.get").then((s) => s && setState(["gitleaks", "semgrep", "osv"].every((x) => s.runs.some((r) => r.source === x && !r.error)) ? "known" : Object.values(s.installed).every(Boolean) ? "ready" : "missing"), () => {});
+  }, []);
+  if (!state || (state === "known" && !done)) return null;
+  const go = () => {
+    setOwn(true);
+    setFailed(undefined);
+    call("security.setup").then(() => setDone(true), (e: Error) => setFailed(e.message)).finally(() => setOwn(false));
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">Security</div>
+        <div role={failed ? "alert" : undefined} className={failed ? "text-error-fg" : "text-fg-2"}>
+          {failed ?? (done ? "Checked. The result is on Issues." : state === "missing" ? "Leaked keys, unsafe code and packages with known leaks. Three free tools are needed; your code stays on this computer." : "Leaked keys, unsafe code and packages with known leaks. Your code stays on this computer.")}
+        </div>
+      </div>
+      {!done && (
+        <Button isDisabled={running} onPress={go}>
+          {running ? "Running…" : failed ? "Try again" : state === "missing" ? "Install and scan" : "Scan"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 // The index status the app already gets (index.changed); the indexer reports no percentage, so the bar is busy or full.
 function IndexStep({ state, index }: { state: State; index?: IndexStatus }) {
   const project = state.status === "ready" ? state.project : undefined;
@@ -375,6 +409,7 @@ function IndexStep({ state, index }: { state: State; index?: IndexStatus }) {
           </li>
         ))}
       </ul>
+      {ready && <FirstScan />}
     </Card>
   );
 }

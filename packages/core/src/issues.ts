@@ -1,11 +1,21 @@
-import type { ComponentInfo, DomainCheck, FindIssue, GitOverview, Issue, Finding, MemoryItem } from "@rigora/protocol";
+import type { ComponentInfo, DomainCheck, FindIssue, GitOverview, Issue, Finding, GitBranch, MemoryItem } from "@rigora/protocol";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { findabilityKey } from "./issueKeys.ts";
 import { isUnfilled } from "./memory.ts";
 import { writeJson } from "./write.ts";
 
-// Every finding as one kind of object (project document 2.5). Errors first, then newest first.
+// What hurts most comes first (plan 0068): a leak or an open door, a site that is down, a build that fails, mail, search engines, upkeep.
+export function urgencyOf(i: Issue): number {
+  if (i.key.startsWith("scanner:gitleaks:")) return 0;
+  if (i.area === "security" || /^payload:(secret|open-write|open-create):/.test(i.key)) return 1;
+  if (/^domain:(dns|ssl|registration):/.test(i.key)) return 2;
+  if (i.source === "git") return 3;
+  if (i.source === "domain") return 4;
+  return i.source === "findability" ? 5 : 6;
+}
+
+// Every finding as one kind of object (project document 2.5). Errors first, then the most urgent, then newest first.
 export function buildIssues(
   components: ComponentInfo[] | undefined,
   git: GitOverview | null | undefined,
@@ -21,16 +31,7 @@ export function buildIssues(
     if (d.kind === "decision" && isUnfilled(memory!.texts.get(d.id)))
       issues.push({ key: `memory:unfilled:${d.id}`, source: "memory", severity: "warning", title: `Decision without a reason: ${d.title.replace(/^\d+[a-z]?:?\s+/, "")}`, place: { file: d.id }, area: "memory", at: d.date });
   for (const b of git?.branches ?? [])
-    if (b.ci === "failed")
-      issues.push({
-        key: `git:ci-failed:${b.name}`,
-        source: "git",
-        severity: "error",
-        title: `CI failed on ${b.name}`,
-        place: { branch: b.name, url: b.pr?.url },
-        area: "git",
-        at: b.date,
-      });
+    if (b.ci === "failed") issues.push(ciIssue(b));
   const byKey = new Map((components ?? []).map((c) => [`${c.file}#${c.name}`, c]));
   for (const c of components ?? []) {
     if (!c.duplicate) continue;
@@ -45,8 +46,19 @@ export function buildIssues(
     });
   }
   const rank = { error: 0, warning: 1 };
-  return issues.sort((a, b) => rank[a.severity] - rank[b.severity] || (b.at ?? 0) - (a.at ?? 0));
+  return issues.sort((a, b) => rank[a.severity] - rank[b.severity] || urgencyOf(a) - urgencyOf(b) || (b.at ?? 0) - (a.at ?? 0));
 }
+
+// The commit is in the key: ignoring one failed build does not hide the next one.
+export const ciIssue = (b: GitBranch): Issue => ({
+  key: `git:ci-failed:${b.name}:${b.head.slice(0, 7)}`,
+  source: "git",
+  severity: "error",
+  title: `CI failed on ${b.name}`,
+  place: { branch: b.name, url: b.pr?.url },
+  area: "git",
+  at: b.date,
+});
 
 const days = (at: number | undefined, now: number) => Math.floor(((at ?? now) - now) / 86_400_000);
 export function domainIssues(d: DomainCheck): Issue[] {
@@ -60,7 +72,11 @@ export function domainIssues(d: DomainCheck): Issue[] {
   if (d.registration.state === "error") add("registration", "error", `Registration of ${d.name}: ${d.registration.error ?? "expired"}`);
   if (d.registration.state === "warning") add("registration", "warning", `Registration of ${d.name} expires in ${days(d.registration.expires, d.checkedAt)} days`);
   const missing = [d.mail.spf === false && "SPF", d.mail.dmarc === false && "DMARC"].filter(Boolean);
-  if (d.mail.state === "error") add("mail", "error", missing.length ? `${missing.join(" and ")} missing on ${d.name}` : `Mail records of ${d.name}: ${d.mail.error}`);
+  if (d.mail.state === "error") {
+    add("mail", "error", missing.length ? `${missing.join(" and ")} missing on ${d.name}` : `Mail records of ${d.name}: ${d.mail.error}`);
+    const records = d.fixes.filter((f) => /^(SPF|DMARC)/.test(f.title)).map((f) => f.record);
+    if (records.length) out.at(-1)!.records = records;
+  }
   if (d.mail.dkim === false) add("dkim", "warning", `DKIM not found on ${d.name}`);
   return out;
 }
@@ -91,6 +107,7 @@ export const findingIssue = (f: Finding): Issue => ({
   title: [f.title, f.package, f.commit && `commit ${f.commit}`].filter(Boolean).join(" · "),
   place: { file: f.file, line: f.line },
   area: "security",
+  ...(f.detail && f.detail !== f.title ? { detail: f.detail } : {}),
   ...(f.source === "osv" && f.package ? { package: packageOf(f) } : {}),
 });
 
@@ -99,6 +116,21 @@ const packageOf = (f: Finding): Issue["package"] => {
   const fix = f.fix?.match(/ (?:naar|to) (\S+) (?:of nieuwer|or newer)/)?.[1]; // written by parseOsv; a saved scan has only the sentence (Dutch in scans from before plan 0064)
   return { name: f.package!.slice(0, at), version: f.package!.slice(at + 1), ...(fix ? { fix } : {}) };
 };
+
+// One row per leaked key (plan 0068): Gitleaks reports every commit that holds it, but there is one key to replace.
+// shortcut: Gitleaks hides the value, so two keys of one kind in one file are one row; the row says in how many commits.
+export function groupKeys(issues: Issue[]): Issue[] {
+  const rows = new Map<string, Issue>();
+  for (const i of issues) {
+    const m = /^scanner:gitleaks:([^:]+):(.+):[^:]+:[^:]*$/.exec(i.key);
+    const key = m ? `scanner:gitleaks:key:${m[1]}:${m[2]}${i.ignored ? ":ignored" : ""}` : i.key;
+    const row = rows.get(key);
+    const leaks = [...(row?.leaks ?? []), i];
+    const title = i.title.replace(/ · commit \S+$/, "");
+    rows.set(key, m ? { ...(row ?? i), key, title: leaks.length > 1 ? `${title} · ${leaks.length} commits` : title, leaks } : i);
+  }
+  return [...rows.values()];
+}
 
 // One row per package version and lockfile (plan 0050): 29 leaks in undici are one thing to update. Ignored leaks are a row of
 // their own. The row stands where its worst leak stood; `fix` is the least it needs: below it at least one leak is open. A fix that came in several lines (15.5.7 and 16.0.7) can ask for more.
@@ -125,7 +157,7 @@ export function groupPackages(issues: Issue[]): Issue[] {
   return [...rows.values()];
 }
 
-type Ignored = { key: string; at: number }[];
+type Ignored = { key: string; at: number; reason?: string }[];
 const file = (root: string) => join(root, ".rigora", "ignored.json");
 
 function parse(text: string): Ignored {
@@ -142,7 +174,7 @@ export async function readIgnored(root: string): Promise<Ignored> {
 // Writes run one after another, so two quick clicks never lose one. A broken file (a merge conflict, say)
 // is left alone with an error instead of being replaced by a list of one.
 let queue: Promise<unknown> = Promise.resolve();
-export function setIgnored(root: string, key: string | string[], ignored: boolean): Promise<void> {
+export function setIgnored(root: string, key: string | string[], ignored: boolean, reason?: string): Promise<void> {
   const keys = new Set([key].flat());
   const run = queue.then(async () => {
     const text = await readFile(file(root), "utf8").catch((e) => (e.code === "ENOENT" ? "[]" : Promise.reject(e)));
@@ -152,7 +184,7 @@ export function setIgnored(root: string, key: string | string[], ignored: boolea
     } catch {
       throw new Error(`${file(root)} cannot be read; fix it first (a merge conflict, for example)`);
     }
-    if (ignored) for (const k of keys) list.push({ key: k, at: Date.now() });
+    if (ignored) for (const k of keys) list.push({ key: k, at: Date.now(), ...(reason ? { reason: reason.slice(0, 200) } : {}) });
     await writeJson(file(root), list);
   });
   queue = run.catch(() => {});
@@ -160,6 +192,9 @@ export function setIgnored(root: string, key: string | string[], ignored: boolea
 }
 
 export const withIgnored = (issues: Issue[], ignored: Ignored): Issue[] => {
-  const keys = new Set(ignored.map((x) => x.key));
-  return issues.map((i) => ({ ...i, ignored: keys.has(i.key) }));
+  const by = new Map(ignored.map((x) => [x.key, x]));
+  return issues.map((i) => {
+    const x = by.get(i.key);
+    return { ...i, ignored: !!x, ...(x && { ignoredAt: x.at, ...(typeof x.reason === "string" && { reason: x.reason }) }) };
+  });
 };

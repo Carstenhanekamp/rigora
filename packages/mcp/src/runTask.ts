@@ -9,10 +9,12 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { parseAuthStatus, rigoraCommand } from "./clients.ts";
 import type { Profile } from "./tools.ts";
+import { detectProblems } from "./detect.ts";
+import { parsePlan, planArgs, planPrompt } from "./planTask.ts";
 import { parseReview, reviewArgs, reviewPrompt } from "./reviewTask.ts";
-import { branchOf, isOurs, isPackageTask, RUN_DEFAULTS, runOptionsOf, TASK_ID, taskPrompt, type RunOptions } from "./taskPrompt.ts";
-import { readTasks, recheckTask, reportTask, retryTask, updateCheck, waitNote } from "./tasks.ts";
-import { git, isClean, verifyTask, type Pkg, type Review } from "./verifyTask.ts";
+import { branchOf, isOurs, isPackageTask, RUN_DEFAULTS, runOptionsOf, promptData, TASK_ID, taskPrompt, type RunOptions } from "./taskPrompt.ts";
+import { readTasks, recheckTask, reportTask, retryTask, setPlan, updateCheck, waitNote } from "./tasks.ts";
+import { git, isClean, LEFT_OUT, leftOut, verifyTask, type Pkg, type Review } from "./verifyTask.ts";
 
 // Send to Claude starts Claude Code (plan 0033, decision 0035): `claude -p` in its own worktree, with a fixed list of allowed tools.
 
@@ -51,8 +53,11 @@ export const readTaskLog = async (root: string, id: string, max = 200): Promise<
 // Folders of tasks that left the list (a week after they ended) go, unless they hold uncommitted work; the branch keeps the commits.
 export async function sweepWorktrees(root: string): Promise<void> {
   const base = join(cacheDir(), "worktrees");
-  const ids = new Set((await readTasks(root)).map((t) => t.id));
-  const ours = (await readdir(base).catch(() => [] as string[])).filter((n) => n.startsWith(prefixOf(root)) && !ids.has(n.slice(prefixOf(root).length).replace(/\.log$|-check$/, "")));
+  const tasks = await readTasks(root);
+  const ids = new Set(tasks.map((t) => t.id));
+  // A merged task stays in the list for the tab Merged, its folder does not. An hour later: the check of what was merged is done.
+  const inUse = new Set(tasks.filter((t) => !t.merged || Date.now() - t.updated < 3600_000).map((t) => t.id));
+  const ours = (await readdir(base).catch(() => [] as string[])).filter((n) => n.startsWith(prefixOf(root)) && !(n.endsWith(".log") ? ids : inUse).has(n.slice(prefixOf(root).length).replace(/\.log$|-check$/, "")));
   for (const log of ours.filter((n) => n.endsWith(".log"))) await rm(join(base, log), { force: true }).catch(() => {});
   const gone = ours.filter((n) => !n.endsWith(".log"));
   for (const name of gone) {
@@ -110,21 +115,26 @@ export function claudeArgs(root: string, branch: string, packages = false, { mod
 // A Content fill task (plan 0061) reads the record through rigora_content, which only the design profile has.
 const isContentTask = (task: { issues?: string[] }) => !!task.issues?.some((k) => k.startsWith("content:"));
 
-export const runPrompt = (task: { id: string; prompt: string; issues?: string[] }) => {
+export const runPrompt = (task: { id: string; prompt: string; issues?: string[]; ask?: string; pr?: string; before?: string }) => {
   const branch = branchOf(task.id);
   return `${taskPrompt(task)}
 
-Rigora started you itself; nobody is watching, so ask nothing and choose for yourself. Call rigora_task without path${isContentTask(task) ? "" : ", and rigora_list_security_issues with the full path of your own working folder as path: without path you read the user's folder, which does not have your change"}. You work in a worktree of your own on branch ${branch}.
+Rigora started you itself; nobody is watching, so ask nothing and choose for yourself. Call rigora_task without path${isContentTask(task) ? "" : ", and rigora_list_security_issues with the full path of your own working folder as path: without path you read the user's folder, which does not have your change"}. You work in a worktree of your own on branch ${branch}.${task.ask ? `
+
+The work for this task is already on this branch${task.pr ? " and has a pull request" : ""}. Now only make the last change the user asked for; keep the rest as it is.` : ""}${task.before ? `
+
+The run before this one stopped: ${promptData(task.before, 300)}. Look at what is already on the branch and go on from there.` : ""}
 
 How you work:
 - First install the dependencies from the lockfile (for example \`npm ci\` or \`pnpm install\`).
 - Allowed are: reading and editing files, \`git status/diff/log/show/add/commit/restore\`, installing, ${isPackageTask({ issues: task.issues ?? [] }) ? "looking up and updating packages (\`npm view/outdated/audit/update/install\` or the same with pnpm, yarn or bun), " : ""}and the scripts from package.json. Every other command is refused, also as part of a compound command. Do not then try it another way.
 - Then run lint, typecheck, tests and build, as far as the project has them, and fix what your change breaks.
 - Leave nothing uncommitted: put files that a build or install changed back with \`git restore\`.
-- Commit your work, push with \`git push -u origin ${branch}\` and open the pull request as a draft with \`gh pr create --draft\`. If the repository has no drafts, open a normal one. Do not merge and do not mark the PR ready yourself: Rigora does that after its own checks.
+- Commit your work, push with \`git push -u origin ${branch}\`${task.ask && task.pr ? ". The pull request takes the new commits by itself; do not open another one." : " and open the pull request as a draft with \`gh pr create --draft\`. If the repository has no drafts, open a normal one."} Do not merge and do not mark the PR ready yourself: Rigora does that after its own checks.
 - Use no lines that start with # in the PR text: Claude Code then refuses the command.
 - In the PR text, put per point of the task: solved, not solved (why) or left like this on purpose (why). Do not write that a check passes if you did not run it.
 - Must someone do something before this goes live (a migration, permissions on a folder, a new variable)? Put it in the PR text and also put it in deploy when you call done.
+- With done, also give changed: two to five short sentences for someone who does not read code. What is different now, what stays the same, and why you chose this way.
 - If pushing or the PR does not work, report done with branch ${branch} without pr.`;
 };
 
@@ -175,7 +185,7 @@ const liveSpawn: Spawn = (bin, args, cwd, input, log = () => {}) => {
 const lastLine = (s: string) => s.trim().split("\n").pop()?.trim().slice(0, 200) ?? "";
 
 const queues = new Map<string, Promise<unknown>>(); // one run per project at a time
-const scheduled = new Set<string>();
+const scheduled = new Map<string, Promise<void>>(); // the newest work per task
 const running = new Map<string, () => void>();
 
 // `claude auth status` prints JSON and exits 1 when signed out; undefined when it cannot tell (an older Claude Code).
@@ -185,7 +195,7 @@ const liveSignedIn = (bin: string) =>
     (e: { stdout?: string }) => parseAuthStatus(String(e.stdout ?? "")),
   );
 
-type Deps = { bin?: string; spawn?: Spawn; signedIn?: (bin: string) => Promise<boolean | undefined>; pkg?: Pkg; gh?: Run };
+type Deps = { bin?: string; spawn?: Spawn; signedIn?: (bin: string) => Promise<boolean | undefined>; pkg?: Pkg; gh?: Run; detect?: typeof detectProblems };
 
 // Queues a task for Claude. Returns false when Claude Code or Git is missing, or Claude Code is signed out: the task then
 // waits (with a note when signed out) and starts after Inloggen, or a client the user starts takes it.
@@ -200,6 +210,7 @@ export async function startTask(root: string, id: string, deps: Deps = {}): Prom
     await waitNote(root, id, SIGNED_OUT);
     return false;
   }
+  scheduled.delete(id); // the run before may still be removing its folder; a second start does nothing, the task then no longer waits
   enqueue(root, id, () => runTaskOnce(root, id, bin, deps));
   return true;
 }
@@ -207,7 +218,7 @@ export async function startTask(root: string, id: string, deps: Deps = {}): Prom
 // Opnieuw controleren on a draft, after the user worked on it.
 export async function checkTask(root: string, id: string, deps: Deps = {}): Promise<ClaudeTask> {
   const task = await recheckTask(root, id);
-  scheduled.delete(id); // the run before may still be removing its folder; the check waits for that in the queue
+  scheduled.delete(id); // as in startTask; the check waits for that in the queue
   enqueue(root, id, () => checkOnce(root, id, deps));
   return task;
 }
@@ -215,13 +226,13 @@ export async function checkTask(root: string, id: string, deps: Deps = {}): Prom
 // Any error after the task was taken ends it, so it never stays waiting, running or checking for nothing.
 function enqueue(root: string, id: string, work: () => Promise<void>) {
   if (scheduled.has(id)) return;
-  scheduled.add(id);
   const failed = async (e: Error) => {
     const note = lastLine(e.message) || "Unknown error";
     const { task, closed } = await reportTask(root, id, { failed: note });
     tellEnd(root, closed && task.state === "check" ? await updateCheck(root, id, { state: "draft", note }) : task);
   };
-  const next = (queues.get(root) ?? Promise.resolve()).then(work).catch(failed).catch(() => {}).finally(() => scheduled.delete(id));
+  const next = (queues.get(root) ?? Promise.resolve()).then(work).catch(failed).catch(() => {}).finally(() => scheduled.get(id) === next && scheduled.delete(id));
+  scheduled.set(id, next);
   queues.set(root, next);
 }
 
@@ -292,11 +303,20 @@ async function runTaskOnce(root: string, id: string, bin: string, deps: Deps): P
   if (task?.state !== "queue") return; // stopped meanwhile, or a client the user started took it
   await sweepWorktrees(root).catch(() => {});
   const branch = branchOf(id);
+  const gh = deps.gh ?? ghRun;
+  if (task.ask && task.pr && (await gh(["pr", "view", branch, "--json", "state", "--jq", ".state"], root).catch(() => "")).trim() === "MERGED")
+    return tellEnd(root, (await reportTask(root, id, { failed: "The pull request was merged before this change started. Send the change as a new task." })).task);
   const dir = await folderOf(root, id, await baseOf(root));
   // Running from here on, so no other client takes it as "next"; a stop click during `worktree add` ends it here.
   if ((await reportTask(root, id, { start: true, branch, own: true }, "claude-code")).closed) return;
   const log = logger(root, id);
   void log(`— ${new Date().toLocaleString("en-GB")} started`);
+  if (task.planFirst) return planOnce(root, task, dir, bin, deps, log);
+  if (task.ask) {
+    // Goes on with finished work: what was pushed from elsewhere comes in first, and the pull request is a draft again until it is checked.
+    await git(dir, ["fetch", "origin", branch]).then(() => git(dir, ["merge", "--ff-only", "FETCH_HEAD"])).catch(() => {});
+    if (task.pr) await gh(["pr", "ready", branch, "--undo"], dir).catch(() => {});
+  }
   const child = (deps.spawn ?? liveSpawn)(bin, claudeArgs(root, branch, isPackageTask(task), undefined, isContentTask(task) ? "design" : undefined), dir, runPrompt(task), log);
   running.set(id, child.kill);
   const { code, output, status } = await child.done.finally(() => running.delete(id));
@@ -322,6 +342,22 @@ async function runTaskOnce(root: string, id: string, bin: string, deps: Deps): P
   }
 }
 
+// Show me the plan first (decision 0103): Claude reads, writes a plan and stops. Nothing is changed.
+async function planOnce(root: string, task: ClaudeTask, dir: string, bin: string, deps: Deps, log: (line: string) => Promise<void>): Promise<void> {
+  const child = (deps.spawn ?? liveSpawn)(bin, planArgs(options, DENIED), dir, planPrompt(task), (line) => void log(line));
+  running.set(task.id, child.kill);
+  const { code, output, status, result } = await child.done.finally(() => running.delete(task.id));
+  await log("— Claude Code stopped");
+  const plan = parsePlan(result);
+  if (plan) return tellEnd(root, await setPlan(root, task.id, plan));
+  const { task: after, closed } = await reportTask(root, task.id, { failed: lastLine(output.replace(/^Done$/gm, "")) || `Claude Code stopped without a plan (code ${code})` });
+  if (!closed && isSignedOut(status ?? output)) {
+    await retryTask(root, task.id);
+    return waitNote(root, task.id, SIGNED_OUT);
+  }
+  tellEnd(root, after);
+}
+
 // Checks again without Claude. The folder stays: the user may have Claude Code open in it.
 const checkOnce = async (root: string, id: string, deps: Deps): Promise<void> => tellEnd(root, await prove(root, id, deps));
 
@@ -331,9 +367,9 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
   running.set(id, () => stop.abort()); // before anything else, so no click on Stoppen falls in between
   const branch = branchOf(id);
   const log = logger(root, id);
-  const end = async (state: "pr" | "done" | "draft", note?: string, checks?: ClaudeTask["checks"]) => {
+  const end = async (state: "pr" | "done" | "draft", note?: string, proof: Partial<Pick<ClaudeTask, "checks" | "commit" | "problems">> = {}) => {
     await log(state === "draft" ? `Rigora: draft, ${note}` : "Rigora: ready");
-    return updateCheck(root, id, { state, note, checks });
+    return updateCheck(root, id, { state, note, ...proof });
   };
   try {
     const task = (await readTasks(root)).find((t) => t.id === id);
@@ -351,7 +387,15 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
     const gh = deps.gh ?? ghRun;
     const mark = (...undo: string[]) => gh(["pr", "ready", branch, ...undo], dir);
     // Opnieuw controleren on a PR that was merged in the meantime: the task is over.
-    if (task.pr && (await gh(["pr", "view", branch, "--json", "state", "--jq", ".state"], dir).catch(() => "")).trim() === "MERGED") return await end("done");
+    if (task.pr && (await gh(["pr", "view", branch, "--json", "state", "--jq", ".state"], dir).catch(() => "")).trim() === "MERGED") {
+      const merged = (await gh(["pr", "view", branch, "--json", "headRefOid", "--jq", ".headRefOid"], dir).catch(() => "")).trim();
+      return (await leftOut(dir, "HEAD", merged)) ? await end("draft", LEFT_OUT) : await end("done");
+    }
+    // The address GitHub gives, not the one a client reported: the button opens it.
+    if (task.pr) {
+      const url = (await gh(["pr", "view", branch, "--json", "url", "--jq", ".url"], dir).catch(() => "")).trim();
+      if (/^https:\/\/\S+$/.test(url) && url !== task.pr) await updateCheck(root, id, { pr: (task.pr = url) });
+    }
     let unsure: string | undefined;
     if (!task.pr) {
       // Claude did not name a PR; there may be one, and then it is still a draft. Without GitHub or a login there is none:
@@ -378,7 +422,7 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
       if (!found) return none(isSignedOut(status ?? output) ? "sign in to Claude Code first" : lastLine((status ?? output).replace(/^Done$/gm, "")) || "no answer");
       return { ok: !found.blocking.length, open: found.blocking, deploy: found.deploy };
     };
-    const { checks, open, deploy } = await verifyTask(dir, { base, branch, pr: !!task.pr, prefix }, say, deps.pkg, stop.signal, options.review ? review : undefined);
+    const { checks, open, deploy, commit, problems } = await verifyTask(dir, { base, branch, pr: !!task.pr, prefix }, say, deps.pkg, stop.signal, options.review ? review : undefined, async (at) => (deps.detect ?? detectProblems)(at, task.issues, (await git(at, ["merge-base", base, "HEAD"])).stdout.trim()));
     if (stop.signal.aborted) return undefined;
     if (unsure) open.push(unsure);
     // Read again: a check on a click keeps what was found before, without doubles.
@@ -387,7 +431,7 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
     if (all.length) await updateCheck(root, id, { deploy: all });
     if (!open.length && task.pr) await mark().catch((e: Error) => open.push(`the checks are green, but marking the PR ready did not work: ${lastLine(e.message)}`));
     else if (task.pr) await mark("--undo").catch(() => {}); // a repository without drafts; the task says it is not ready
-    return await end(open.length ? "draft" : task.pr ? "pr" : "done", open.length ? open.join(" · ") : undefined, checks);
+    return await end(open.length ? "draft" : task.pr ? "pr" : "done", open.length ? open.join(" · ") : undefined, { checks, commit, ...(problems.length ? { problems } : {}) });
   } finally {
     running.delete(id);
   }

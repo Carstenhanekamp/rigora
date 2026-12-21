@@ -6,7 +6,7 @@ export { envNamesIn, exampleNames, HEALTH, kindOf, liveProbe, projectFacts, read
 export { candidatePorts, devScript, frameBlocked, pagePath, projectProbe, stopMessage, urlInOutput } from "./devserver.ts";
 export { CHECK_SCRIPTS, installOf, killTree, packageManager, placeOf, runPackage, runScript, scriptsOf, TEST_SCRIPTS, type RunScript, type ScriptResult } from "./scripts.ts";
 export { assetFor, installScanner, parseGitleaks, parseOsv, parseSemgrep, runScanner, scannerPath, SCANNERS, toolsDir, type Asset, type Exec, type Scanner } from "./scanners.ts";
-export { changedFiles, cloneError, cloneRepo, createBranch, cutDiff, fetchedAt, fetchRemote, GIT_PERIODS, prismaPath, readCommitDiff, readCommitFiles, readGit, remoteName, repoName, repoUrl, schemaFilesAt, whoOf } from "./git.ts";
+export { changedFiles, cloneError, cloneRepo, createBranch, cutDiff, fetchedAt, fetchRemote, GIT_PERIODS, prismaPath, readBranchDiff, readCommitDiff, readCommitFiles, readFolder, readGit, remoteName, repoName, repoUrl, schemaFilesAt, updateFolder, whoOf } from "./git.ts";
 export { apexOf, checkDomain, checkDomains, domainOf, liveNet, NO_RECORD, providerOf, targetOf, type Net } from "./domains.ts";
 export { API_KEYS, testKey, type KeyService } from "./keys.ts";
 export { crawlSite, liveWeb, MAX_PAGES, speedOf, type Web } from "./crawl.ts";
@@ -44,6 +44,7 @@ export async function readGitOverview(root: string, run?: Run, days?: number): P
       const gh = await readGitHub(root, local.defaultBranch, withRuns, run);
       for (const b of local.branches) {
         b.pr = gh.prs.get(b.name);
+        if (!b.pr && b.name !== local.defaultBranch && gh.merged.has(b.head)) b.merged = gh.merged.get(b.head);
         b.ci = b.pr?.ci ?? gh.ci.get(b.name);
         const own = new Set([b.head, ...local.commits.filter((c) => c.lane === b.name).map((c) => c.hash)]);
         b.preview = gh.previews.find((p) => p.ref === b.name || own.has(p.sha))?.url;

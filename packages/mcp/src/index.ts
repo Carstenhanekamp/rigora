@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
 import { API_KEYS, keyName, liveWeb, readCiLog, readGitOverview, readKeychain } from "@rigora/adapters";
-import { buildIssues, findApps, formatGap, formatMapSection, formatPath, groupPackages, logDecision, readIgnored, readMemory, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
+import { buildIssues, findApps, formatGap, formatMapSection, formatPath, groupKeys, groupPackages, logDecision, readIgnored, readMemory, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -17,6 +17,7 @@ import { formatVisitors, readVisitors, readVisitorsConfig } from "./visitors.ts"
 import { formatPackages, readPackages } from "./packages.ts";
 import { kindOf, readSteps, templateOf, TEMPLATES } from "./skills.ts";
 import { formatWorkflow, readWorkflow } from "./workflow.ts";
+import { formatUnchecked, projectChecks } from "./projectChecks.ts";
 import { formatTask, formatTasks, readTasks, reportTask, taskPrompt } from "./tasks.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
 import { bingLine, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability } from "./findability.ts";
@@ -249,7 +250,7 @@ const areaText: Record<IssueArea, string> = { structure: "Structure", components
 
 const FIX = 120; // a fix in full only when one issue is listed; the Send to Claude prompt always has all of it
 // Counts, then one line per issue: severity, title, place, the screen it belongs to.
-export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored = false): string {
+export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored = false, unchecked?: string): string {
   const open = all.filter((i) => !i.ignored);
   const errors = open.filter((i) => i.severity === "error").length;
   const head = `${plural(errors, "error")} · ${plural(open.length - errors, "warning")} · ${all.length - open.length} ignored`;
@@ -257,7 +258,7 @@ export function formatIssues(all: Issue[], severity?: Issue["severity"], ignored
   const place = (i: Issue) => [i.place.file && (i.place.line ? `${i.place.file}:${i.place.line}` : i.place.file), i.place.branch, i.place.url].filter(Boolean).join("  ");
   const lines = list.slice(0, PAGE).map((i) => `${i.severity.padEnd(7)}  ${i.title}  ${place(i)}${i.package?.fix ? `  needs at least ${i.package.fix}` : ""}  → ${areaText[i.area]}${i.fix ? `\n         fix: ${list.length === 1 || i.fix.length <= FIX ? i.fix : `${i.fix.slice(0, FIX)}…`}` : ""}`);
   if (list.length > PAGE) lines.push(`… ${list.length - PAGE} more; narrow with severity`);
-  return [head, ...(lines.length ? lines : [ignored ? "Nothing ignored." : "No open issues."])].join("\n");
+  return [head, ...(unchecked ? [unchecked] : []), ...(lines.length ? lines : [ignored ? "Nothing ignored." : unchecked ? "No open issues in what was checked." : "No open issues."])].join("\n");
 }
 
 // cwd: the folder a relative or missing path is read from (the user's project, not this repo).
@@ -350,7 +351,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_list_issues",
     {
       description:
-        "Everything in the project that needs attention, in one list: failing CI, components that copy another, domain problems, decisions without a reason, Payload config risks (open write access, a secret in the code, uploads without alt text, no drafts), and more as checks are added. Errors first. Ignored issues are left out unless asked for.",
+        "Everything in the project that needs attention, in one list: failing CI, components that copy another, domain problems, decisions without a reason, Payload config risks (open write access, a secret in the code, uploads without alt text, no drafts), and more as checks are added. Errors first, the most urgent on top. Names the checks that did not run, because an empty list says nothing about those. Ignored issues are left out unless asked for.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         severity: z.enum(["error", "warning"]).optional().describe("Only errors or only warnings"),
@@ -359,12 +360,13 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
     async ({ path, severity, ignored }) => {
       try {
-        const [project, components, payload] = await withIndex(cwd, path, (project, index) => [project, index.componentInfo(), index.payloadIssues()] as const); // the index closes when this returns
+        const [project, components, payload, indexedAt] = await withIndex(cwd, path, (project, index) => [project, index.componentInfo(), index.payloadIssues(), index.indexedAt] as const); // the index closes when this returns
         const overview = await readGit(project.path).catch(() => undefined);
-        const domains = (await readDomains(project.path)).checks;
-        const findings = (await readSecurity(project.path)).runs.flatMap((r) => r.findings);
-        const findability = await readFindabilityReports(project.path);
-        return text(formatIssues(groupPackages(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(project.path), await payload), await readIgnored(project.path))), severity, ignored));
+        const domains = await readDomains(project.path);
+        const security = await readSecurity(project.path);
+        const reports = await readFindabilityReports(project.path);
+        const issues = groupKeys(groupPackages(withIgnored(buildIssues(components, overview, domains.checks, security.runs.flatMap((r) => r.findings), reports, await readMemory(project.path), await payload), await readIgnored(project.path))));
+        return text(formatIssues(issues, severity, ignored, ignored ? undefined : formatUnchecked(projectChecks({ project, indexedAt, git: overview, security, domains, reports, issues }))));
       } catch (error) {
         return failure(error);
       }
@@ -635,6 +637,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         pr: z.string().max(200).optional().describe("Pull request URL or number"),
         branch: z.string().max(200).optional().describe("Branch you work on"),
         failed: z.string().max(200).optional().describe("The task failed: why, in one line"),
+        changed: z.array(z.string().max(300)).max(8).optional().describe("With done: what is different now, what stays the same and why this way, in short sentences for someone who does not read code"),
         deploy: z.array(z.string().max(300)).max(8).optional().describe("With done: what a person must do before this goes live, such as a migration, file rights or a new environment variable. One line each"),
       },
     },
@@ -648,7 +651,7 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
           if (!found) throw new Error(`No task ${task}. Without task, rigora_task lists the open tasks.`);
           return text(`${formatTask(found)}${found.deploy?.length ? `\nBefore the deploy: ${found.deploy.join("; ")}` : ""}\n\n${taskPrompt(found)}`);
         }
-        const { task: t, closed } = await reportTask(project.path, task, report, server.server.getClientVersion()?.name);
+        const { task: t, closed } = await reportTask(project.path, task, report, server.server.getClientVersion()?.name || "MCP client");
         if (closed === "stopped") return text(`${t.id} was stopped by the user. Stop working on it and say so.`);
         if (closed === "finished") return text(`${formatTask(t)}\nThis task is finished; nothing changed. The user sends a new task for more work.`);
         return text(formatTask(t));
@@ -829,7 +832,7 @@ function recordCall(client: string, tool: string) {
 }
 
 export { claudeState, connectClient, loginClaude, mcpTools, readMcpOverview, readMcpTools } from "./clients.ts";
-export { AUDITS, formatSecurity, leaksOutdated, onScan, placeOf, readSecurity, reportFindings, scanAgain, scanLeaks, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
+export { AUDITS, formatSecurity, leaksOutdated, onScan, placeOf, readSecurity, reportFindings, scanAgain, scanLeaks, scanOne, scanSecurity, SEVERITIES, sourceName } from "./security.ts";
 export { formatDataModel, readDataModel } from "./datamodel.ts";
 export { contentTargets, findLive, linkLive } from "./payloadPlaces.ts";
 export { deleteRecord, duplicateRecord, listMediaOf, readChoicesOf, readContent, readMediaOf, readRecord, readRecords, readSample, readVersions, restoreRecordVersion, saveRecord, uploadMedia } from "./content.ts";
@@ -845,7 +848,11 @@ export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "
 export { aiUsed } from "./aiUsage.ts";
 export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability, isFindStale, MAX_QUESTIONS, MAX_SITES, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sitesOf, sourcesOf, testAi } from "./findability.ts";
 export { addRecipe, formatPackages, installRecipe, projectRecipes, readPackages, RECIPES, retryExec } from "./packages.ts";
-export { addTask, formatTasks, readTasks, reportTask, retryTask, shownTasks, stopTask, taskPrompt } from "./tasks.ts";
+export { addTask, answerPlan, askChange, formatTasks, readTasks, reportTask, retryTask, shownTasks, stopTask, taskPrompt } from "./tasks.ts";
+export { mergeTask, readPull } from "./mergeTask.ts";
+export { checkMerged } from "./checkMerged.ts";
+export { readLive, readPlaces } from "./places.ts";
+export { projectChecks } from "./projectChecks.ts";
 export { syncPulls } from "./mergedTasks.ts";
 export { checkTask, killAllTasks, killTask, onTaskEnd, pickUpTasks, readTaskLog, setRunOptions, startTask, taskFolder } from "./runTask.ts";
 export { readMcpConfig, setDefaultProfile, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

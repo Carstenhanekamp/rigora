@@ -88,7 +88,7 @@ it("says why a button is off, and keeps a merged task on its issues until the fo
   const leak = "scanner:osv:a";
   const merged = { merged: "a".repeat(40), behind: "main" };
   const mixed = load(task("done", ["code", leak], merged));
-  expect(whyNot(mixed, ["code"])).toContain("pull main");
+  expect(whyNot(mixed, ["code"])).toContain("not in your folder yet");
   expect(taskOf(mixed, leak)).toBeUndefined(); // a mixed task may have left the leaks
   expect(taskOf(load(task("done", [leak], merged)), [leak, "scanner:osv:b"])?.behind).toBe("main");
   expect(taskOf(load(task("done", ["code"], { merged: merged.merged })), "code")).toBeUndefined(); // the folder has it: the scan decides

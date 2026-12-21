@@ -4,13 +4,35 @@
 
 ## How a task moves
 
-1. **Queued**: you click *Send to Claude*, for example on an issue, a security finding or a findability problem, or in the top bar. The button says *Sent* or makes place for the task's state. Rigora adds a task, copies a prompt that starts with `Rigora task <id>`, and starts Claude Code (below). Without Claude Code or Git the task waits: paste the prompt in Claude Code or Codex yourself. *Copy prompt* on other screens makes no task: it only copies a prompt for you to finish or paste (decision 0080).
+1. **Queued**: you click *Send to Claude*, for example on an issue, a security finding or a findability problem, or in the top bar. For two or more issues a window opens first (below). Rigora adds a task and starts Claude Code. Without Claude Code or Git the task waits; Codex, or Claude Code when you start it yourself, finds it with `rigora_task`. *Copy prompt* on other screens makes no task: it only copies a prompt for you to finish or paste (decision 0080).
 2. **Running**: the AI tool calls `rigora_task` with `start` and its steps. Each finished step moves the progress bar.
 3. **Rigora is checking**: Claude is done and its pull request is a draft. Rigora runs the project's own checks on the branch (below). A tool you started yourself skips this step.
 4. **Ready for review**: the checks passed and Rigora marked the PR ready. The PR button opens it. Without a PR the task is *Done*.
 5. **Your turn**: something is open, named on the task. The PR stays a draft. *Check again* runs the checks again after you worked on it; *Remove* clears the task and leaves the branch and the PR.
-6. **Merged**: on a screen that shows tasks (such as Overview and Issues), Rigora asks GitHub once a minute about their open pull requests. After a merge it runs `git fetch`, so the next task starts from the new main; your own folder does not change. Issues come from your folder, so until you pull the merge in, the task says *not in your folder yet* and its issues show *Merged*. After that Rigora runs the security scanners again, and what is left shows as open; Findability and Domains follow at their own next check. A pull request you close without merging clears the task. Then the task leaves the list by itself, unless it has points under *Before the deploy*: it stays with those until *Remove*. *Remove* also clears a task Rigora cannot follow, for example without `gh`.
+6. **Merged**: you clicked *Merge*, or merged on GitHub. On a screen that shows tasks, Rigora asks GitHub once a minute about their open pull requests. After a merge it runs `git fetch`, so the next task starts from the new main, and looks for the problem again on a copy of what was merged. Issues come from your folder, so until the merge is in it, the task says *not in your folder yet* and its issues show *Merged*; *Update folder* brings it in. After that Rigora runs the security scanners you use again, and what is left shows as open; Findability and Domains follow at their own next check. The task then moves to the *Merged* tab of Issues, unless it has points under *Before the deploy*: those stay in view until *Remove*. A pull request you close without merging clears the task. *Remove* also clears a task Rigora cannot follow, for example without `gh`.
 7. **Failed**: the tool calls `rigora_task` with `failed` and the reason.
+
+Every state has one next step as a button on the task, and a click on the task opens its page.
+
+## Before you send
+
+For two or more issues a window shows what goes along: at most 20 at once, the errors ticked. You can untick, write what Claude must leave alone, and choose *Show me the plan first*. One issue goes straight away; its opened row has the same two choices (decision 0102).
+
+*Show me the plan first* (decision 0103): Claude only reads, and writes a plan: what changes, what stays the same, the files, what you must do, and at most three questions, with its advice first. The task then says *Plan ready*. *Build this* starts the work with exactly that plan, *Change the plan* asks for another one, *Stop* ends it. This costs a second run on your Claude plan.
+
+## The page of a fix
+
+A click on a task opens it, from Issues, Overview, Security, the menu bar or search:
+
+- **The strip**: planned, built, checked, merged, live. *Live* is filled only when your host told GitHub that the merged version is on the production site; otherwise Rigora does not know.
+- **What changed**: in plain words from Claude, or the code per file. The code is cut when it is long.
+- **How we know it works**: whether the problem is still found when Rigora looks again the same way it was found, then the project's own checks and the second review. A live site, a domain, a build or the Git history cannot be checked on a branch, so for those it says that it is checked after the merge.
+- **Ask for a change**: one sentence; Claude goes on in the same pull request and everything is checked again. Stopping that leaves the pull request as it was, to be checked again. When the pull request is merged before the change is in it, the task stays with you and says that the newest work is still on its branch.
+- **Remember for next time**: adds a short rule about this kind of problem to `AGENTS.md` in your folder, after a click.
+- **Merge** (decision 0099): opens a window that says what goes in, what happens at your host, and what to do first. Rigora merges with the method your repository uses, and only the commit it checked. It stops, and says why, when the pull request has newer commits, a check on GitHub failed or still runs, there is a conflict, or you have not ticked the points of *Before the deploy*. With a merge queue GitHub merges a little later. Claude and the MCP tools can never merge.
+- **What is left**: after the merge, the open steps: update your folder, what you do yourself, and whether it is live.
+
+*Update folder* (decision 0100) only adds the commits from GitHub to your default branch. When you are on another branch, have changes that are not committed, commits that are not on GitHub, or a file of your own in the way (also one that Git ignores, such as `.env.local`), it changes nothing and says which.
 
 ## What Rigora checks
 
@@ -35,7 +57,7 @@ What a person must do before the change goes live, such as a database migration,
 
 ## Continue in Claude Code
 
-On a task Rigora ran itself, when it is *Your turn* or *Ready for review*. It copies a prompt with the task, what is open and what to do before the deploy, and opens Claude Code in the task's folder with that prompt filled in. Nothing is sent until you press Enter. Where it opens is in *Settings > AI tools*: *Claude app*, *Terminal*, or *Copy only*. The terminal link works after you have used `claude` once in a terminal on this computer. Push to the same branch, then click *Check again*.
+On a task Rigora ran itself, when it is *Your turn* or *Ready for review*. It makes a prompt with the task, why the last run failed, what is open and what to do before the deploy, and opens Claude Code in the task's folder with that prompt filled in. Nothing is sent until you press Enter. Where it opens is in *Settings > AI tools*: *Claude app*, *Terminal*, or *Copy only*. The terminal link works after you have used `claude` once in a terminal on this computer. Push to the same branch, then click *Check again*.
 
 ## Package updates
 
@@ -49,16 +71,16 @@ Known leaks in packages (OSV-Scanner) are not mixed with code issues. *Update pa
 - One task at a time per project; the next waiting task starts after it. Tasks still waiting when you open a project start then; a run that was cut off by closing Rigora becomes *Failed*, with its work on the branch.
 - The branch starts from GitHub's copy of the default branch (`origin/main`) when there is one.
 - Claude works in its own Git worktree (in Rigora's cache folder) on branch `rigora/<id>`, made from the default branch. Your own working copy is never touched.
-- `claude -p` runs with your own Claude login and only Rigora's MCP server. Allowed without asking: editing files, `git status/diff/log/show/add/commit/restore`, pushing its own branch, `gh pr create`, installing dependencies from the lockfile (and changing versions in a task about packages), and the project's `test`/`run` scripts. Everything else is refused; merging, force-pushing, `gh pr merge`, `gh api` and deploy tools are always refused, also when your project's Claude settings allow them. Only the project's Claude settings are loaded, not your own. Merging stays your click.
+- `claude -p` runs with your own Claude login and only Rigora's MCP server. Allowed without asking: editing files, `git status/diff/log/show/add/commit/restore`, pushing its own branch, `gh pr create`, installing dependencies from the lockfile (and changing versions in a task about packages), and the project's `test`/`run` scripts. Everything else is refused; for Claude, merging, force-pushing, `gh pr merge`, `gh api` and deploy tools are always refused, also when your project's Claude settings allow them. Only the project's Claude settings are loaded, not your own. Merging stays your click.
 - Claude opens the pull request as a draft and may not mark it ready. A repository without draft pull requests (some private ones) gets a normal one; trust the state of the task there. When pushing or the PR was not possible, the branch has the work. When Claude stops without reporting, Rigora looks at the branch itself: with commits on it the task goes on to the checks, without it is *Failed* with Claude's last line.
-- *Try again* on a failed task puts it back in the queue; it goes on in the same folder and branch.
+- *Try again* on a failed task puts it back in the queue; it goes on in the same folder and branch, and Claude is told why the last run failed.
 - After *Done* or *Ready for review* the worktree folder is removed when nothing is left uncommitted; after *Your turn*, *Failed* or *Stop* it stays, so nothing is lost.
 
-An issue with a task shows *Queued*, *Claude running*, *Rigora is checking*, *Your turn* or *Claude failed* instead of *Send to Claude*, on Issues and under Needs attention on Overview.
+An issue with a task shows *Queued*, *Claude running*, *Rigora is checking*, *Plan ready*, *Your turn*, *Ready for review* or *Claude failed* instead of *Send to Claude*, on Issues and under Needs attention on Overview.
 
 *Stop* marks a waiting or running task as stopped and ends the Claude Code that Rigora started. A tool you started yourself learns it at its next `rigora_task` call and stops. A task stays *Queued* until the tool reports, so a tool without Rigora's MCP server never moves it: stop it yourself.
 
-A failed task leaves the list when all its issues went along in a pull request that was merged later. Finished tasks disappear after a week, with their folder when nothing in it is uncommitted; files Git ignores, such as a `.env` you put there, go with it. *Your turn* stays until you clear it. Tasks are kept on this computer only, in the cache folder, not in your repo.
+A failed task leaves the list when all its issues went along in a pull request that was merged later. Finished tasks leave this computer after a week and merged ones after 90 days; one that waits for you never does. The folder of a finished task goes too when nothing in it is uncommitted; files Git ignores, such as a `.env` you put there, go with it. *Your turn* stays until you clear it. Tasks are kept on this computer only, in the cache folder, not in your repo.
 
 ## For AI tools
 
@@ -66,5 +88,6 @@ A failed task leaves the list when all its issues went along in a pull request t
 
 - without `task`: the open tasks, one line each, and which one is next
 - with `task` only: its full prompt
+- `changed` with `done`: what changed, in plain words, for the page of the fix
 - `deploy` with `done`: what a person must do before this goes live
 - `start` with `steps` (a few words each), `step` (how many are finished), `done` with `pr` and `branch`, or `failed` with the reason: one line back, or "stopped by the user"

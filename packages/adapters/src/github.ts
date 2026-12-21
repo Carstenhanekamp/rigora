@@ -1,4 +1,4 @@
-import type { Ci, CiLog, PullRequest } from "@rigora/protocol";
+import type { Ci, CiLog, MergedPull, PullRequest } from "@rigora/protocol";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -29,14 +29,14 @@ export class GhMissing extends Error {
   }
 }
 
-type Check = { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string; startedAt?: string };
+type Check = { __typename?: string; name?: string; workflowName?: string; context?: string; status?: string; conclusion?: string; state?: string; startedAt?: string };
 
-// Latest run per check: a rollup also holds older runs of the same check.
+// Latest run per check: a rollup also holds older runs of the same check. Two workflows can both have a job "test".
 export function ciOf(checks: Check[] | undefined): Ci | undefined {
   if (!checks?.length) return undefined;
   const latest = new Map<string, Check>();
   for (const c of checks) {
-    const name = c.name ?? c.context ?? "";
+    const name = `${c.workflowName ?? ""}\n${c.name ?? c.context ?? ""}`;
     const seen = latest.get(name);
     if (!seen || (c.startedAt ?? "") > (seen.startedAt ?? "")) latest.set(name, c);
   }
@@ -57,6 +57,7 @@ export interface GitHubState {
   ci: Map<string, Ci>; // latest workflow run per branch without a pull request
   protected?: boolean;
   previews: Preview[]; // newest first
+  merged: Map<string, MergedPull>; // by the newest commit of the branch that was merged
 }
 
 export interface Preview {
@@ -85,6 +86,10 @@ export async function readGitHub(root: string, defaultBranch: string, runBranche
   const previews = run(["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", `query=${DEPLOYMENTS}`], root)
     .then(previewsOf)
     .catch(() => []);
+  // A squash leaves the branch's own commits unmerged for Git, so the pull request has to say it.
+  const merged = run(["pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,url,mergedAt,headRefOid"], root)
+    .then((out) => new Map((JSON.parse(out) as { number: number; title: string; url: string; mergedAt: string; headRefOid: string }[]).map((p) => [p.headRefOid, { number: p.number, title: p.title, url: p.url, at: Date.parse(p.mergedAt) }] as const)))
+    .catch(() => new Map<string, MergedPull>());
   const list = JSON.parse(
     await run(["pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,url,isDraft,headRefName,baseRefName,statusCheckRollup,mergeStateStatus"], root),
   ) as { number: number; title: string; url: string; isDraft: boolean; headRefName: string; baseRefName: string; statusCheckRollup?: Check[]; mergeStateStatus?: string }[];
@@ -106,7 +111,7 @@ export async function readGitHub(root: string, defaultBranch: string, runBranche
     (out) => out.trim() === "true",
     () => undefined, // needs admin rights on some plans; leave it out
   );
-  return { prs, ci, protected: isProtected, previews: await previews };
+  return { prs, ci, protected: isProtected, previews: await previews, merged: await merged };
 }
 
 const ANSI = /(?:\x1b|\^\[)\[[0-9;]*m/g; // gh prints the escape as a literal ^[

@@ -251,6 +251,7 @@ it("answers rigora_list_issues with counts and one line per issue", async () => 
   const answer = (await call({ path: "example-shop" }, "rigora_list_issues")).content[0].text;
   expect(answer.split("\n")).toEqual([
     "0 errors · 2 warnings · 0 ignored",
+    "Not checked: Known leaks in packages; Build and tests on GitHub (no Git repository); Leaked keys and passwords; Unsafe code patterns; Pages and search engines; Domain and mail (no domain yet); Second look by Claude.",
     "warning  CtaButton looks like Button  components/CtaButton.tsx  → Components",
     "warning  PrimaryButton looks like Button  components/PrimaryButton.tsx  → Components",
   ]);

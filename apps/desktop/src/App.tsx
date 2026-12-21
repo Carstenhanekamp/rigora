@@ -16,7 +16,7 @@ import { runningText, useRunning } from "./running.ts";
 import { snapshotOf, useTraySync } from "./tray.ts";
 import { call, on } from "./sidecar.ts";
 import { keysOf } from "@rigora/mcp/task-prompt";
-import { progress, tellRunOptions, useTasks } from "./Tasks.tsx";
+import { OpenTask, progress, TaskNews, tellRunOptions, useTasks } from "./Tasks.tsx";
 import { ComponentsPage, type ComponentsLoad } from "./Components.tsx";
 import { BlogPage } from "./Blog.tsx";
 import { ContentPage } from "./Content.tsx";
@@ -24,6 +24,7 @@ import { MediaPage } from "./Media.tsx";
 import { DatabasePage } from "./Database.tsx";
 import { DomainsPage } from "./Domains.tsx";
 import { FindabilityPage } from "./Findability.tsx";
+import { FixPage } from "./Fix.tsx";
 import { WorkflowsPage } from "./Workflows.tsx";
 import { HostingPage } from "./Hosting.tsx";
 import { VisitorsPage } from "./Visitors.tsx";
@@ -238,13 +239,14 @@ const navItems: NavItem[] = [
 ];
 
 // The index follows the files by itself, so its age says nothing: show the last change, and after a refresh that it looked.
-function indexLine(index: IndexStatus | undefined, now: number, refresh: () => void) {
+function indexLine(index: IndexStatus | undefined, now: number, refresh: () => void, partly: boolean) {
   if (!index) return undefined;
   if (index.state === "indexing") return { tone: "busy", text: "Updating index…" } as const;
   const press = { onPress: refresh, action: "Reindex" };
   if (index.state === "error") return { tone: "error", text: "Index failed", detail: "Click to try again", title: index.message, ...press } as const;
   const { files, indexedAt, changedAt } = index.summary;
   const detail = now - indexedAt < 10_000 ? "checked just now" : changedAt ? `changed ${ago(changedAt, now)}` : undefined;
+  if (partly) return { tone: "ok", text: "Partly read", detail: "not a Next.js project", title: "Rigora reads pages, components and data only in a Next.js project. Scans, Git and domains work. Click to reindex.", ...press } as const;
   return { tone: "ok", text: "Index up to date", detail, title: `${files.toLocaleString("en-GB")} ${files === 1 ? "file" : "files"}. Click to reindex.`, ...press } as const;
 }
 
@@ -270,6 +272,7 @@ export function App() {
   const [workflowDrafts, setWorkflowDrafts] = useState<Record<string, WorkflowDraft>>({});
   const [focus, setFocus] = useState<{ route: string; component: string }>();
   const [memoryFocus, setMemoryFocus] = useState<string>(); // Aanvullen on Overzicht opens that decision
+  const [at, setAt] = useState<{ issue?: string; task?: string }>({}); // the issue or task a click opened, from any screen (plan 0068)
   const [palette, setPalette] = useState<"all" | "projects">(); // ⌘K, or ⌘P for projects only (plan 0035)
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<"scan" | "deploy" | "feature">(); // a menu-bar action the page runs once it has loaded
@@ -378,7 +381,7 @@ export function App() {
 
   const project = state.status === "ready" ? state.project : undefined;
   const activity = useRunning(project?.path);
-  const tasks = useTasks(project, false);
+  const tasks = useTasks(project);
   useEffect(() => {
     const back = () => project && fetchGit();
     window.addEventListener("focus", back);
@@ -401,7 +404,9 @@ export function App() {
     memory: { count: memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "inbox").length : 0 },
   };
   const nav = groupNav(navItems.map((item) => ({ ...item, ...counts[item.id] })));
-  const navigate = (id: string) => (setFocus(undefined), setMemoryFocus(undefined), setPending(undefined), setSettingsAt((s) => ({ n: s.n })), setPage(id));
+  const navigate = (id: string) => (setAt({}), setFocus(undefined), setMemoryFocus(undefined), setPending(undefined), setSettingsAt((s) => ({ n: s.n })), setPage(id));
+  const openIssue = (key: string) => (navigate("issues"), setAt({ issue: key }));
+  const openTask = (id: string) => (navigate("fix"), setAt({ task: id }));
   const projects = [...(project ? [{ path: project.path, name: project.name, current: true }] : []), ...recent.filter((r) => r.path !== project?.path)];
 
   // Bezig (plan 0051): what the sidecar runs, and the task at Claude.
@@ -411,7 +416,7 @@ export function App() {
         ...activity.map((a) => ({ ...a, detail: runningText(a.since, now) })),
         ...(tasks.load.state === "ready" ? tasks.load.tasks : [])
           .filter((t) => t.state === "run" || t.state === "check")
-          .map((t) => ({ id: t.id, label: t.title, detail: t.state === "check" ? "checking" : progress(t), page: "issues" })),
+          .map((t) => ({ id: t.id, label: t.title, detail: t.state === "check" ? "checking" : progress(t), page: "issues", task: true })),
       ];
   // The same list in the macOS menu bar (plan 0066).
   useTraySync(snapshotOf(project?.name, project && tasks.load.state === "ready" ? tasks.load.tasks : [], project ? activity.map((a) => ({ label: a.label, detail: runningText(a.since, now) })) : [], now));
@@ -429,6 +434,8 @@ export function App() {
     if (onboarding && !["theme", "docs", "report"].includes(action.kind)) return; // the onboarding steps stay in front
     if (action.kind === "shortcut") runShortcut(action.id);
     else if (action.kind === "screen") project && navigate(action.page);
+    else if (action.kind === "task") project && openTask(action.id);
+    else if (action.kind === "issue") project && openIssue(action.key);
     else if (action.kind === "recent") action.path !== project?.path && openProject(action.path);
     else if (action.kind === "open") setOnboarding(2); // like Project toevoegen… in the sidebar
     else if (action.kind === "feature") project && (navigate("workflows"), setPending("feature"));
@@ -476,7 +483,7 @@ export function App() {
     else if (kind === "screen") navigate(rest);
     else if (kind === "project") rest !== project?.path && openProject(rest);
     else if (kind === "route") (setFocus({ route: rest, component: "" }), setPage("structure"));
-    else if (kind === "issue") navigate("issues");
+    else if (kind === "issue") openIssue(rest);
     else if (kind === "component") {
       const c = components.state === "ready" ? components.components.find((x) => `${x.file}#${x.name}` === rest) : undefined;
       if (c?.usedIn[0]) (setFocus({ route: c.usedIn[0], component: rest }), setPage("structure"));
@@ -526,20 +533,22 @@ export function App() {
     );
 
   return (
+    <OpenTask value={openTask}>
     <div className="flex h-full gap-4 overflow-hidden p-3">
       {chooseApp}
+      <TaskNews load={tasks.load} />
       <Sidebar
         project={project && { name: project.name, detail: stack(project) }}
         recent={projects}
         onOpenProject={() => setOnboarding(2)}
         onSwitchProject={openProject}
         nav={nav}
-        active={page === "workflow-edit" ? "workflows" : page}
+        active={page === "workflow-edit" ? "workflows" : page === "fix" ? "issues" : page}
         onNavigate={navigate}
         user={user}
         onSettings={() => navigate("settings")}
-        running={running.map((r) => ({ ...r, onPress: () => navigate(r.page) }))}
-        status={project ? indexLine(index, now, refreshIndex) : undefined}
+        running={running.map((r) => ({ ...r, onPress: () => ("task" in r ? openTask(r.id) : navigate(r.page)) }))}
+        status={project ? indexLine(index, now, refreshIndex, project.framework !== "nextjs") : undefined}
         search={{ onPress: () => (setQuery(""), setPalette("all")), shortcut: shortcutLabel("search") }}
       />
       <Palette
@@ -574,13 +583,17 @@ export function App() {
             key={project.path}
             project={project}
             load={issues}
+            components={components.state === "ready" ? components.components : []}
+            focus={at.issue}
             onRetry={fetchIssues}
-            onIgnore={async (key, ignored) => {
-              await call("issues.ignore", { key, ignored });
+            onIgnore={async (key, ignored, reason) => {
+              await call("issues.ignore", { key, ignored, reason });
               await fetchIssues();
             }}
             onOpenArea={navigate}
           />
+        ) : project && page === "fix" && at.task ? (
+          <FixPage key={`${project.path}|${at.task}`} project={project} id={at.task} git={git} issues={issues.state === "ready" ? issues.issues : []} onBack={() => navigate("issues")} onChange={() => (fetchGit(true), fetchIssues(), refreshIndex())} />
         ) : project && page === "memory" ? (
           <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} focus={memoryFocus} onRetry={fetchMemory} onChange={(m) => (setMemory({ state: "ready", memory: m }), fetchIssues())} />
         ) : project && page === "database" ? (
@@ -596,7 +609,7 @@ export function App() {
             onDone={() => setPage("workflows")}
           />
         ) : project && page === "security" ? (
-          <SecurityPage key={project.path} project={project} issues={issues.state === "ready" ? issues.issues : []} onChange={fetchIssues} requested={pending === "scan" ? () => setPending(undefined) : undefined} />
+          <SecurityPage key={project.path} project={project} issues={issues.state === "ready" ? issues.issues : []} onChange={fetchIssues} onOpenIssue={openIssue} requested={pending === "scan" ? () => setPending(undefined) : undefined} />
         ) : project && page === "hosting" ? (
           <HostingPage key={project.path} project={project} requested={pending === "deploy" ? () => setPending(undefined) : undefined} />
         ) : project && page === "domains" ? (
@@ -616,7 +629,7 @@ export function App() {
         ) : project && page === "mcp" ? (
           <McpPage key={project.path} project={project} onNavigate={navigate} />
         ) : project && page === "overview" ? (
-          <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "decision") : undefined} onOpenIssues={() => navigate("issues")} onOpenMemory={(id) => (navigate("memory"), setMemoryFocus(id))} />
+          <OverviewPage key={project.path} project={project} index={index} git={git} issues={issues} decisions={memory.state === "ready" ? memory.memory.items.filter((i) => i.kind === "decision") : undefined} onOpenIssues={() => navigate("issues")} onOpenIssue={openIssue} onOpenMemory={(id) => (navigate("memory"), setMemoryFocus(id))} />
         ) : project && page === "components" ? (
           <ComponentsPage
             key={project.path}
@@ -650,5 +663,6 @@ export function App() {
         )}
       </main>
     </div>
+    </OpenTask>
   );
 }

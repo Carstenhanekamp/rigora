@@ -86,6 +86,9 @@ export async function leaksOutdated(root: string, bin = scannerPath("osv"), now 
   const times = await Promise.all([...files].map((f) => stat(join(root, ...f.split("/"))).then((s) => s.mtimeMs, () => 0)));
   return times.some((t) => t > run.ranAt! && t <= now); // a time in the future would scan forever
 }
+// Try again on one check (plan 0068): only that scanner.
+export const scanOne = (root: string, only: Scanner, exec?: Exec, find: (s: Scanner) => string | undefined = scannerPath) =>
+  scanSecurity(root, exec, Object.fromEntries(SCANNERS.map((s) => [s, s === only ? find(s) : undefined])));
 export const scanLeaks = (root: string, exec?: Exec, bin = scannerPath("osv")) => scanSecurity(root, exec, { semgrep: undefined, gitleaks: undefined, osv: bin });
 // After a merge: every scanner the user has run before, and no other. The leaks only when the lockfile rescan has not done them
 // yet, so its list of what was resolved stays.

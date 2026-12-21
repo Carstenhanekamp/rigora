@@ -1,21 +1,21 @@
-import { cachedRun, changedFiles, cloneRepo, createBranch, fetchedAt, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveNet, liveWeb, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, type Scanner, SCANNERS, secretOf, testKey } from "@rigora/adapters";
-import { addNote, buildIssues, fileOf, findApps, groupPackages, inboxKey, newMemoryFile, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
+import { cachedRun, changedFiles, cloneRepo, createBranch, fetchedAt, fetchRemote, GhMissing, ghRun, GIT_PERIODS, installScanner, liveNet, liveWeb, readBranchDiff, readCiLog, readCommitDiff, readCommitFiles, readGit, readGitOverview, type Scanner, SCANNERS, scannerPath, secretOf, testKey, updateFolder } from "@rigora/adapters";
+import { addNote, buildIssues, fileOf, findApps, groupKeys, groupPackages, inboxKey, newMemoryFile, noteOf, readConfig, readGitUser, readIgnored, readMemory, readProject, setIgnored, withIgnored, withLoad, writeJson, writeText } from "@rigora/core";
 import { cacheDir, ProjectIndex } from "@rigora/index";
 import { addEnvironment, applyStaging, deployToStaging, finishMove, markMoveStep, moveDns, planStaging, readHosting, readHosts, readMove, removeEnvironment, startMove, stopMove } from "@rigora/mcp";
 import { createDraft, listMedia, readBlog, readChoices, readMedia, readPost, readTemplates, saveAlt, savePost } from "@rigora/mcp";
 import { contentTargets, deleteRecord, duplicateRecord, findLive, linkLive, listMediaOf, readChoicesOf, readContent, readMediaOf, readRecord, readRecords, readSample, readVersions, restoreRecordVersion, saveRecord, uploadMedia } from "@rigora/mcp";
 import { deleteMedia, readLibrary, readMediaFile, readUsage, saveMediaAlt } from "@rigora/mcp";
-import { aiUsed, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
+import { aiUsed, isFindStale, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { addTask, checkTask, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, setRunOptions, shownTasks, startTask, syncPulls, taskFolder, stopTask } from "@rigora/mcp";
+import { addTask, answerPlan, askChange, checkMerged, checkTask, mergeTask, projectChecks, readLive, readPlaces, readPull, scanOne, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, setRunOptions, shownTasks, startTask, syncPulls, taskFolder, stopTask } from "@rigora/mcp";
 import { claudeState, connectClient, isStale, leaksOutdated, loginClaude, onScan, sourceName, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, writeCi, runChecksOnce, saveSteps, scanAgain, scanLeaks, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
-import { readFile } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { activityOf, begin, LONG, once, onActivity } from "./activity.ts";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
-import { securityNotices, taskNotice, watchNotices } from "./notices.ts";
-import { join } from "node:path";
+import { mergedNotice, securityNotices, taskNotice, watchNotices } from "./notices.ts";
+import { basename, join, resolve, sep } from "node:path";
 import { buildPreview, clean, clearPreviews, record } from "./preview/index.ts";
 
 // JSON-RPC 2.0 over stdio, one message per line. Notifications (no id) go out through `notify`.
@@ -40,6 +40,7 @@ function startIndex(path: string, notify: Notify) {
   const ready = () => {
     send({ state: "ready", summary: current!.summary() });
     if (index === current) void rescanLeaks(path, notify);
+    if (index === current && refreshed !== current) void refreshOld(path, (refreshed = current!), notify);
   };
   const failed = (error: Error) => send({ state: "error", message: error.message });
   let current: ProjectIndex | undefined;
@@ -54,6 +55,21 @@ function startIndex(path: string, notify: Notify) {
     ready();
     current!.watch(ready, failed);
   }, failed);
+}
+
+// Domain and page results older than a day are read again when the project opens (plan 0068), so no screen shows last month's answer
+// as today's. Only what the user already has: their own domains and a site that was crawled before.
+let refreshed: ProjectIndex | undefined;
+async function refreshOld(dir: string, at: ProjectIndex, notify: Notify) {
+  const domains = await readDomains(dir);
+  const site = await readFindability(dir);
+  const jobs = [
+    ...(domains.checks.length && isStale(domains) ? [once(dir, "domains.check", {}, () => refreshDomains(dir))] : []),
+    ...(site.report && isFindStale(site) ? [once(dir, "findability.check", { site: site.site }, () => refreshFindability(dir, at.structure().routes, liveWeb(), false, site.site))] : []),
+  ];
+  if (!jobs.length) return;
+  await Promise.allSettled(jobs); // offline: the old result stays, with its date
+  if (root === dir) notify("security.changed", {});
 }
 
 // After an update or a pull the known leaks are checked again (decision 0075); the file watcher brings every change of a lockfile here.
@@ -80,7 +96,8 @@ async function rescanLeaks(dir: string, notify: Notify) {
   }
 }
 
-// Asks GitHub about open pull requests of tasks, at most once a minute and only while the app shows tasks (plan 0050).
+// Asks GitHub about open pull requests of tasks once a minute while a project is open, for every screen, the menu bar and the notifications
+// (plan 0050, 0068). Without a task that has one, nothing is asked.
 // One at a time: a merge that reached the folder is followed by a scan, which can take minutes.
 let pulls = { root: "", at: 0 };
 const pulling = new Set<string>();
@@ -89,9 +106,32 @@ async function checkPulls(dir: string, notify: Notify) {
   pulls = { root: dir, at: Date.now() };
   pulling.add(dir);
   const ended = await syncPulls(dir, () => scanned(dir, notify, scanAgain)).finally(() => pulling.delete(dir));
-  if (root !== dir || !ended.length) return;
+  if (!ended.length) return;
   gh.clear();
-  for (const id of ended) notify("task.ended", { id });
+  const merged = (await readTasks(dir)).filter((t) => ended.includes(t.id) && t.merged);
+  if (root === dir) {
+    for (const id of ended) notify("task.ended", { id });
+    for (const t of merged) notify("notice", mergedNotice(t));
+  }
+  // One at a time: a scan can be part of it. Problems only a live site shows stay "after it is live".
+  for (const t of merged) await checkMerged(dir, t.id).catch(() => {});
+}
+let pullTimer: ReturnType<typeof setInterval> | undefined;
+function watchPulls(dir: string, notify: Notify) {
+  clearInterval(pullTimer);
+  const look = () => void checkPulls(dir, notify).catch(() => {});
+  look();
+  pullTimer = setInterval(look, 60_000);
+  pullTimer.unref(); // never keeps the sidecar alive
+}
+// Everything Issues and Checks are made from, read once for both.
+async function project(dir: string, ix: ProjectIndex) {
+  const components = ix.componentInfo();
+  const payload = ix.payloadIssues();
+  const git = await readGitOverview(dir, gh).catch(() => undefined); // issues from the index still show
+  const [domains, security, reports] = [await readDomains(dir), await readSecurity(dir), await readFindabilityReports(dir)];
+  const issues = groupKeys(groupPackages(withIgnored(buildIssues(components, git, domains.checks, security.runs.flatMap((r) => r.findings), reports, await readMemory(dir), await payload), await readIgnored(dir))));
+  return { git, domains, security, reports, issues };
 }
 
 // Meldingen (plan 0036): the UI says which of the costly checks to run; they follow the open project.
@@ -111,6 +151,18 @@ function restartNotices(notify: Notify) {
 export function closeIndex() {
   index?.close();
   index = undefined;
+}
+
+// Two lines before and after, at most 300 characters each.
+async function readLines(dir: string, file: string, line: number): Promise<{ from: number; lines: string[] } | null> {
+  if (!file || !Number.isInteger(line) || line < 1) return null;
+  const [base, path] = [await realpath(dir), await realpath(resolve(dir, file)).catch(() => "")];
+  // The keys and passwords of a project never go to the screen.
+  if (!path.startsWith(base + sep) || /^\.env/.test(basename(path)) || (await stat(path)).size > 2_000_000) return null;
+  const all = (await readFile(path, "utf8")).split(/\r?\n/);
+  if (line > all.length) return null;
+  const from = Math.max(1, line - 2);
+  return { from, lines: all.slice(from - 1, line + 2).map((l) => l.slice(0, 300)) };
 }
 
 // Inbox notes moved to AGENTS.md or ignored, per project, on this computer only. Each is kept with its
@@ -175,6 +227,7 @@ const methods: Record<string, Handler> = {
       });
       onScan((dir, s) => begin(dir, { id: `scan:${s}`, label: `${sourceName[s]} scan`, page: "security" }));
       restartNotices(notify);
+      watchPulls(project.path, notify);
       void pickUpTasks(project.path).catch(() => {}); // tasks sent before the app was closed (plan 0033)
     } // else a newer open won the race
     return project;
@@ -238,24 +291,23 @@ const methods: Record<string, Handler> = {
   },
   "issues.get": async () => {
     if (!root || !index) return null;
-    const components = index.componentInfo();
-    const payload = index.payloadIssues();
-    const overview = await readGitOverview(root, gh).catch(() => undefined); // issues from the index still show
-    const domains = (await readDomains(root)).checks;
-    const findings = (await readSecurity(root)).runs.flatMap((r) => r.findings);
-    const findability = await readFindabilityReports(root);
-    return groupPackages(withIgnored(buildIssues(components, overview, domains, findings, findability, await readMemory(root), await payload), await readIgnored(root)));
+    return (await project(root, index)).issues;
   },
+  // Checks (plan 0068): what Rigora could check and what it did.
+  "checks.get": async () => {
+    if (!root || !index) return null;
+    const [dir, indexedAt] = [root, index.indexedAt];
+    return projectChecks({ ...(await project(dir, index)), project: await readProject(dir), indexedAt });
+  },
+  // The lines around an issue, for its open row: only a text file inside the project.
+  "file.lines": async (params) => readLines(projectRoot(), String(params?.file ?? ""), Number(params?.line)),
   // Taken bij Claude (plan 0029, 0033): the app adds, starts Claude Code and stops; Claude reports through rigora_task.
-  "tasks.get": async (params, notify) => {
-    if (!root) return [];
-    if (params?.pulls !== false) void checkPulls(root, notify).catch(() => {});
-    return shownTasks(await readTasks(root));
-  },
+  "tasks.get": async () => (root ? shownTasks(await readTasks(root)) : []),
+  "tasks.merged": async () => (root ? (await readTasks(root)).filter((t) => t.merged).sort((a, b) => (b.mergedAt ?? b.updated) - (a.mergedAt ?? a.updated)) : []),
   "tasks.add": async (params) => {
     const dir = projectRoot();
     const issues = Array.isArray(params?.issues) ? params.issues.map(String) : [];
-    const task = await addTask(dir, params?.title, params?.prompt, issues, typeof params?.id === "string" ? params.id : undefined);
+    const task = await addTask(dir, params?.title, params?.prompt, issues, typeof params?.id === "string" ? params.id : undefined, params?.planFirst === true);
     void startTask(dir, task.id).catch(() => {}); // without Claude Code or Git the task waits, as before
     return task;
   },
@@ -264,6 +316,42 @@ const methods: Record<string, Handler> = {
     const task = await retryTask(dir, String(params?.id ?? ""));
     void startTask(dir, task.id).catch(() => {});
     return task;
+  },
+  // One task with everything about it, also a merged one that left the list (the Fix page).
+  "tasks.one": async (params) => (root ? ((await readTasks(root)).find((t) => t.id === params?.id) ?? null) : null),
+  "tasks.live": async () => (root ? readLive(root, await readTasks(root), gh) : {}),
+  // Ask for a change: Claude goes on in the same pull request (plan 0068).
+  "tasks.change": async (params) => {
+    const dir = projectRoot();
+    const task = await askChange(dir, String(params?.id ?? ""), params?.text);
+    void startTask(dir, task.id).catch(() => {});
+    return task;
+  },
+  // Build this, or Change the plan (decision 0103).
+  "tasks.plan": async (params) => {
+    const dir = projectRoot();
+    const task = await answerPlan(dir, String(params?.id ?? ""), { build: params?.build, change: params?.change });
+    void startTask(dir, task.id).catch(() => {});
+    return task;
+  },
+  "tasks.diff": async (params) => {
+    const dir = projectRoot();
+    const task = (await readTasks(dir)).find((t) => t.id === params?.id);
+    if (!task?.branch && !task?.merged) throw new Error("There is no work for this task yet");
+    const base = (await readGit(dir))?.defaultBranch ?? "main";
+    // After a merge the default branch holds the work too, so it is compared with the commit before it.
+    if (task.merged) return readBranchDiff(dir, `${task.merged}^1`, task.commit ?? task.merged);
+    return readBranchDiff(dir, `origin/${base}`, task.commit ?? task.branch!).catch(() => readBranchDiff(dir, base, task.commit ?? task.branch!));
+  },
+  "tasks.pull": async (params) => readPull(projectRoot(), String(params?.id ?? "")),
+  // Only from the button in the merge window (decision 0099).
+  "tasks.merge": async (params, notify) => {
+    const dir = projectRoot();
+    const result = await mergeTask(dir, String(params?.id ?? ""));
+    gh.clear();
+    pulls.at = 0;
+    void checkPulls(dir, notify).catch(() => {});
+    return result;
   },
   // Opnieuw controleren: Rigora's own checks again, without Claude (plan 0048).
   "tasks.check": async (params) => checkTask(projectRoot(), String(params?.id ?? "")),
@@ -279,7 +367,7 @@ const methods: Record<string, Handler> = {
   "issues.ignore": async (params) => {
     const keys = [params?.key ?? []].flat().map(String).filter(Boolean); // a package ignores all its leaks at once
     if (!root || !keys.length) throw new Error("No project or no issue key");
-    await setIgnored(root, keys, params?.ignored !== false);
+    await setIgnored(root, keys, params?.ignored !== false, typeof params?.reason === "string" ? params.reason : undefined);
     return true;
   },
   // Decisions are the Markdown files in .rigora/memory; the memory slice reads them in full.
@@ -298,6 +386,20 @@ const methods: Record<string, Handler> = {
     await fetchRemote(root);
     gh.clear();
     return true;
+  },
+  "git.places": async () => {
+    const dir = projectRoot();
+    const o = await readGitOverview(dir, gh);
+    return o ? ((await readPlaces(dir, o, gh)) ?? null) : null;
+  },
+  // Update folder (decision 0100): only from a click.
+  "git.update": async (_params, notify) => {
+    const dir = projectRoot();
+    const came = await updateFolder(dir, (await readGit(dir))?.defaultBranch ?? "main");
+    gh.clear();
+    pulls.at = 0;
+    void checkPulls(dir, notify).catch(() => {}); // the tasks that were waiting for this
+    return came;
   },
   "git.fetchedAt": async () => (root ? ((await fetchedAt(root)) ?? null) : null), // Verouderd after a failed Ophalen
   "user.get": async () => ({ name: await readGitUser() }),
@@ -325,6 +427,16 @@ const methods: Record<string, Handler> = {
     const dir = projectRoot();
     const id = await newMemoryFile(dir, params?.kind === "plan" ? "plan" : "decision", String(params?.title ?? ""));
     return { id, memory: await listed(dir) };
+  },
+  // Remember for next time (plan 0068): one rule under Notes in AGENTS.md, on the user's click.
+  "memory.remember": async (params) => {
+    const note = String(params?.text ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
+    if (!note) throw new Error("No text");
+    const file = join(projectRoot(), "AGENTS.md");
+    // Only a missing file is empty: one that cannot be read must not be replaced.
+    const text = await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? "" : Promise.reject(e)));
+    if (!text.includes(note)) await writeText(file, addNote(text, note));
+    return true;
   },
   // { action: "agents" } adds the note to AGENTS.md; "dismiss" only hides it here.
   "memory.inbox": async (params) => {
@@ -517,9 +629,19 @@ const methods: Record<string, Handler> = {
     const dir = projectRoot();
     return { ...(await readSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
   },
-  "security.scan": async (_params, notify) => {
+  // Install and scan (plan 0068): what is missing, then every scanner. One that cannot be installed does not stop the others.
+  "security.setup": async (_params, notify) => {
     const dir = projectRoot();
-    await scanned(dir, notify, scanSecurity);
+    const failed: string[] = [];
+    for (const s of SCANNERS) if (!scannerPath(s)) await installScanner(s).catch((e: Error) => failed.push(`${sourceName[s]}: ${e.message}`));
+    if (failed.length < SCANNERS.length) await scanned(dir, notify, scanSecurity);
+    if (failed.length) throw new Error(`Could not install ${failed.join("; ")}`);
+    return { ...(await readSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
+  },
+  "security.scan": async (params, notify) => {
+    const dir = projectRoot();
+    const only = SCANNERS.find((s) => s === params?.scanner);
+    await scanned(dir, notify, only ? (d) => scanOne(d, only) : scanSecurity);
     return { ...(await readSecurity(dir)), ignored: (await readIgnored(dir)).map((i) => i.key) };
   },
   "notices.set": async (params, notify) => {

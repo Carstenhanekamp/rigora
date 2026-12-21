@@ -186,6 +186,21 @@ const methods: Record<string, Handler> = {
   // Opnieuw indexeren: a new index and new file watchers, and nothing else of the open project starts over.
   "index.refresh": async (_params, notify) => (startIndex(projectRoot(), notify), true),
   "structure.get": async () => index?.structure() ?? null,
+  // Plan 0067. `{ route, target }`: the paths between a page and a collection or API route, with the page's gaps;
+  // `{ collection }` (a slug or an API route path): every page and API route that reaches it.
+  "structure.paths": async (params) => {
+    if (!index) return null;
+    if (params?.collection !== undefined) return index.paths({ collection: String(params.collection) });
+    return index.paths({ route: String(params?.route ?? ""), target: String(params?.target ?? "") });
+  },
+  // The edges and third column of a route's graph, and what the index cannot follow on it (Not traced).
+  "structure.graph": async (params) => {
+    if (!index) return null;
+    const route = String(params?.route ?? "");
+    return { ...index.graph(route), gaps: index.gaps(route) };
+  },
+  // Plan 0067, part B: the map of the whole app (sections, API routes, collections and the lines between them).
+  "structure.map": async () => index?.map() ?? null,
   "structure.changed": async () => (root ? changedFiles(root, (await readGitOverview(root, gh).catch(() => undefined))?.defaultBranch ?? "main") : []),
   "components.get": async () => index?.componentInfo() ?? null,
   "preview.build": async (params) => {

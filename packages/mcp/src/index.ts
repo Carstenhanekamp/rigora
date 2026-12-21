@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
 import { API_KEYS, keyName, liveWeb, readCiLog, readGitOverview, readKeychain } from "@rigora/adapters";
-import { buildIssues, findApps, groupPackages, logDecision, readIgnored, readMemory, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
+import { buildIssues, findApps, formatGap, formatMapSection, formatPath, groupPackages, logDecision, readIgnored, readMemory, readProject, withIgnored, writeJson, type Project } from "@rigora/core";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -21,7 +21,7 @@ import { formatTask, formatTasks, readTasks, reportTask, taskPrompt } from "./ta
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
 import { bingLine, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability } from "./findability.ts";
 import { cacheDir, ProjectIndex, readPreviews } from "@rigora/index";
-import type { Ci, CiLog, ComponentInfo, GitOverview, IndexSummary, Issue, IssueArea, PreviewStatus, Structure, Who } from "@rigora/protocol";
+import type { Ci, CiLog, ComponentInfo, DataPath, GitOverview, IndexSummary, Issue, IssueArea, PathEdge, PathGap, PreviewStatus, Structure, StructureMap, Who } from "@rigora/protocol";
 import { z } from "zod";
 
 const frameworkLabel = { nextjs: "Next.js", unknown: "Unknown framework" } as const;
@@ -37,10 +37,14 @@ export function formatProjectInfo(p: Project, i: IndexSummary): string {
 }
 
 const PAGE = 50;
+const GAPS = 5; // Not traced lines in one answer (AGENTS.md section 7: short answers)
+// What Rigora cannot follow, at most GAPS lines, then how many more.
+export const gapLines = (gaps: PathGap[]) => [...gaps.slice(0, GAPS).map(formatGap), ...(gaps.length > GAPS ? [`and ${gaps.length - GAPS} more not traced`] : [])];
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-// Without a route: counts and the routes, PAGE at a time. With a route: what it uses or what uses it.
-export function formatStructure(s: Structure, route?: string, cursor = 0): string {
+// Without a route: counts and the routes, PAGE at a time. With a route: what it uses or what uses it, then what
+// Rigora cannot follow on it (plan 0067), only when there is something.
+export function formatStructure(s: Structure, route?: string, cursor = 0, gaps: PathGap[] = []): string {
   const name = (key: string) => {
     const [file, component] = key.split("#");
     return `${component} (${file})`;
@@ -56,11 +60,11 @@ export function formatStructure(s: Structure, route?: string, cursor = 0): strin
     if (globals) counts.push(plural(globals, "global"));
     return [counts.join(" · "), ...lines, ...more].join("\n");
   }
-  const r = s.routes.find((x) => x.path === route && x.kind === "page") ?? s.routes.find((x) => x.path === route);
+  const r = s.routes.find((x) => x.path === route && x.kind === "page") ?? s.routes.find((x) => x.path === route && x.kind === "api");
   if (!r) throw new Error(`No route ${route}. Call without a route for the list.`);
   if (r.kind === "api") {
     const callers = s.components.filter((c) => c.apis.includes(r.path)).map((c) => name(`${c.file}#${c.name}`));
-    return [`${r.path} · api · ${(r.methods ?? []).join(" ")}`, `Collections: ${r.collections.join(", ") || "none"}`, `Fetched by: ${callers.join(", ") || "none"}`].join("\n");
+    return [`${r.path} · api · ${(r.methods ?? []).join(" ")}`, `Collections: ${r.collections.join(", ") || "none"}`, `Fetched by: ${callers.join(", ") || "none"}`, ...gapLines(gaps)].join("\n");
   }
   const apis = r.apis.map((path) => {
     const api = s.routes.find((x) => x.path === path && x.kind === "api");
@@ -72,7 +76,46 @@ export function formatStructure(s: Structure, route?: string, cursor = 0): strin
     `Components: ${r.components.map(name).join(", ") || "none"}`,
     `API: ${apis.join(", ") || "none"}`,
     `Collections: ${r.collections.join(", ") || "none"}`,
+    ...gapLines(gaps),
   ].join("\n");
+}
+
+// Plan 0067: the paths from a route to a collection or API route, one line each (at most 6, the index's limit).
+// No path: one line saying so, then what Rigora cannot follow on the route.
+export function formatPaths(found: { paths: DataPath[]; more: boolean; gaps: PathGap[] }, route: string, to: string, lines = false): string {
+  if (!found.paths.length) return [`No path from ${route} to ${to}.`, ...gapLines(found.gaps)].join("\n");
+  return [...found.paths.map((p) => formatPath(p, { lines })), ...(found.more ? ["More paths exist."] : [])].join("\n");
+}
+
+// Plan 0067: the pages and API routes that reach a collection or API route, each with its shortest path, PAGE at a time.
+export function formatUsedBy(upstream: { route: string; path: DataPath }[], target: string, cursor = 0, lines = false): string {
+  if (!upstream.length) return `No page or API route reaches ${target}.`;
+  const more = cursor + PAGE < upstream.length ? [`More: cursor ${cursor + PAGE}`] : [];
+  return [`${target} · reached from ${plural(upstream.length, "route")}`, ...upstream.slice(cursor, cursor + PAGE).map((u) => formatPath(u.path, { lines })), ...more].join("\n");
+}
+
+// Plan 0067, part B: the map. One line per section (`formatMapSection`, as the app), then each API route's lines
+// (`/api/orders → orders`); sections and API routes PAGE at a time.
+export function formatMap(m: StructureMap, cursor = 0): string {
+  const name = (key: string) => key.slice(key.indexOf(":") + 1);
+  // Per API route: what the handlers pages call reach, then what only handlers no page calls reach.
+  const targets = (edges: PathEdge[], from: string) => new Set(edges.filter((e) => e.from === from).map((e) => e.to));
+  const owned = m.sections.flatMap((s) => s.edges);
+  const apis = [...new Set(m.edges.filter((e) => e.from.startsWith("api:")).map((e) => e.from))].map((from) => {
+    const ownedTo = targets(owned, from);
+    const free = [...targets(m.free.flatMap((g) => g.edges), from)].filter((t) => !ownedTo.has(t));
+    const called = [...targets(m.edges, from)].filter((t) => !free.includes(t));
+    const list = (keys: Iterable<string>) => [...keys].map(name).join(", ");
+    if (!owned.some((e) => e.to === from)) return `${name(from)} (no page calls it) → ${list([...called, ...free])}`;
+    const parts = [...(called.length ? [`${name(from)} → ${list(called)}`] : [name(from)]), ...(free.length ? [`handlers no page calls → ${list(free)}`] : [])];
+    return parts.join("; ");
+  });
+  const items = [...m.sections.map((s) => ({ api: false, line: formatMapSection(s) })), ...apis.map((line) => ({ api: true, line }))];
+  const page = items.slice(cursor, cursor + PAGE);
+  const first = page.findIndex((i) => i.api);
+  const lines = page.flatMap((i, n) => (n === first ? ["API routes:", i.line] : [i.line]));
+  const more = cursor + PAGE < items.length ? [`More: cursor ${cursor + PAGE}`] : [];
+  return [[plural(m.sections.length, "section"), plural(m.apis.length, "API route"), plural(m.collections.length, "collection")].join(" · "), ...lines, ...more].join("\n");
 }
 
 // Reads the project and brings its cached index up to date. No watcher here: each call updates from the cache.
@@ -250,16 +293,32 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_get_structure",
     {
       description:
-        "Structure of a Next.js app: without a route, the counts and the list of page and API routes; with a route, its layouts, the components it renders, the API routes and Payload collections it reaches (for an API route: its collections and which components fetch it).",
+        "Structure of a Next.js app: without a route, the counts and the list of page and API routes; with a route, its layouts, the components it renders, the API routes and Payload collections it reaches (for an API route: its collections and which components fetch it), and what Rigora cannot trace. With route and to: how data flows from the page to a collection or API route, hop by hop (→ a hop, ⇢ browser to server). With collection alone: every page and API route that reaches it. With map alone: the whole app as sections (pages by first URL segment), one line each with the API routes and collections it reaches, then each API route's lines.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         route: z.string().optional().describe('Route path, for example "/products/[slug]" or "/api/orders"'),
-        cursor: z.number().int().min(0).optional().describe("Where the route list continues, from a previous answer"),
+        to: z.string().optional().describe('With route: a collection slug or API route, for example "orders" or "/api/orders"; gives the data paths'),
+        collection: z.string().optional().describe("Without route: a collection slug or API route; gives the pages and API routes that reach it"),
+        lines: z.boolean().optional().describe("Only with to or collection: file:line after each hop"),
+        map: z.boolean().optional().describe("Alone: the map of the whole app, one line per section"),
+        cursor: z.number().int().min(0).optional().describe("Where the route list, the collection list or the map continues, from a previous answer"),
       },
     },
-    async ({ path, route, cursor }) => {
+    async ({ path, route, to, collection, lines, map, cursor }) => {
       try {
-        return text(await withIndex(cwd, path, (_project, index) => formatStructure(index.structure(), route, cursor)));
+        if (map && (route || collection)) throw new Error("Give map alone, without route or collection.");
+        if (to && !route) throw new Error("to needs a route.");
+        if (collection && route) throw new Error("Give collection alone, or route with to.");
+        return text(
+          await withIndex(cwd, path, (_project, index) => {
+            if (map) return formatMap(index.map(), cursor);
+            if (collection) return formatUsedBy(index.paths({ collection }).upstream, collection, cursor, lines);
+            const s = index.structure();
+            if (!route) return formatStructure(s, undefined, cursor);
+            if (!s.routes.some((r) => r.path === route && r.kind !== "layout")) throw new Error(`No route ${route}. Call without a route for the list.`);
+            return to ? formatPaths(index.paths({ route, target: to }), route, to, lines) : formatStructure(s, route, cursor, index.gaps(route));
+          }),
+        );
       } catch (error) {
         return failure(error);
       }

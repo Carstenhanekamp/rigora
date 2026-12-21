@@ -42,10 +42,36 @@ fn folder(root: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+// `vscode://file<path>:<line>` for macOS's `open`: each path segment percent-encoded (spaces, `#`, `%`, `?`,
+// non-ASCII as UTF-8 bytes), the `/` between them kept.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn vscode_url(path: &str, line: u32) -> String {
+    let mut url = String::from("vscode://file");
+    for b in path.bytes() {
+        if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
+            url.push(b as char);
+        } else {
+            url.push_str(&format!("%{b:02X}"));
+        }
+    }
+    url.push_str(&format!(":{line}"));
+    url
+}
+
+// `<path>:<line>` for `code -g`.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn at_line(path: &Path, line: u32) -> std::ffi::OsString {
+    let mut arg = path.as_os_str().to_os_string();
+    arg.push(format!(":{line}"));
+    arg
+}
+
+// `line` (1-based, plan 0067) opens the file at that line in VS Code; other editors open the file without it.
 #[tauri::command]
-pub async fn open_in_editor(root: String, file: String) -> Result<(), String> {
+pub async fn open_in_editor(root: String, file: String, line: Option<u32>) -> Result<(), String> {
     let is_folder = file.is_empty();
     let path = if is_folder { folder(&root)? } else { resolve(&root, &file)? };
+    let line = line.filter(|&l| l > 0 && !is_folder);
     // canonicalize gives `\\?\C:\...` on Windows, which editors do not all accept.
     #[cfg(target_os = "windows")]
     let path = {
@@ -57,14 +83,27 @@ pub async fn open_in_editor(root: String, file: String) -> Result<(), String> {
         })
     };
     let p = path.as_os_str();
-    // A folder has no text-editor fallback: without VS Code it is shown in the file manager.
+    // A folder has no text-editor fallback: without VS Code it is shown in the file manager. At a line: VS Code's
+    // URL handler; when `open` fails (no VS Code), as before without the line.
     #[cfg(target_os = "macos")]
-    let opened = run("open", &["-b".as_ref(), "com.microsoft.VSCode".as_ref(), p], true) || (!is_folder && run("open", &["-t".as_ref(), p], true));
+    let opened = line.is_some_and(|l| run("open", &[vscode_url(&path.to_string_lossy(), l).as_ref()], true))
+        || run("open", &["-b".as_ref(), "com.microsoft.VSCode".as_ref(), p], true)
+        || (!is_folder && run("open", &["-t".as_ref(), p], true));
     // -g is for file:line; a folder is opened as it is.
     #[cfg(target_os = "windows")]
-    let opened = if is_folder { run("code.cmd", &[p], true) } else { run("code.cmd", &["-g".as_ref(), p], true) || run("notepad.exe", &[p], false) };
+    let opened = if is_folder {
+        run("code.cmd", &[p], true)
+    } else {
+        let target = line.map_or_else(|| p.to_os_string(), |l| at_line(&path, l));
+        run("code.cmd", &["-g".as_ref(), target.as_os_str()], true) || run("notepad.exe", &[p], false)
+    };
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let opened = if is_folder { run("code", &[p], true) } else { run("code", &["-g".as_ref(), p], true) };
+    let opened = if is_folder {
+        run("code", &[p], true)
+    } else {
+        let target = line.map_or_else(|| p.to_os_string(), |l| at_line(&path, l));
+        run("code", &["-g".as_ref(), target.as_os_str()], true)
+    };
     if opened {
         return Ok(());
     }
@@ -73,7 +112,8 @@ pub async fn open_in_editor(root: String, file: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{folder, resolve};
+    use super::{at_line, folder, resolve, vscode_url};
+    use std::path::Path;
 
     #[test]
     fn refuses_paths_outside_the_project() {
@@ -92,6 +132,19 @@ mod tests {
         assert!(folder(root).is_ok());
         assert!(folder(&format!("{root}/Cargo.toml")).is_err());
         assert!(folder(&format!("{root}/missing")).is_err());
+    }
+
+    #[test]
+    fn encodes_each_segment_of_a_vscode_link() {
+        assert_eq!(vscode_url("/Users/me/shop/app/page.tsx", 12), "vscode://file/Users/me/shop/app/page.tsx:12");
+        assert_eq!(vscode_url("/Users/me/my shop/app/(shop)/[slug]/page.tsx", 3), "vscode://file/Users/me/my%20shop/app/%28shop%29/%5Bslug%5D/page.tsx:3");
+        assert_eq!(vscode_url("/a/#1/50%/what?.ts", 1), "vscode://file/a/%231/50%25/what%3F.ts:1");
+        assert_eq!(vscode_url("/Users/zoë/café.ts", 7), "vscode://file/Users/zo%C3%AB/caf%C3%A9.ts:7");
+    }
+
+    #[test]
+    fn adds_the_line_for_code_g() {
+        assert_eq!(at_line(Path::new("/p/app/page.tsx"), 9), "/p/app/page.tsx:9");
     }
 }
 

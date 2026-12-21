@@ -1,11 +1,11 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { join } from "node:path";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
 import type { ComponentInfo, GitOverview } from "@rigora/protocol";
-import { createMcpServer, formatCiLog, formatComponents, formatGit, formatIssues } from "./index.ts";
+import { createMcpServer, formatCiLog, formatComponents, formatGit, formatIssues, formatMap, formatUsedBy, gapLines } from "./index.ts";
 
 const fixtures = join(import.meta.dirname, "..", "..", "..", "fixtures");
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-mcp-"));
@@ -60,13 +60,114 @@ it("answers rigora_get_structure for one route", async () => {
       "Layouts: app/layout.tsx",
       "Components: ProductCard (components/ProductCard.tsx), Nav (components/Nav.tsx)",
       "API: /api/orders (GET POST) → orders",
-      "Collections: products, orders",
+      "Collections: products",
     ].join("\n"),
   );
   const api = await call({ path: "example-shop", route: "/api/orders" }, "rigora_get_structure");
   expect(api.content[0].text).toBe(["/api/orders · api · GET POST", "Collections: orders", "Fetched by: ProductCard (components/ProductCard.tsx)"].join("\n"));
   const missing = await call({ path: "example-shop", route: "/nope" }, "rigora_get_structure");
   expect(missing.isError).toBe(true);
+});
+
+it("answers rigora_get_structure with data paths (plan 0067)", async () => {
+  const get = async (args: Record<string, unknown>) => (await call(args, "rigora_get_structure")).content[0].text;
+  expect(await get({ path: "example-shop", route: "/products/[slug]", to: "/api/orders" })).toBe("/products/[slug] → ProductCard (client) ⇢ /api/orders");
+  expect(await get({ path: "example-shop", route: "/products/[slug]", to: "products", lines: true })).toBe("/products/[slug] → getProduct app/(shop)/products/[slug]/page.tsx:2 → products lib/shop.ts:6");
+  expect(await get({ path: "example-shop", route: "/products/[slug]", to: "orders" })).toBe("No path from /products/[slug] to orders.");
+  expect(await get({ path: "data-paths", route: "/shop", to: "subscribers" })).toBe("/shop → Subscribe (client) ⇢ subscribe → subscribers");
+  expect(await get({ path: "data-paths", route: "/shop", to: "carts" })).toBe("/shop → CartBadge (client) → countCart (runs in the browser) → carts");
+  expect(await get({ path: "data-paths", route: "/blog", to: "posts", lines: true })).toBe(
+    [
+      "/blog → PostList app/blog/page.tsx:1 → getPosts components/PostList.tsx:1 → posts lib/posts.ts:4",
+      "/blog → PostLikes (client) app/blog/page.tsx:2 ⇢ /api/posts/[id] components/PostLikes.tsx:4 → getPost app/api/posts/[id]/route.ts:1 → posts lib/posts.ts:8",
+    ].join("\n"),
+  );
+  const many = (await get({ path: "data-paths", route: "/many", to: "products" })).split("\n");
+  expect([many.length, many[0], many[6]]).toEqual([7, "/many → getProducts → products", "More paths exist."]);
+  expect(await get({ path: "data-paths", route: "/deep", to: "logs" })).toBe(["No path from /deep to logs.", "Not traced: L5 (components/deep/L5.tsx), components/deep/L4.tsx:1"].join("\n"));
+});
+
+it("answers rigora_get_structure with where a collection is used and what is not traced", async () => {
+  const get = async (args: Record<string, unknown>) => (await call(args, "rigora_get_structure")).content[0].text;
+  expect(await get({ path: "data-paths", collection: "posts" })).toBe(
+    ["posts · reached from 3 routes", "/api/posts/[id] → getPost → posts", "/api/search → getPosts → posts", "/blog → PostList → getPosts → posts"].join("\n"),
+  );
+  expect((await get({ path: "data-paths", collection: "posts", lines: true })).split("\n")[3]).toBe("/blog → PostList app/blog/page.tsx:1 → getPosts components/PostList.tsx:1 → posts lib/posts.ts:4");
+  expect(await get({ path: "data-paths", collection: "/api/orders" })).toBe(["/api/orders · reached from 1 route", "/shop → OrderButton (client) ⇢ /api/orders"].join("\n"));
+  expect(await get({ path: "example-shop", collection: "nope" })).toBe("No page or API route reaches nope.");
+  expect((await get({ path: "data-paths", route: "/shop" })).split("\n").slice(5)).toEqual([
+    "Not traced: /api/* matches /api/orders, /api/search, components/Lookup.tsx:4",
+    "Not traced: url, components/Lookup.tsx:6",
+    "Not traced: https://example.com/feed, components/Lookup.tsx:7",
+  ]);
+  expect((await get({ path: "data-paths", route: "/blog" })).split("\n").at(-1)).toBe("Not traced: getPosts in lib/posts.ts, lib/featured.ts:1");
+  expect((await call({ path: "data-paths", to: "posts" }, "rigora_get_structure")).isError).toBe(true);
+  expect((await call({ path: "data-paths", route: "/blog", collection: "posts" }, "rigora_get_structure")).isError).toBe(true);
+  expect((await call({ path: "data-paths", route: "/nope", to: "posts" }, "rigora_get_structure")).isError).toBe(true);
+});
+
+it("answers rigora_get_structure with the map (plan 0067, part B)", async () => {
+  const get = async (args: Record<string, unknown>) => (await call(args, "rigora_get_structure")).content[0].text;
+  expect(await get({ path: "data-paths", map: true })).toBe(
+    [
+      "5 sections · 5 API routes · 9 collections",
+      "/ (1 page) · no data",
+      "/blog (1 page) · API routes: /api/posts/[id] · collections: posts",
+      "/deep (1 page) · collections: cycles, metrics",
+      "/many (1 page) · collections: products",
+      "/shop (1 page) · API routes: /api/[...slug], /api/orders · collections: carts, feedback, orders, subscribers, tags",
+      "API routes:",
+      "/api/[...slug] → tags",
+      "/api/orders → orders; handlers no page calls → products",
+      "/api/posts/[id] → posts",
+      "/api/search (no page calls it) → posts",
+    ].join("\n"),
+  );
+  expect(await get({ path: "example-shop", map: true })).toBe(
+    ["3 sections · 1 API route · 3 collections", "/ (1 page) · no data", "/docs (1 page) · no data", "/products (1 page) · API routes: /api/orders · collections: products", "API routes:", "/api/orders; handlers no page calls → orders"].join("\n"),
+  );
+  expect((await call({ path: "data-paths", map: true, route: "/shop" }, "rigora_get_structure")).isError).toBe(true);
+  expect((await call({ path: "data-paths", map: true, collection: "posts" }, "rigora_get_structure")).isError).toBe(true);
+});
+
+it("pages the map's sections and API routes together, 50 at a time", () => {
+  const label = (i: number) => `/s${String(i).padStart(2, "0")}`;
+  const sections = Array.from({ length: 49 }, (_, i) => ({ key: `sec:${label(i)}`, label: label(i), pages: ["/a", "/b"], edges: [], reaches: { apis: i ? [] : ["/api/x"], collections: i ? [] : ["xs", "ys"] } }));
+  const edges = [
+    { from: "api:/api/x", to: "api:/api/y", crosses: false },
+    { from: "api:/api/x", to: "col:xs", crosses: false },
+    { from: "api:/api/y", to: "col:ys", crosses: false },
+    { from: "sec:/s00", to: "api:/api/x", crosses: false },
+  ];
+  const map = { sections: sections.map((s, i) => (i ? s : { ...s, edges })), apis: ["/api/x", "/api/y"], collections: ["xs", "ys"], edges, free: [] };
+  const first = formatMap(map).split("\n");
+  expect([first.length, first[0], first[1], ...first.slice(-3)]).toEqual([53, "49 sections · 2 API routes · 2 collections", "/s00 (2 pages) · API routes: /api/x · collections: xs, ys", "API routes:", "/api/x → /api/y, xs", "More: cursor 50"]);
+  expect(formatMap(map, 50).split("\n").slice(1)).toEqual(["API routes:", "/api/y → ys"]);
+});
+
+it("keeps Not traced to five lines", () => {
+  const gaps = Array.from({ length: 7 }, (_, i) => ({ kind: "fetch-url" as const, file: "a.ts", line: i + 1, detail: `u${i}` }));
+  expect(gapLines(gaps)).toEqual([...[0, 1, 2, 3, 4].map((i) => `Not traced: u${i}, a.ts:${i + 1}`), "and 2 more not traced"]);
+  expect(gapLines(gaps.slice(0, 5))).toHaveLength(5);
+});
+
+it("answers a path that is only a layout as no route", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rigora-layout-"));
+  mkdirSync(join(dir, "app", "admin"), { recursive: true });
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "layout-only", dependencies: { next: "15.0.0" } }));
+  writeFileSync(join(dir, "app", "layout.tsx"), "export default function Root({ children }) { return <html><body>{children}</body></html>; }\n");
+  writeFileSync(join(dir, "app", "page.tsx"), "export default function Home() { return <main />; }\n");
+  writeFileSync(join(dir, "app", "admin", "layout.tsx"), "export default function Admin({ children }) { return <div>{children}</div>; }\n");
+  const answer = await call({ path: dir, route: "/admin" }, "rigora_get_structure");
+  expect([answer.isError, answer.content[0].text]).toEqual([true, "No route /admin. Call without a route for the list."]);
+  expect((await call({ path: dir, route: "/" }, "rigora_get_structure")).isError).toBeFalsy();
+});
+
+it("pages the routes that reach a collection, 50 at a time", () => {
+  const upstream = Array.from({ length: 51 }, (_, i) => ({ route: `/p${i}`, path: { route: `/p${i}`, target: "posts", hops: [{ kind: "collection" as const, to: "posts", name: "posts", file: "f.ts", line: 1, side: "server" as const }] } }));
+  const first = formatUsedBy(upstream, "posts").split("\n");
+  expect([first.length, first[0], first[1], first.at(-1)]).toEqual([52, "posts · reached from 51 routes", "/p0 → posts", "More: cursor 50"]);
+  expect(formatUsedBy(upstream, "posts", 50).split("\n")).toEqual(["posts · reached from 51 routes", "/p50 → posts"]);
 });
 
 it("answers rigora_list_components with the list, the duplicates and one component", async () => {

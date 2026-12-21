@@ -1,5 +1,5 @@
-import type { BlockType, Collection, Component, Field, IndexedFile, PreviewProps, Route } from "@rigora/protocol";
-import { Node, Project, SyntaxKind, type JsxOpeningElement, type ObjectLiteralExpression, type ParameterDeclaration, type SourceFile, type TypeNode } from "ts-morph";
+import type { BlockType, Collection, Component, ExportData, Field, IndexedFile, PreviewProps, Route } from "@rigora/protocol";
+import { Node, Project, SyntaxKind, type ExportDeclaration, type ImportDeclaration, type JsxOpeningElement, type ObjectLiteralExpression, type ParameterDeclaration, type SourceFile, type TypeNode } from "ts-morph";
 
 // Syntax only: no type checker, no other files. One in-memory project is reused per process.
 const project = new Project({ useInMemoryFileSystem: true, compilerOptions: { allowJs: true, jsx: 4 /* preserve */ } });
@@ -8,19 +8,29 @@ export function parseFile(path: string, text: string): IndexedFile {
   const sf = project.createSourceFile(path, text, { overwrite: true });
   try {
     const exports = exportsOf(sf);
+    const calls = fetchCallsOf(sf);
+    const actions = actionsOf(sf, exports);
+    const reexports = reexportsOf(sf);
+    const where = whereOf(sf, calls);
     return {
       path,
-      imports: sf.getImportDeclarations().map((d) => d.getModuleSpecifierValue()),
+      imports: modules(sf).map((d) => d.getModuleSpecifierValue()!),
       exports,
       components: componentsOf(sf, path, exports),
       collections: collectionsOf(sf, path),
-      fetches: fetchesOf(sf),
+      fetches: fetchesOf(calls),
       collectionRefs: collectionRefsOf(sf),
-      client: /^["']use client["']/.test(sf.getStatements()[0]?.getText() ?? ""),
+      client: directive(sf.getStatements()[0], "use client"),
       named: namedImportsOf(sf),
-      byExport: byExportOf(sf, exports),
+      byExport: byExportOf(sf, exports, where),
       uses: usesOf(sf),
       ...blockTypesOf(sf),
+      where,
+      requests: calls.flatMap(({ url, method, line }) => (url ? [{ url, method, line }] : [])),
+      gaps: calls.flatMap(({ url, line, text }) => (url ? [] : [{ kind: "fetch-url" as const, line, detail: text }])),
+      ...(directive(sf.getStatements()[0], "use server") ? { server: true } : {}),
+      ...(actions.length ? { actions } : {}),
+      ...(reexports.length ? { reexports } : {}),
     };
   } finally {
     project.removeSourceFile(sf);
@@ -346,41 +356,118 @@ export function arrayProp(obj: ObjectLiteralExpression, key: string): Node[] {
 const literal = (node: Node | undefined) =>
   Node.isStringLiteral(node) || Node.isNoSubstitutionTemplateLiteral(node) ? node.getLiteralValue() : undefined;
 
-// shortcut: literal URLs only; fetch(`/api/x/${id}`) and URLs in variables are not followed yet.
-function fetchesOf(node: Node): string[] {
-  const urls = node
+const directive = (s: Node | undefined, text: string) => Node.isExpressionStatement(s) && literal(s.getExpression()) === text;
+
+// Imports and re-exports with a module specifier, in source order: a barrel's `export * from` is an import too.
+const modules = (sf: SourceFile) => sf.getStatements().filter((s) => Node.isImportDeclaration(s) || (Node.isExportDeclaration(s) && s.getModuleSpecifier())) as (ImportDeclaration | ExportDeclaration)[];
+
+type Call = { url?: string; method: string; line: number; text: string };
+
+// fetch calls with their method (default GET). A template keeps its static parts and turns each `${…}` into the
+// segment `*`; a URL with no static part, or not a string at all, has no url.
+function fetchCallsOf(node: Node): Call[] {
+  return node
     .getDescendantsOfKind(SyntaxKind.CallExpression)
     .filter((c) => c.getExpression().getText() === "fetch")
-    .map((c) => literal(c.getArguments()[0]))
-    .filter((url): url is string => url?.startsWith("/api/") ?? false);
-  return [...new Set(urls)];
+    .map((c) => {
+      const [arg, init] = c.getArguments();
+      const m = Node.isObjectLiteralExpression(init) ? init.getProperty("method") : undefined;
+      const method = Node.isPropertyAssignment(m) ? literal(m.getInitializer())?.toUpperCase() : undefined;
+      return { url: urlOf(arg), method: method ?? "GET", line: c.getStartLineNumber(), text: (arg?.getText() ?? "").replace(/\s+/g, " ").slice(0, 60) };
+    });
+}
+
+function urlOf(node: Node | undefined): string | undefined {
+  const raw = urlText(node, 0);
+  if (raw === undefined) return undefined;
+  const cut = raw.search(/[?#]/);
+  const [path, rest] = cut < 0 ? [raw, ""] : [raw.slice(0, cut), raw.slice(cut)];
+  if (!/[^*/]/.test(path)) return undefined; // fully variable
+  // `${origin}/api/x`: the origin is this app's own.
+  return path.split("/").map((s) => (s.includes("*") ? "*" : s)).join("/").replace(/^\*(?=\/api(\/|$))/, "") + rest;
+}
+
+// "a", `a${b}c`, "a" + b; an unreadable part is `*`, all unreadable is undefined.
+function urlText(node: Node | undefined, depth: number): string | undefined {
+  if (!node || depth > 5) return undefined;
+  if (literal(node) !== undefined) return literal(node);
+  if (Node.isParenthesizedExpression(node)) return urlText(node.getExpression(), depth + 1);
+  if (Node.isTemplateExpression(node)) return node.getHead().getLiteralText() + node.getTemplateSpans().map((s) => "*" + s.getLiteral().getLiteralText()).join("");
+  if (Node.isBinaryExpression(node) && node.getOperatorToken().getKind() === SyntaxKind.PlusToken) {
+    const [a, b] = [urlText(node.getLeft(), depth + 1), urlText(node.getRight(), depth + 1)];
+    return a === undefined && b === undefined ? undefined : (a ?? "*") + (b ?? "*");
+  }
+  return undefined;
+}
+
+// The URLs under /api, for readers from before plan 0067.
+const fetchesOf = (calls: Call[]) => [...new Set(calls.flatMap((c) => (c.url?.startsWith("/api/") ? [c.url] : [])))];
+
+// The first line of each import, fetch and collection reference, so a hop can open its file at the right line.
+function whereOf(sf: SourceFile, calls: Call[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  const add = (key: string, line: number) => (out[key] ??= line);
+  for (const d of modules(sf)) add(`import:${d.getModuleSpecifierValue()}`, d.getStartLineNumber());
+  for (const c of calls) if (c.url) add(`fetch:${c.method} ${c.url}`, c.line);
+  for (const [slug, line] of collectionRefLines(sf)) add(`collection:${slug}`, line);
+  return out;
+}
+
+// `export { X as Y } from "./X"`, `export * from "./X"` and `export * as ns from "./X"`.
+function reexportsOf(sf: SourceFile): NonNullable<IndexedFile["reexports"]> {
+  return sf.getExportDeclarations().flatMap((d) => {
+    const from = d.getModuleSpecifierValue();
+    if (!from) return [];
+    const named = d.getNamedExports();
+    if (!named.length) return [{ from, name: "*", as: d.getNamespaceExport()?.getName() ?? "*" }];
+    return named.map((e) => ({ from, name: e.getNameNode().getText(), as: (e.getAliasNode() ?? e.getNameNode()).getText() }));
+  });
+}
+
+// Exported functions whose body starts with "use server" (server actions inside a file that is not one as a whole).
+function actionsOf(sf: SourceFile, exports: string[]): string[] {
+  const body = (n: Node | undefined): Node | undefined =>
+    Node.isFunctionDeclaration(n) || Node.isArrowFunction(n) || Node.isFunctionExpression(n) ? n.getBody() : Node.isVariableDeclaration(n) ? body(n.getInitializer()) : undefined;
+  return exports.filter((name) => {
+    const decl = name === "default" ? sf.getFunctions().find((f) => f.hasDefaultKeyword()) : (sf.getFunction(name) ?? sf.getVariableDeclaration(name));
+    const b = body(decl);
+    return Node.isBlock(b) && directive(b.getStatements()[0], "use server");
+  });
 }
 
 // `collection: "posts"` anywhere, and `slug: "pricing"` in the options of findGlobal / updateGlobal.
-function collectionRefsOf(node: Node): string[] {
+const collectionRefsOf = (node: Node): string[] => [...new Set(collectionRefLines(node).map(([slug]) => slug))];
+
+function collectionRefLines(node: Node): [string, number][] {
   const globalCall = (p: Node) => {
     const call = p.getParent()?.getParent();
     return Node.isCallExpression(call) && /(^|\.)(findGlobal|updateGlobal)$/.test(call.getExpression().getText());
   };
-  const slugs = node
+  return node
     .getDescendantsOfKind(SyntaxKind.PropertyAssignment)
     .filter((p) => p.getName() === "collection" || (p.getName() === "slug" && globalCall(p)))
-    .map((p) => literal(p.getInitializer()))
-    .filter((slug): slug is string => slug !== undefined);
-  return [...new Set(slugs)];
+    .flatMap((p): [string, number][] => {
+      const slug = literal(p.getInitializer());
+      return slug === undefined ? [] : [[slug, p.getStartLineNumber()]];
+    });
 }
 
+// Per specifier the names taken; a re-export takes the names it passes on (`*` for `export *`).
 function namedImportsOf(sf: SourceFile): Record<string, string[]> {
   const out: Record<string, string[]> = {};
-  for (const d of sf.getImportDeclarations()) {
-    const names = [...(d.getDefaultImport() ? ["default"] : []), ...(d.getNamespaceImport() ? ["*"] : []), ...d.getNamedImports().map((n) => n.getName())];
-    out[d.getModuleSpecifierValue()] = [...(out[d.getModuleSpecifierValue()] ?? []), ...names];
+  for (const d of modules(sf)) {
+    const names = Node.isImportDeclaration(d)
+      ? [...(d.getDefaultImport() ? ["default"] : []), ...(d.getNamespaceImport() ? ["*"] : []), ...d.getNamedImports().map((n) => n.getName())]
+      : d.getNamedExports().length
+        ? d.getNamedExports().map((e) => e.getNameNode().getText())
+        : ["*"];
+    out[d.getModuleSpecifierValue()!] = [...(out[d.getModuleSpecifierValue()!] ?? []), ...names];
   }
   return out;
 }
 
 // Which data each export reaches, so a page that imports getFaq from a shared content file gets faq only.
-function byExportOf(sf: SourceFile, exports: string[]): IndexedFile["byExport"] {
+function byExportOf(sf: SourceFile, exports: string[], where: Record<string, number>): IndexedFile["byExport"] {
   const local = new Map<string, Node>();
   for (const f of sf.getFunctions()) {
     const name = f.getName();
@@ -405,13 +492,38 @@ function byExportOf(sf: SourceFile, exports: string[]): IndexedFile["byExport"] 
       }
     return queue;
   };
+  // Imported names by their local name, so a route handler that calls an imported getProduct can be followed.
+  const imported = new Map<string, [string, string]>();
+  for (const d of sf.getImportDeclarations()) {
+    const spec = d.getModuleSpecifierValue();
+    const def = d.getDefaultImport();
+    if (def) imported.set(def.getText(), [spec, "default"]);
+    const ns = d.getNamespaceImport();
+    if (ns) imported.set(ns.getText(), [spec, "*"]);
+    for (const n of d.getNamedImports()) imported.set((n.getAliasNode() ?? n.getNameNode()).getText(), [spec, n.getName()]);
+  }
   const out: IndexedFile["byExport"] = {};
   for (const name of exports) {
     const node = local.get(alias.get(name) ?? name);
     if (!node) continue;
     const nodes = reach(node);
-    const data = { fetches: [...new Set(nodes.flatMap(fetchesOf))], collectionRefs: [...new Set(nodes.flatMap(collectionRefsOf))] };
-    if (data.fetches.length || data.collectionRefs.length) out[name] = data;
+    const calls = nodes.flatMap(fetchCallsOf);
+    const imports: Record<string, string[]> = {};
+    for (const id of nodes.flatMap((n) => n.getDescendantsOfKind(SyntaxKind.Identifier))) {
+      const hit = imported.get(id.getText());
+      if (hit && !imports[hit[0]]?.includes(hit[1])) imports[hit[0]] = [...(imports[hit[0]] ?? []), hit[1]];
+    }
+    const requests = [...new Set(calls.flatMap((c) => (c.url ? [`${c.method} ${c.url}`] : [])))];
+    const gaps = calls.flatMap((c) => (c.url ? [] : [c.line]));
+    const data: ExportData = { fetches: fetchesOf(calls), collectionRefs: [...new Set(nodes.flatMap(collectionRefsOf))] };
+    if (requests.length) data.requests = requests;
+    if (gaps.length) data.gaps = gaps;
+
+    if (Object.keys(imports).length) data.imports = imports;
+    if (data.collectionRefs.length || requests.length || gaps.length || data.imports) out[name] = data;
+    // Lines inside this export (`<name> fetch:…`, `<name> collection:…`), so a hop through getPost opens getPost.
+    for (const c of calls) if (c.url) where[`${name} fetch:${c.method} ${c.url}`] ??= c.line;
+    for (const [slug, line] of nodes.flatMap(collectionRefLines)) where[`${name} collection:${slug}`] = Math.min(where[`${name} collection:${slug}`] ?? line, line);
   }
   return out;
 }

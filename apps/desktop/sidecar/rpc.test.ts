@@ -10,6 +10,11 @@ afterAll(closeIndex);
 
 const fixture = join(import.meta.dirname, "..", "..", "..", "fixtures", "example-shop");
 
+it("answers structure questions with null before a project is open", async () => {
+  for (const [method, params] of [["structure.get", {}], ["structure.graph", { route: "/" }], ["structure.paths", { collection: "products" }], ["structure.map", {}]] as const)
+    expect(JSON.parse((await handleLine(JSON.stringify({ jsonrpc: "2.0", id: 2, method, params })))!).result).toBeNull();
+});
+
 it("opens a project and reports the index", async () => {
   const sent: unknown[] = [];
   const ready = new Promise<void>((resolve) =>
@@ -24,6 +29,21 @@ it("opens a project and reports the index", async () => {
   expect(status.result).toMatchObject({ state: "ready", summary: { files: 15, routes: 5 } });
   const structure = JSON.parse((await handleLine('{"jsonrpc":"2.0","id":5,"method":"structure.get"}'))!);
   expect(structure.result.routes.find((r: any) => r.path === "/api/orders").collections).toEqual(["orders"]);
+  // Plan 0067: the graph's edges, a lit path and where a collection is used.
+  const rpc = async (method: string, params: object) => JSON.parse((await handleLine(JSON.stringify({ jsonrpc: "2.0", id: 9, method, params })))!).result;
+  const graph = await rpc("structure.graph", { route: "/products/[slug]" });
+  expect(graph.reaches).toEqual({ apis: ["/api/orders"], collections: ["products"] });
+  expect(graph.edges).toContainEqual({ from: "c:components/ProductCard.tsx#ProductCard", to: "api:/api/orders", crosses: true });
+  expect(graph.gaps).toEqual([]);
+  const paths = await rpc("structure.paths", { route: "/products/[slug]", target: "products" });
+  expect(paths.paths[0].hops.map((h: any) => h.name)).toEqual(["getProduct", "products"]);
+  expect(paths).toMatchObject({ more: false, gaps: [] });
+  expect((await rpc("structure.paths", { collection: "products" })).upstream.map((u: any) => u.route)).toEqual(["/products/[slug]"]);
+  // Part B: the map, one section per first URL segment.
+  const map = await rpc("structure.map", {});
+  expect(map.sections.map((s: any) => s.key)).toContain("sec:/products");
+  expect(map.sections.find((s: any) => s.key === "sec:/products").pages).toEqual(["/products/[slug]"]);
+  expect(map.edges).toContainEqual({ from: "sec:/products", to: "api:/api/orders", crosses: true });
 
   // Opnieuw indexeren: the same project, indexed again.
   sent.length = 0;

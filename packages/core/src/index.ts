@@ -10,6 +10,7 @@ export { writeJson, writeText } from "./write.ts";
 export { configFile, readConfig, updateConfig, updateConfigKeys } from "./config.ts";
 export { ADVISED_BUDGET, addNote, fileOf, inboxKey, frontmatter, inboxDir, logDecision, newMemoryFile, isUnfilled, noteOf, OLD_UNFILLED, readMemory, UNFILLED, withLoad } from "./memory.ts";
 export { slugOf } from "./slug.ts";
+export { formatGap, formatMapSection, formatPath } from "./paths.ts";
 
 // Folders that are generated or installed, not written by the user.
 const skipDirs = new Set([

@@ -352,7 +352,7 @@ export function TasksSection({ load, onStop, onRetry, onCheck }: { load: TasksLo
                 {(t.state === "run" || t.state === "queue" || t.state === "check") && act(t, "Stop", onStop)}
                 {["failed", "plan", "draft", "pr", "done"].includes(t.state) && act(t, "Remove", onStop)}
                 {t.state === "failed" && act(t, "Try again", onRetry)}
-                {(t.state === "draft" || (t.state === "pr" && isOurs(t))) && act(t, "Check again", onCheck)}
+                {(t.state === "draft" || t.state === "pr") && isOurs(t) && act(t, "Check again", onCheck)}
                 {t.pr && <PrButton pr={t.pr} />}
                 {(t.state === "draft" || t.state === "failed") && isOurs(t) && <ResumeButton task={t} onFail={(message) => setFailed(message ? { id: t.id, message } : undefined)} />}
                 {t.behind && <UpdateFolderButton className="h-6 px-2.5" onFail={(message) => setFailed(message ? { id: t.id, message } : undefined)} />}

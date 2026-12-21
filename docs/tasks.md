@@ -91,3 +91,16 @@ A failed task leaves the list when all its issues went along in a pull request t
 - `changed` with `done`: what changed, in plain words, for the page of the fix
 - `deploy` with `done`: what a person must do before this goes live
 - `start` with `steps` (a few words each), `step` (how many are finished), `done` with `pr` and `branch`, or `failed` with the reason: one line back, or "stopped by the user"
+
+`rigora_check` (Build and Ship, plan 0070): the agent calls it before it says it is done. Rigora runs the checks above on the agent's last commit, in a clean copy in Rigora's cache folder, compared with the branch its pull request goes into, or the [default branch](screens/git.md) without one. With `issues`, or a `task`, it also looks for those problems again. With `task` the result shows on the task: *Your turn* with what is open, or ready. It works from a worktree of the project too.
+
+It stops, and checks nothing, when:
+
+- GitHub does not answer the question whether the branch has a pull request (a login problem or offline): the base is then unknown
+- the folder is not on a branch, or is on the base branch itself
+- something is not committed
+- the pull request on GitHub has another commit than the folder
+- a commit copies all files of the base instead of starting from it (decision 0107)
+- the change touches more than 300 files compared with the base, unless `large` says the user wants that
+
+A running task stays running after a check, so the agent can still report steps; `done` while the check found something open makes it *Your turn*, and the page of the fix then gives a line to give the agent. Only a commit that passed is recorded as checked, so only that one can be merged. Rigora's own runs keep their own check and second review: `rigora_check` does not change them. A task opened in a worktree belongs to the project's main folder, for both tools. The scripts come from the agent's commit, so a changed `test` script passes too; the second review is what reads that.

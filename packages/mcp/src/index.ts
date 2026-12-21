@@ -18,7 +18,8 @@ import { formatPackages, readPackages } from "./packages.ts";
 import { kindOf, readSteps, templateOf, TEMPLATES } from "./skills.ts";
 import { formatWorkflow, readWorkflow } from "./workflow.ts";
 import { formatUnchecked, projectChecks } from "./projectChecks.ts";
-import { formatTask, formatTasks, readTasks, reportTask, taskPrompt } from "./tasks.ts";
+import { formatJudged, judge, mainFolder } from "./judge.ts";
+import { formatTask, formatTasks, readTasks, recordCheck, reportTask, taskPrompt } from "./tasks.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
 import { bingLine, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability } from "./findability.ts";
 import { cacheDir, ProjectIndex, readPreviews } from "@rigora/index";
@@ -643,7 +644,9 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     },
     async ({ path, task, ...report }) => {
       try {
-        const project = await readProject(resolve(cwd, path ?? "."));
+        // From a worktree too: tasks belong to the project's main folder, as for rigora_check.
+        const folder = resolve(cwd, path ?? ".");
+        const project = await readProject(await mainFolder(folder).catch(() => folder));
         if (!task) return text(formatTasks(await readTasks(project.path)));
         const updates = Object.values(report).some((v) => v !== undefined);
         if (!updates) {
@@ -655,6 +658,33 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         if (closed === "stopped") return text(`${t.id} was stopped by the user. Stop working on it and say so.`);
         if (closed === "finished") return text(`${formatTask(t)}\nThis task is finished; nothing changed. The user sends a new task for more work.`);
         return text(formatTask(t));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  register(
+    "rigora_check",
+    {
+      description:
+        "Rigora checks your work before you call it done: install, lint, typecheck, tests and build on your last commit, compared with the branch your pull request goes into, and whether the issues you fixed are gone. Commit first. It stops instead of passing when the work cannot be judged, for example a branch that did not start from its base. Takes minutes. With task, the result shows on that task in Rigora.",
+      inputSchema: {
+        path: z.string().optional().describe("The folder you work in; defaults to the current folder"),
+        task: z.string().optional().describe("Task id from rigora_task, to show the result there"),
+        issues: z.array(z.string().max(300)).max(50).optional().describe("Issue keys from rigora_list_issues that this work fixes; defaults to the task's"),
+        large: z.boolean().optional().describe("The user wants a change of more than 300 files"),
+      },
+    },
+    async ({ path, task, issues, large }) => {
+      try {
+        const folder = resolve(cwd, path ?? ".");
+        const root = await mainFolder(folder);
+        const known = task ? (await readTasks(root)).find((t) => t.id === task) : undefined;
+        if (task && !known) throw new Error(`No task ${task}. Without task, rigora_task lists the open tasks.`);
+        const judged = await judge(folder, { issues: [...new Set([...(known?.issues ?? []), ...(issues ?? [])])], large });
+        if (known) await recordCheck(root, known.id, judged);
+        return text(formatJudged(judged));
       } catch (error) {
         return failure(error);
       }

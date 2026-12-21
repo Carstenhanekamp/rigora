@@ -1,6 +1,6 @@
 import { writeJson } from "@rigora/core";
 import { cacheDir } from "@rigora/index";
-import type { ClaudeTask, TaskPlan } from "@rigora/protocol";
+import type { ClaudeTask, TaskCheck, TaskPlan, TaskProblem } from "@rigora/protocol";
 import { createHash } from "node:crypto";
 import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -184,7 +184,7 @@ export const recheckTask = (root: string, id: string): Promise<ClaudeTask> =>
     const tasks = await readTasks(root);
     const task = tasks.find((t) => t.id === id);
     // Also a ready PR: the user may have pushed to it since.
-    if (!task || !(task.state === "draft" || ((task.state === "pr" || (task.state === "done" && !!task.commit && !task.merged)) && isOurs(task)))) throw new Error("Only a pull request from Rigora can be checked again");
+    if (!task || !((task.state === "draft" && isOurs(task)) || ((task.state === "pr" || (task.state === "done" && !!task.commit && !task.merged)) && isOurs(task)))) throw new Error("Only a pull request from Rigora can be checked again");
     for (const k of ["note", ...PROOF] as const) delete task[k];
     Object.assign(task, { state: "check", updated: Date.now() });
     await save(root, tasks);
@@ -198,6 +198,27 @@ export const updateCheck = (root: string, id: string, change: Partial<Pick<Claud
     const task = tasks.find((t) => t.id === id);
     if (task?.state !== "check") return task;
     Object.assign(task, change, { updated: Date.now() });
+    await save(root, tasks);
+    return task;
+  });
+
+// What rigora_check found (plan 0070): the proof of the agent's last commit. Ready only without anything open.
+export const recordCheck = (root: string, id: string, j: { stop?: string; open: string[]; checks: TaskCheck[]; problems: TaskProblem[]; commit?: string; pr?: string; branch?: string }): Promise<ClaudeTask> =>
+  serial(root, async () => {
+    const tasks = await readTasks(root);
+    const task = tasks.find((t) => t.id === id);
+    if (!task) throw new Error(`No task ${id}. Without task, rigora_task lists the open tasks.`);
+    if (task.merged || task.state === "stopped") throw new Error(`${id} is ${task.merged ? "merged" : "stopped"}; nothing changed`);
+    // Rigora's own runs have their own check and second review; a waiting task or a plan is not worked on yet.
+    if (isOurs(task) || ["queue", "plan", "check"].includes(task.state)) throw new Error(`${id} is checked by Rigora itself; nothing changed`);
+    const open = j.stop ? [j.stop] : j.open;
+    for (const k of PROOF) delete task[k];
+    // While the agent works the task stays running, so its next reports still count; done picks draft while this is open.
+    Object.assign(task, { state: task.state === "run" ? "run" : open.length ? "draft" : j.pr ? "pr" : "done", note: open.length ? open.join(" · ") : undefined, checks: j.checks, updated: Date.now() });
+    if (j.commit && !open.length) task.commit = j.commit; // only a commit that passed can be merged (decision 0099)
+    if (j.problems.length) task.problems = j.problems;
+    if (j.pr) task.pr = j.pr;
+    if (j.branch) task.branch = j.branch;
     await save(root, tasks);
     return task;
   });
@@ -236,7 +257,7 @@ async function reportOne(root: string, id: string, report: TaskReport, client?: 
   if (report.deploy) task.deploy = report.deploy.map(oneLine).slice(0, 8);
   if (report.changed) task.changed = report.changed.map(oneLine).slice(0, 8);
   // In a run Rigora started, done means Rigora checks it first (plan 0048).
-  if (report.done) Object.assign(task, { state: task.own ? "check" : report.pr ? "pr" : "done", done: task.steps?.length ?? task.done, ...(report.pr ? { pr: oneLine(report.pr) } : {}) });
+  if (report.done) Object.assign(task, { state: task.own ? "check" : task.checks && task.note ? "draft" : report.pr ? "pr" : "done", done: task.steps?.length ?? task.done, ...(report.pr ? { pr: oneLine(report.pr) } : {}) });
   if (report.done) for (const k of ["ask", "before"] as const) delete task[k];
   if (report.failed) Object.assign(task, { state: "failed", note: oneLine(report.failed) });
   Object.assign(task, { updated: Date.now(), ...(client ? { client } : {}) });

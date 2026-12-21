@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createMcpServer } from "./index.ts";
+import { mainFolder } from "./judge.ts";
 import { addTask, formatTasks, readTasks, reportTask, shownTasks, stopTask, taskPrompt } from "./tasks.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-tasks-"));
@@ -49,7 +50,7 @@ it("queues a task, runs it with steps, ends with a PR, and keeps a stopped task 
 });
 
 it("answers rigora_task: the list, one prompt, and an update", async () => {
-  const project = await readProject(join(fixtures, "example-shop"));
+  const project = { path: await mainFolder((await readProject(join(fixtures, "example-shop"))).path) }; // as rigora_task keys it, also from a worktree
   const task = await addTask(project.path, "Canonical repareren", "Zet de canonical goed op /blog.");
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await createMcpServer(fixtures, async () => undefined).connect(serverSide);

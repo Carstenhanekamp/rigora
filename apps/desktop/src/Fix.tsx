@@ -75,7 +75,9 @@ export function nextStepOf(t: ClaudeTask): Next | undefined {
     if (open.includes(NO_ACCESS)) return { title: "Give this computer access to the repository", text: "Sign in with a GitHub account that can open it. Then check again: Rigora opens the pull request.", command: SIGN_IN, open, does: "check" };
     // Nothing in the code to fix: GitHub or the second review did not answer, or the work changed meanwhile.
     const again = open.every((o) => /^GitHub |^the branch on GitHub differs|check (the work )?again|^the second review did not work|marking the PR ready|^opening the pull request/.test(o));
-    return again || !isOurs(t) ? { title: "Check it again", open, does: "check" } : { title: "Let Claude fix what is still open", open, does: "fix" };
+    // Work of the user's own agent: it solves this and calls rigora_check again (plan 0070).
+    if (!isOurs(t)) return { title: "Ask your agent to solve what is open", command: `Solve what rigora_check found on task ${t.id}, then call rigora_check again.`, open };
+    return again ? { title: "Check it again", open, does: "check" } : { title: "Let Claude fix what is still open", open, does: "fix" };
   }
   if (t.state === "pr") {
     if (t.fresh) return { title: "Check the new commits", open: [], does: "check" };
@@ -187,7 +189,7 @@ export function FixPage({ project, id, from, git, issues, onBack, onChange }: { 
             Stop
           </Button>
         )}
-        {(t.state === "draft" || (t.state === "pr" && ours)) && next?.does !== "check" && (
+        {(t.state === "draft" || t.state === "pr") && ours && next?.does !== "check" && (
           <Button isDisabled={busy} onPress={() => run("tasks.check")}>
             Check again
           </Button>

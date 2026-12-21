@@ -76,24 +76,20 @@ it("shows where a task is, and never live on a guess", () => {
   expect(at(task({ state: "done", merged: "a" }), true)).toMatchObject({ Merged: "ok", Live: "ok" });
 });
 
-it("always has one next step when the user is next", () => {
-  const does = (over: Partial<ClaudeTask>) => nextStepOf(task({ own: true, commit: "a", pr: "#1", ...over }))?.does;
-  expect(does({ state: "draft", note: "typecheck fails (a.ts:1) · 2 of 3 problems are still found" })).toBe("fix");
-  expect(does({ state: "draft", note: "installing did not work: Error: x" })).toBe("fix");
-  // Claude cannot give access to a repository or make GitHub answer.
-  expect(nextStepOf(task({ own: true, state: "draft", note: `lint fails · ${NO_ACCESS}` }))).toMatchObject({ does: "check", command: "gh auth login", open: ["lint fails", NO_ACCESS] });
-  for (const note of [NO_ANSWER, "work was added during the checks; check again", "the branch on GitHub differs from the task's folder", "the second review did not work: no answer"]) expect(does({ state: "draft", note })).toBe("check");
-  expect(does({ state: "failed", note: "x" })).toBe("retry");
-  expect(does({ state: "pr" })).toBe("merge");
-  expect(does({ state: "pr", fresh: 1 })).toBe("check"); // never merge what was not checked
-  expect(does({ state: "done", pr: undefined })).toBe("check"); // checked, but nothing to merge yet
-  expect([does({ state: "done", commit: undefined }), does({ state: "run" }), does({ state: "plan" }), does({ state: "done", merged: "a" })]).toEqual([undefined, undefined, undefined, undefined]);
+it("always has one next step when the user is next, and gives the agent's part as a line (plan 0070)", () => {
+  const next = (over: Partial<ClaudeTask>) => nextStepOf(task({ own: true, commit: "a", pr: "#1", ...over }));
+  expect(next({ id: "t1", state: "draft", note: "typecheck fails (a.ts:1) · 2 of 3 problems are still found" })).toMatchObject({ command: "Solve what rigora_check found on task t1, then call rigora_check again.", open: ["typecheck fails (a.ts:1)", "2 of 3 problems are still found"] });
+  // An agent cannot give access to a repository.
+  expect(next({ state: "draft", note: `lint fails · ${NO_ACCESS}` })).toMatchObject({ command: "gh auth login", open: ["lint fails", NO_ACCESS] });
+  expect(next({ state: "failed", note: "x" })?.command).toMatch(/failed\. Read it with rigora_task/);
+  expect(next({ state: "pr" })?.does).toBe("merge");
+  expect(next({ state: "pr", fresh: 1 })).toMatchObject({ command: expect.stringMatching(/^Call rigora_check/) }); // never merge what was not checked
+  expect(next({ state: "pr", own: false, branch: "fix" })).toMatchObject({ title: "Read the pull request on GitHub, then merge it there" });
+  expect([next({ state: "done" }), next({ state: "run" }), next({ state: "plan" }), next({ state: "done", merged: "a" }), next({ state: "stopped" })]).toEqual([undefined, undefined, undefined, undefined, undefined]);
 });
 
-it("says why there was no second review, also when it is switched on", () => {
-  const note = (t: Partial<ClaudeTask>, on: boolean) => proofOf(task({ checks: [], ...t }), on).find((p) => p.text.includes("second look"))?.note;
-  expect(note({ state: "draft" }, true)).toBe("Rigora does this when nothing else is open");
-  expect(note({ state: "draft" }, false)).toMatch(/^Switch on/);
+it("says what was not checked", () => {
+  expect(proofOf(task({ checks: [], state: "draft" })).find((p) => p.text.includes("second look"))?.note).toBe("Read the change yourself, or ask another agent to review it");
 });
 
 it("reads what a task solves from its prompt, so a solved problem keeps its name", () => {

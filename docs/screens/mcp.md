@@ -4,7 +4,7 @@ Which `rigora_` tools an AI tool gets in this project, and which AI tools are co
 
 ## The screen
 
-- **Claude Code, Codex, Cursor**: *Connected* with the last tool call, *Connect* when the tool is installed but not connected, *Not found* when it is not installed. Claude Code also shows *Not signed in* with *Sign in* when its own login is missing (`claude auth status`): *Send to Claude* starts Claude Code and needs it. *Sign in* runs `claude auth login`, which opens the sign-in in your browser and waits up to 5 minutes.
+- **Claude Code, Codex, Cursor**: *Connected* with the last tool call, *Connect* when the tool is installed but not connected, *Not found* when it is not installed. Claude Code also shows *Not signed in* with *Sign in* when its own login is missing (`claude auth status`): *Copy for your agent* starts Claude Code and needs it. *Sign in* runs `claude auth login`, which opens the sign-in in your browser and waits up to 5 minutes.
 - **Tools**: every tool with its screen and the size of its answer. The profile switch (*Design*, *Build*, *Ship*) picks the default set; a switch per tool changes it for that profile.
 - **Context budget**: active tools against the advised maximum of 15. More tools make an agent worse, not better.
 - **Services**: what the MCP tools reach beyond the project's files.

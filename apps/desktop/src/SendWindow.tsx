@@ -64,10 +64,10 @@ function Window({ tasks, options, build, max, onClose }: { tasks: ReturnType<typ
   const task = going.length ? build(going.map((o) => o.id)) : undefined;
   const prompt = task && withLimits(task.prompt, leave);
   const off = !task || going.length > max || tasks.sending;
-  const send = (planFirst: boolean) => task && tasks.send(task.title, prompt!, going.flatMap((o) => o.issues), planFirst).then(onClose, (e: Error) => setFailed(e.message));
+  const send = () => task && tasks.send(task.title, prompt!, going.flatMap((o) => o.issues)).then(onClose, (e: Error) => setFailed(e.message));
   const toggle = (id: string) => setPicked((p) => (p.has(id) ? new Set([...p].filter((x) => x !== id)) : new Set(p).add(id)));
   return (
-    <Dialog title={going.length === 1 ? "Send 1 problem to Claude" : `Send ${going.length} problems to Claude`} isOpen isBusy={tasks.sending} onClose={onClose}>
+    <Dialog title={going.length === 1 ? "Copy 1 problem for your agent" : `Copy ${going.length} problems for your agent`} isOpen isBusy={tasks.sending} onClose={onClose}>
       <ul className={`m-0 mt-3 max-h-70 list-none overflow-y-auto p-0 ${card}`}>
         {shown.map((o) => (
           <li key={o.id} className="border-b border-line last:border-0">
@@ -79,9 +79,9 @@ function Window({ tasks, options, build, max, onClose }: { tasks: ReturnType<typ
           </li>
         ))}
       </ul>
-      {going.length > max && <div className="mt-2 text-(length:--text-sm) text-warning-fg">At most {max} at once. Send the rest after this task.</div>}
+      {going.length > max && <div className="mt-2 text-(length:--text-sm) text-warning-fg">At most {max} at once. Copy the rest after this task.</div>}
       <label className="mt-4 block">
-        <span className="mb-1.5 block font-medium">Anything Claude should leave alone?</span>
+        <span className="mb-1.5 block font-medium">Anything your agent should leave alone?</span>
         <input value={leave} onChange={(e) => setLeave(e.target.value)} maxLength={1000} placeholder="Do not change the text on the homepage" className={`${field} h-(--size-input)`} />
       </label>
       <div className="mt-4 mb-1.5 font-medium">Done when</div>
@@ -95,11 +95,8 @@ function Window({ tasks, options, build, max, onClose }: { tasks: ReturnType<typ
         <Button variant="ghost" className="-ml-3" aria-expanded={full} onPress={() => setFull(!full)}>
           {full ? "Hide the full request" : "Show the full request"}
         </Button>
-        <Button className="ml-auto" isDisabled={off} onPress={() => void send(true)}>
-          Show me the plan first
-        </Button>
-        <Button variant="primary" isDisabled={off} onPress={() => void send(false)}>
-          {tasks.sending ? "Sending…" : "Send"}
+        <Button variant="primary" className="ml-auto" isDisabled={off} onPress={() => void send()}>
+          Copy
         </Button>
       </div>
     </Dialog>

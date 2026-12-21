@@ -44,7 +44,7 @@ export function MergedTab({ load, onRefresh, issues, checks, onAgain }: { projec
             <Button onPress={onRefresh}>Try again</Button>
           </PanelState>
         ) : (
-          <PanelState title="Nothing merged yet" text="Fixes from Claude show up here after you merge them, with what became of the problem." />
+          <PanelState title="Nothing merged yet" text="Fixes from your agent show up here after you merge them, with what became of the problem." />
         )}
       </Panel>
     );

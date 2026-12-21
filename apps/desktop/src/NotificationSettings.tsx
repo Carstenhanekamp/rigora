@@ -6,7 +6,7 @@ import { readNotices, saveNotices, type NoticeSettings } from "./notifications.t
 type Row = { id: keyof NoticeSettings; label: string; aria: string; detail?: string };
 const KINDS: Row[] = [
   { id: "build", label: "A build fails", aria: "Build fails" },
-  { id: "claude", label: "Claude finishes a task", aria: "Claude finishes" },
+  { id: "claude", label: "A task is done or needs you", aria: "Task updates" },
   { id: "security", label: "There is a high-severity security issue", aria: "Security issue" },
   { id: "domain", label: "A domain or certificate is about to expire", aria: "Domain expires", detail: "Domain 30 days, certificate 14 days ahead" },
 ];

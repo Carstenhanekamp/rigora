@@ -33,7 +33,7 @@ Everything runs on your own machine, and nothing merges, deploys or publishes wi
   <img alt="The overview: routes, components, branches and decisions, a chart of commits by you and by Claude Code over 14 days, the open issues, and the production and staging environments" src="docs/screenshots/overview-light.png">
 </picture>
 
-**Issues** gathers every problem in one list: from the code, the build, security scans, domains and findability. Each one has a fix that **Send to Claude** hands to Claude Code or Codex as a task, in its own worktree, ending in a pull request you review.
+**Issues** gathers every problem in one list: from the code, the build, security scans, domains and findability. Each one has a fix that **Copy for your agent** hands to Claude Code, Codex or Cursor as a task; Rigora checks the work with `rigora_check` before the pull request is ready for you.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/issues-dark.png">
@@ -63,7 +63,7 @@ Everything runs on your own machine, and nothing merges, deploys or publishes wi
 | **Understand** | Routes, components and their near-duplicates, the database schema, Payload collections, and the decisions in `.rigora/memory/` |
 | **Ship safely** | Git and environments, a staging wizard, workflows, hosting, domain checks and a security dashboard |
 | **Grow** | Findability (SEO and answers in AI search), visitor stats, a blog editor, content and media for Payload, and package updates |
-| **Work with AI** | A local MCP server with `rigora_` tools in three profiles (Design, Build, Ship), and **Send to Claude** on every issue |
+| **Work with AI** | A local MCP server with `rigora_` tools in three profiles (Design, Build, Ship), and **Copy for your agent** on every issue, with `rigora_check` to judge the work |
 
 First target stack: Next.js and React, with Payload as an optional CMS.
 
@@ -104,7 +104,7 @@ Then ask Claude about your project; it can call `rigora_project_info`, `rigora_l
 |---|---|
 | [Screens](docs/screens/) | One page per screen: what it shows and the MCP tool behind it |
 | [MCP and AI tools](docs/screens/mcp.md) | The tools, the profiles and how connecting works |
-| [Tasks](docs/tasks.md) | How Send to Claude runs a task, and what comes back |
+| [Tasks](docs/tasks.md) | How your agent works on a task, and how Rigora checks it |
 | [Windows](docs/windows.md) | Building and testing on Windows |
 | [Roadmap](docs/roadmap.md) | What is built and what comes next |
 

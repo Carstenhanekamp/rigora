@@ -12,7 +12,7 @@ export interface Shortcut {
 export const SHORTCUTS: Shortcut[] = [
   { id: "search", label: "Search", key: "k" },
   { id: "project", label: "Switch project", key: "p" },
-  { id: "claude", label: "Send to Claude", key: "c", shift: true },
+  { id: "claude", label: "Copy for your agent", key: "c", shift: true },
   { id: "settings", label: "Settings", key: "," },
 ];
 

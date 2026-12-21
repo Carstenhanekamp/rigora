@@ -324,7 +324,7 @@ export function ContentPage({ project, index }: { project: Project; index?: Inde
           items={[
             ...(!col?.global && !col?.auth ? [{ id: "duplicate", text: "Duplicate" }] : []),
             ...(!col?.auth ? [{ id: "versions", text: "Versions" }] : []),
-            ...(fillable.length && !dirty && tasks.load.state === "ready" && !fillTask && !tasks.sending ? [{ id: "fill", text: "Let Claude fill in" }] : []),
+            ...(fillable.length && !dirty && tasks.load.state === "ready" && !fillTask && !tasks.sending ? [{ id: "fill", text: "Copy a fill-in line for your agent" }] : []),
             ...(!col?.global && !col?.auth ? [{ id: "delete", text: "Delete…", separated: true }] : []),
           ]}
           onAction={(id) => (busy ? undefined : id === "duplicate" ? duplicate() : id === "versions" ? openVersions() : id === "fill" ? fill() : askRemove())}

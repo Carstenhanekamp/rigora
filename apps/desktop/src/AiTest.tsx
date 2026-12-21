@@ -242,7 +242,7 @@ export function AiQuestions({ d, pages, claude, keys, usage, failed, onSaved, on
                     {task ? (
                       <TaskChip task={task} onRetry={claude.tasks.retry} />
                     ) : (
-                      <SendButton aria-label={`Send to Claude: ${cur}`} tasks={claude.tasks} title={`AI visibility: ${cur}`} prompt={() => questionPrompt(claude.project, claude.host, cur, done, pages)} issues={[taskKey]} onFail={claude.onFail} />
+                      <SendButton aria-label={`Copy for your agent: ${cur}`} tasks={claude.tasks} title={`AI visibility: ${cur}`} prompt={() => questionPrompt(claude.project, claude.host, cur, done, pages)} issues={[taskKey]} onFail={claude.onFail} />
                     )}
                   </div>
                 )}

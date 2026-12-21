@@ -1,22 +1,20 @@
-import { RESUME, RUN_DEFAULTS, runOptionsOf, type Resume, type RunOptions } from "@rigora/mcp/task-prompt";
 import type { McpProfile } from "@rigora/protocol";
 
 // Settings of the app on this computer (plan 0035), in the webview's storage like the recent projects.
 // Project settings live in .rigora/config.json; keys in the OS keychain.
 export type Theme = "light" | "dark" | "system";
 
-export interface AppSettings extends RunOptions {
+export interface AppSettings {
   theme: Theme;
   reduceMotion?: boolean; // unset: follow the OS
   projectsDir?: string; // where Project openen starts
   openLast: boolean; // open the last project at start
-  resume: Resume; // where Verder in Claude Code goes
   profile: McpProfile; // for projects without a profile of their own
   aiLimit: number; // requests of the AI test questions per month (decision 0077)
 }
 
 const key = "rigora.settings";
-export const DEFAULTS: AppSettings = { theme: "light", openLast: true, profile: "build", resume: "desktop", aiLimit: 200, ...RUN_DEFAULTS };
+export const DEFAULTS: AppSettings = { theme: "light", openLast: true, profile: "build", aiLimit: 200 };
 export const MAX_AI_LIMIT = 10_000;
 export const isAiLimit = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_AI_LIMIT;
 
@@ -32,9 +30,7 @@ export function parseSettings(raw: string | null): AppSettings {
     ...(typeof v.projectsDir === "string" && v.projectsDir && { projectsDir: v.projectsDir }),
     openLast: typeof v.openLast === "boolean" ? v.openLast : DEFAULTS.openLast,
     profile: ["design", "build", "ship"].includes(v.profile as string) ? (v.profile as McpProfile) : DEFAULTS.profile,
-    resume: RESUME.find((r) => r === v.resume) ?? DEFAULTS.resume,
     aiLimit: isAiLimit(v.aiLimit) ? v.aiLimit : DEFAULTS.aiLimit,
-    ...runOptionsOf(v),
   };
 }
 

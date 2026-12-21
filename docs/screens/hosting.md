@@ -16,7 +16,7 @@ Where each environment of the project runs (production, staging, previews), whet
 | Health check route | `/api/health` (or `healthz`, `status`) exists and answers 2xx on the environment's address |
 | Public tunnel | homeserver only: the address points to a Cloudflare Tunnel or Tailscale Funnel |
 
-- **Send to Claude** sends what is missing to Claude as a task and then shows its state (see [Claude tasks](../tasks.md)). **Logs** opens the host's log page for the last deploy.
+- **Copy for your agent** sends what is missing as a line for your agent and then shows its state (see [Tasks](../tasks.md)). **Logs** opens the host's log page for the last deploy.
 - **Last deploy**: commit, time, address and the last state changes of the deploy.
 
 ## Set up staging
@@ -38,9 +38,9 @@ The *Move* card moves production to another host, as a checklist. Pick the new t
 
 | Step | Done when | Action |
 |---|---|---|
-| Readiness check on the new target | the readiness checks above pass on the new address | *Send to Claude* with what is missing |
-| Deploy in parallel and test | you click *Done*, or GitHub shows a successful deploy on the new host since the start | *Send to Claude*: make the project deploy to the new target next to the old one |
-| Move the database and uploads | you click *Done* | *Send to Claude*: a runbook for export, import and copying uploads; Claude does not run it on production |
+| Readiness check on the new target | the readiness checks above pass on the new address | *Copy for your agent* with what is missing |
+| Deploy in parallel and test | you click *Done*, or GitHub shows a successful deploy on the new host since the start | *Copy for your agent*: make the project deploy to the new target next to the old one |
+| Move the database and uploads | you click *Done* | *Copy for your agent*: a runbook for export, import and copying uploads; Claude does not run it on production |
 | Switch DNS | you click *Done* | Shows per domain (from Domains, else production's address) what it points to now and what it should point to: an A or AAAA record for an IP address, ALIAS/ANAME for an apex on a host name, else a CNAME. Old A or AAAA records that would still reach the old host are listed to remove. Change it at your DNS provider. |
 | Turn off the old target | you click *Done* | Turn the old host off yourself |
 

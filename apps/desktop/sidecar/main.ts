@@ -1,5 +1,5 @@
 import { createInterface } from "node:readline";
-import { killAllTasks, startMcpServer } from "@rigora/mcp";
+import { startMcpServer } from "@rigora/mcp";
 import { runGuard } from "./devserver.ts";
 import { handleLine } from "./rpc.ts";
 
@@ -17,5 +17,5 @@ if (process.argv[2] === "mcp") {
       if (out) write(out);
     })
     // The watcher keeps the process alive; stop when the app closes our stdin.
-    .on("close", () => (killAllTasks(), process.exit(0))); // a Claude Code run started for Naar Claude stops with the app
+    .on("close", () => process.exit(0));
 }

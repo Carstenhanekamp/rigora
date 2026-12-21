@@ -8,7 +8,7 @@ import { PackagesButton } from "./Issues.tsx";
 import { useBusy, useRunning } from "./running.ts";
 import { SendMany } from "./SendWindow.tsx";
 import { call, on } from "./sidecar.ts";
-import { ClaudeCodeButton, SendButton, TaskChip, taskOf, useTasks, whyNot } from "./Tasks.tsx";
+import { SendButton, TaskChip, taskOf, useTasks, whyNot } from "./Tasks.tsx";
 
 type Load = { state: "loading" } | { state: "ready"; data: SecurityOverview } | { state: "error"; message: string };
 type Row = { f: Finding; status: "open" | "ignored" | "resolved" };
@@ -191,16 +191,16 @@ export function SecurityPage({ project, issues, onChange, onOpenIssue, requested
           <div key={s} className="flex items-center justify-between gap-2 border-b border-line py-2 last:border-0">
             <div className="min-w-0">
               <div className="font-medium">{sourceName[s]}</div>
-              <div className="text-(length:--text-sm) text-fg-2">{[run?.ranAt ? ago(run.ranAt) : "never", AUDIT[s] && "in Claude Code"].filter(Boolean).join(" · ")}</div>
+              <div className="text-(length:--text-sm) text-fg-2">{[run?.ranAt ? ago(run.ranAt) : "never", AUDIT[s] && "by your agent"].filter(Boolean).join(" · ")}</div>
             </div>
             <span className="flex shrink-0 items-center gap-2">
               {run?.error && <Badge tone="error">Failed</Badge>}
               {s === "security-review" ? (
                 <ReviewButton project={project} tasks={tasks} onFail={setSendFailed} />
               ) : (
-                <ClaudeCodeButton label={`Start in Claude Code: ${sourceName[s]}`} prompt={() => auditPrompt(s)} folder={async () => project.path} onFail={setSendFailed}>
-                  Start
-                </ClaudeCodeButton>
+                <SendButton aria-label={`Copy for your agent: ${sourceName[s]}`} tasks={tasks} title={sourceName[s]} prompt={() => auditPrompt(s)} issues={[]} onFail={setSendFailed}>
+                  Copy
+                </SendButton>
               )}
             </span>
           </div>
@@ -233,7 +233,7 @@ export function SecurityPage({ project, issues, onChange, onOpenIssue, requested
                 why={toClaude.length ? undefined : whyNot(tasks.load, code.map(keyOf))}
                 onFail={setSendFailed}
               >
-                {toClaude.length > 1 ? `Send ${Math.min(toClaude.length, BATCH)} problems to Claude` : "Send to Claude"}
+                {toClaude.length > 1 ? `Copy ${Math.min(toClaude.length, BATCH)} problems for your agent` : "Copy for your agent"}
               </SendMany>
             )}
           </>
@@ -358,7 +358,7 @@ export function SecurityPage({ project, issues, onChange, onOpenIssue, requested
                                       Show steps
                                     </Button>
                                   ) : (
-                                    <SendButton aria-label={`Send to Claude: ${f.title}`} tasks={tasks} title={f.title} prompt={() => promptFor(project.name, [f])} issues={[keyOf(f)]} onFail={setSendFailed} />
+                                    <SendButton aria-label={`Copy for your agent: ${f.title}`} tasks={tasks} title={f.title} prompt={() => promptFor(project.name, [f])} issues={[keyOf(f)]} onFail={setSendFailed} />
                                   ))}
                               </td>
                             </tr>

@@ -2,7 +2,8 @@ import type { ClaudeTask } from "@rigora/protocol";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { detectProblems } from "./detect.ts";
-import { worktreeOf } from "./runTask.ts";
+import { cacheDir } from "@rigora/index";
+import { createHash } from "node:crypto";
 import { readTasks, settleTask } from "./tasks.ts";
 import { git } from "./verifyTask.ts";
 
@@ -10,7 +11,7 @@ import { git } from "./verifyTask.ts";
 export async function checkMerged(root: string, id: string, detect = detectProblems): Promise<ClaudeTask | undefined> {
   const task = (await readTasks(root)).find((t) => t.id === id);
   if (!task?.merged || !task.issues.length) return undefined;
-  const at = `${worktreeOf(root, id)}-check`; // the name sweepWorktrees knows, when the app is closed halfway
+  const at = join(cacheDir(), "worktrees", `${createHash("sha256").update(root).digest("hex").slice(0, 16)}-${id}-check`);
   const clear = async () => {
     await rm(at, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
     await git(root, ["worktree", "prune"]).catch(() => {});

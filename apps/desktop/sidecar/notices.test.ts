@@ -1,6 +1,6 @@
 import type { DomainCheck, Finding, GitOverview, SecurityOverview } from "@rigora/protocol";
 import { expect, it } from "vitest";
-import { domainNotices, securityNotices, taskNotice, watchNotices, type Notice } from "./notices.ts";
+import { domainNotices, endedTasks, securityNotices, taskNotice, watchNotices, type Notice } from "./notices.ts";
 
 const DAY = 86_400_000;
 const git = (branches: [string, string, "passed" | "failed" | "running"][], github: GitOverview["github"] = { state: "ok" }) =>
@@ -55,7 +55,13 @@ it("tells domains by the Domains warnings, with a key per expiry date", () => {
 });
 
 it("names the task and how it ended", () => {
-  expect(taskNotice({ title: "Fix the meta title", state: "failed" } as never)).toMatchObject({ kind: "claude", title: "Claude got stuck", body: "Fix the meta title" });
-  expect(taskNotice({ title: "X", state: "pr" } as never)).toMatchObject({ title: "Claude is done", body: "X · ready for review" });
+  expect(taskNotice({ title: "Fix the meta title", state: "failed" } as never)).toMatchObject({ kind: "claude", title: "A task got stuck", body: "Fix the meta title" });
+  expect(taskNotice({ title: "X", state: "pr" } as never)).toMatchObject({ title: "A task is done", body: "X · ready for review" });
+  // An agent's report is seen in the list: once per change to a state for the user, never on the first look (plan 0070).
+  const t = (state: string) => [{ id: "t1", state }] as never;
+  expect(endedTasks("/p", t("pr"))).toEqual([]);
+  expect(endedTasks("/p", t("run"))).toEqual([]);
+  expect(endedTasks("/p", t("draft")).map((x: { id: string }) => x.id)).toEqual(["t1"]);
+  expect(endedTasks("/p", t("draft"))).toEqual([]);
   expect(taskNotice({ title: "X", state: "draft", note: "test fails" } as never)).toMatchObject({ title: "Your turn", body: "X · test fails" });
 });

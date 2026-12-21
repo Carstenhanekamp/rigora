@@ -6,7 +6,7 @@ import { CiLogView, issuesPrompt, type LogLoad } from "./Issues.tsx";
 import { useBusy } from "./running.ts";
 import { call } from "./sidecar.ts";
 import { isOffline, staleText } from "./states.ts";
-import { TaskChip, taskOf, UpdateFolderButton, useTasks } from "./Tasks.tsx";
+import { SendButton, TaskChip, taskOf, UpdateFolderButton, useTasks } from "./Tasks.tsx";
 import { promptData } from "@rigora/mcp/task-prompt";
 
 type Tasks = ReturnType<typeof useTasks>;
@@ -557,7 +557,6 @@ function Selected({ c, ci, project, tasks }: { c: GitCommit; ci?: Ci; project: s
       (e: Error) => setDiff((cur) => (cur === "loading" ? { error: e.message } : cur)),
     );
   };
-  const send = () => tasks.send(`Review commit ${c.hash.slice(0, 7)}`, commitPrompt(project, c), [key]).then(() => setSendFailed(undefined), (e: Error) => setSendFailed(e.message));
   return (
     <>
       <aside aria-label="Selected commit" className="mx-4 mb-4 flex flex-wrap items-start gap-x-8 gap-y-3.5 border-t border-line pt-3.5">
@@ -607,9 +606,7 @@ function Selected({ c, ci, project, tasks }: { c: GitCommit; ci?: Ci; project: s
             {task ? (
               <TaskChip task={task} />
             ) : (
-              <Button variant="primary" isDisabled={tasks.sending} onPress={send}>
-                Send to Claude
-              </Button>
+              <SendButton variant="primary" tasks={tasks} title={`Review commit ${c.hash.slice(0, 7)}`} prompt={() => commitPrompt(project, c)} issues={[key]} onFail={setSendFailed} />
             )}
           </div>
           {sendFailed && <ErrorLine className="mt-2">{sendFailed}</ErrorLine>}
@@ -668,9 +665,7 @@ function BuildFailed({ b, project, tasks }: { b: GitBranch; project: string; tas
           {task && <TaskChip task={task} />}
         </h2>
         {!task && (
-          <Button variant="primary" isDisabled={tasks.sending} onPress={() => tasks.send(issue.title, issuesPrompt(project, [issue]), [issue.key]).then(() => setSendFailed(undefined), (e: Error) => setSendFailed(e.message))}>
-            Send to Claude
-          </Button>
+          <SendButton variant="primary" tasks={tasks} title={issue.title} prompt={() => issuesPrompt(project, [issue])} issues={[issue.key]} onFail={setSendFailed} />
         )}
       </div>
       {sendFailed && <ErrorLine>{sendFailed}</ErrorLine>}

@@ -2,7 +2,7 @@
 
 The start screen of a project: the key numbers, what happened in Git, and what needs attention.
 
-- **Top bar**: the current branch and commit, when a file of the project last changed, *Claude Code connected* when Claude Code has Rigora's MCP server, *Open in editor*, which opens the project folder in VS Code (else it shows the folder in the file manager), and *Send to Claude*, which opens a window with at most 20 open issues to send to Claude as one task, known leaks in packages separately (see [Claude tasks](../tasks.md)).
+- **Top bar**: the current branch and commit, when a file of the project last changed, *Claude Code connected* when Claude Code has Rigora's MCP server, *Open in editor*, which opens the project folder in VS Code (else it shows the folder in the file manager), and *Copy for your agent*, which opens a window with at most 20 open issues to send to Claude as one task, known leaks in packages separately (see [Tasks](../tasks.md)).
 - **Strip**: routes (with the number of pages and API routes), components (with how many are near-duplicates), branches (with failing CI runs), and decisions (the Markdown files in `.rigora/memory`, with when the newest one last changed).
 - **Activity**: commits per day over the last 14 days, yours and others' against Claude Code's (a commit counts as Claude Code's when it has the `Co-Authored-By: Claude` trailer or the Claude Code footer). Next to the total: the change against the 14 days before (shown when there were commits then). Hover a day for its numbers.
 - **Claude tasks**: the task Claude is working on, with its steps and progress, then the ones waiting and the ones that wait for you, each with its next step. A click opens the page of the task; *All* opens Issues.

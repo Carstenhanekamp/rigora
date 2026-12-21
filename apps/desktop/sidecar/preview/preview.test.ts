@@ -6,7 +6,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { buildPreview, clean, clearPreviews, shims, withTailwind } from "./index.ts";
+import { buildPreview, clean, clearPreviews, shims, withBinary, withTailwind } from "./index.ts";
 import { namedImports, shimFor } from "./shims.ts";
 
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-preview-cache-"));
@@ -185,4 +185,11 @@ it("knows which names a file imports from a module, and cleans error text", () =
   expect(clean("a\u0000\nb\u001b[31m" + "x".repeat(300))).toHaveLength(200);
   expect(clean("a\u0000\nb")).toBe("a b");
   expect(clean(42)).toBe("");
+});
+
+it("does not leave its own esbuild behind for the commands of a project", async () => {
+  const seen = await withBinary("/rigora-esbuild", async () => process.env.ESBUILD_BINARY_PATH);
+  expect([seen, process.env.ESBUILD_BINARY_PATH]).toEqual(["/rigora-esbuild", undefined]);
+  await withBinary("/rigora-esbuild", () => Promise.reject(new Error("x"))).catch(() => {});
+  expect(process.env.ESBUILD_BINARY_PATH).toBeUndefined();
 });

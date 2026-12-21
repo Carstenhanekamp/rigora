@@ -1,4 +1,4 @@
-import { CHECK_SCRIPTS, installOf, packageManager, runPackage, runScript, scriptsOf, type ScriptResult } from "@rigora/adapters";
+import { CHECK_SCRIPTS, failReason, installOf, packageManager, runPackage, runScript, scriptsOf, type ScriptResult } from "@rigora/adapters";
 import type { TaskCheck, TaskProblem } from "@rigora/protocol";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -33,7 +33,6 @@ export const leftOf = (dir: string) =>
     () => undefined,
   );
 export const isClean = async (dir: string) => (await leftOf(dir))?.length === 0;
-const lastLine = (s: string) => s.trim().split("\n").pop()?.trim().slice(0, 160) ?? "";
 
 // The checks run on the commit in a clean folder of their own, so they never touch the task's folder and prove exactly that commit.
 // prefix: where the project is inside its repository.
@@ -133,7 +132,9 @@ export async function verifyTask(dir: string, on: { base: string; branch: string
     const field = await readFile(join(home, "package.json"), "utf8").then((t) => String(JSON.parse(t).packageManager), () => "");
     const berry = existsSync(join(home, ".yarnrc.yml")) || Number(/^yarn@(\d+)/.exec(field)?.[1] ?? 1) >= 2;
     const { code, output } = await pkg(pm, installOf(pm, berry, existsSync(join(home, "package-lock.json"))).split(" ").slice(1), home, signal);
-    return code === 0 ? undefined : lastLine(output) || `code ${code}`;
+    if (code === 0) return undefined;
+    await say(`Rigora: installing failed\n${output.trim().split("\n").slice(-20).join("\n")}`);
+    return failReason(output) || `code ${code}`;
   }
 
   // The same scripts on the commit the task started from. Cannot tell: it counts as open.

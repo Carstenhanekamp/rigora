@@ -2,12 +2,13 @@ import type { Finding, Issue, Project, SecurityOverview, SecuritySource, Severit
 import { Badge, Button, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { useEffect, useState } from "react";
 import { promptData } from "@rigora/mcp/task-prompt";
+import { REVIEW, ReviewButton } from "./Checks.tsx";
 import { ago } from "./Git.tsx";
 import { PackagesButton } from "./Issues.tsx";
 import { useBusy, useRunning } from "./running.ts";
 import { SendMany } from "./SendWindow.tsx";
 import { call, on } from "./sidecar.ts";
-import { SendButton, TaskChip, taskOf, useTasks, whyNot } from "./Tasks.tsx";
+import { ClaudeCodeButton, SendButton, TaskChip, taskOf, useTasks, whyNot } from "./Tasks.tsx";
 
 type Load = { state: "loading" } | { state: "ready"; data: SecurityOverview } | { state: "error"; message: string };
 type Row = { f: Finding; status: "open" | "ignored" | "resolved" };
@@ -26,6 +27,13 @@ const SCANS: { id: Scanner; title: string; short: string; reads: string }[] = [
   { id: "osv", title: "Known leaks in packages", short: "packages with known leaks", reads: "lockfile" },
 ];
 const AUDITS: SecuritySource[] = ["security-review", "cloudflare-audit", "aikido"];
+// These two need what the user has in their own Claude Code, a skill or a login, so they start there.
+const AUDIT: Partial<Record<SecuritySource, string>> = {
+  "cloudflare-audit": "Look for security problems in this project with the security-audit skill of Cloudflare. If that skill is not installed, say how I install it and stop.",
+  aikido: "Scan this project with Aikido and get its open issues. If Aikido is not connected or not signed in, say what I must do and stop.",
+};
+export const auditPrompt = (source: SecuritySource) =>
+  `${AUDIT[source]}\n\nOnly read: change no files. Report the result with the Rigora tool rigora_report_security_findings (source: ${source}), also an empty list when you find nothing. Never include the value of a key or password. If that tool is missing, tell me to connect Claude Code in Rigora under MCP and AI tools.`;
 const statusLabel = { open: "Open", ignored: "False positive", resolved: "Resolved" } as const;
 
 const placeOf = (f: Finding) => [f.file && (f.line ? `${f.file}:${f.line}` : f.file), f.package, f.commit && `commit ${f.commit}`].filter(Boolean).join(" · ");
@@ -68,8 +76,15 @@ export function SecurityPage({ project, issues, onChange, onOpenIssue, requested
       (data) => setLoad(data ? { state: "ready", data } : { state: "error", message: "No project open." }),
       (e) => setLoad({ state: "error", message: (e as Error).message }),
     );
-  useEffect(() => void fetch(), []);
   useEffect(() => on("security.changed", () => void fetch()), []);
+  // An AI tool reports from its own process: read again when the review task moves on, and when the user comes back from Claude Code.
+  const reviewing = taskOf(tasks.load, REVIEW)?.state;
+  useEffect(() => void (fetch(), onChange()), [reviewing]);
+  useEffect(() => {
+    const back = () => (void fetch(), onChange());
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
 
   const work = async (method: "security.scan" | "security.setup", params: { scanner?: Scanner } = {}) => {
     const set = method === "security.setup" ? setInstalling : setScanning;
@@ -176,9 +191,18 @@ export function SecurityPage({ project, issues, onChange, onOpenIssue, requested
           <div key={s} className="flex items-center justify-between gap-2 border-b border-line py-2 last:border-0">
             <div className="min-w-0">
               <div className="font-medium">{sourceName[s]}</div>
-              <div className="text-(length:--text-sm) text-fg-2">{run?.ranAt ? ago(run.ranAt) : "never"}</div>
+              <div className="text-(length:--text-sm) text-fg-2">{[run?.ranAt ? ago(run.ranAt) : "never", AUDIT[s] && "in Claude Code"].filter(Boolean).join(" · ")}</div>
             </div>
-            {run?.error ? <Badge tone="error">Failed</Badge> : null}
+            <span className="flex shrink-0 items-center gap-2">
+              {run?.error && <Badge tone="error">Failed</Badge>}
+              {s === "security-review" ? (
+                <ReviewButton project={project} tasks={tasks} onFail={setSendFailed} />
+              ) : (
+                <ClaudeCodeButton label={`Start in Claude Code: ${sourceName[s]}`} prompt={() => auditPrompt(s)} folder={async () => project.path} onFail={setSendFailed}>
+                  Start
+                </ClaudeCodeButton>
+              )}
+            </span>
           </div>
         );
       })}

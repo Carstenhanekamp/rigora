@@ -12,7 +12,7 @@ import type { Profile } from "./tools.ts";
 import { detectProblems } from "./detect.ts";
 import { parsePlan, planArgs, planPrompt } from "./planTask.ts";
 import { parseReview, reviewArgs, reviewPrompt } from "./reviewTask.ts";
-import { branchOf, isOurs, isPackageTask, RUN_DEFAULTS, runOptionsOf, promptData, TASK_ID, taskPrompt, TOO_LATE, type RunOptions } from "./taskPrompt.ts";
+import { branchOf, isOurs, isPackageTask, NO_ACCESS, NO_ANSWER, RUN_DEFAULTS, runOptionsOf, promptData, TASK_ID, taskPrompt, TOO_LATE, type RunOptions } from "./taskPrompt.ts";
 import { readTasks, recheckTask, reportTask, retryTask, setPlan, settleTask, updateCheck, waitNote } from "./tasks.ts";
 import { git, isClean, LEFT_OUT, leftOut, verifyTask, type Pkg, type Review } from "./verifyTask.ts";
 
@@ -361,6 +361,20 @@ async function planOnce(root: string, task: ClaudeTask, dir: string, bin: string
 // Checks again without Claude. The folder stays: the user may have Claude Code open in it.
 const checkOnce = async (root: string, id: string, deps: Deps): Promise<void> => tellEnd(root, await prove(root, id, deps));
 
+// What gh and git say when the account may not see the repository, or there is no login for it.
+const noAccess = (message: string) => /could not resolve to a repository|repository .*not found|not found\.?$|HTTP 40[34]|permission .*denied|error: 403|could not read username|authentication failed/im.test(message);
+
+// The same as Claude does at the end of its run: a normal push of the task's own branch and a draft.
+async function openPull(dir: string, task: ClaudeTask, base: string, gh: Run): Promise<string | undefined> {
+  const branch = branchOf(task.id);
+  await git(dir, ["push", "-u", "origin", branch]);
+  const list = (title: string, lines: string[] = []) => (lines.length ? [title, ...lines.map((l) => `- ${l}`), ""] : []);
+  const body = [...list("What changed:", task.changed), ...list("Before it goes live:", task.deploy)].join("\n") || task.title;
+  const args = ["pr", "create", "--head", branch, "--base", base.replace(/^origin\//, ""), "--title", task.title, "--body", body];
+  const made = await gh([...args, "--draft"], dir).catch((e: Error) => (/draft/i.test(e.message.split("\n").slice(1).join("\n")) ? gh(args, dir) : Promise.reject(e))); // a repository without drafts
+  return /https:\/\/\S+/.exec(made)?.[0];
+}
+
 // Rigora's own checks (plan 0048), then the PR on klaar or back to concept. undefined: stopped, or cut off by closing the app.
 async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask | undefined> {
   const stop = new AbortController();
@@ -401,10 +415,17 @@ async function prove(root: string, id: string, deps: Deps): Promise<ClaudeTask |
       // Claude did not name a PR; there may be one, and then it is still a draft. Without GitHub or a login there is none:
       // Claude uses the same gh.
       const found = await gh(["pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // \"\""], dir).catch((e: Error) => {
-        if (!(e instanceof GhMissing) && !/no git remotes|none of the git remotes|auth login|GH_TOKEN/i.test(e.message)) unsure = "not certain whether there is a PR: GitHub does not answer";
-        return "";
+        if (!(e instanceof GhMissing) && !/no git remotes|none of the git remotes|auth login|GH_TOKEN/i.test(e.message)) unsure = noAccess(e.message) ? NO_ACCESS : NO_ANSWER;
+        return undefined;
       });
-      task.pr = found.trim() || undefined;
+      task.pr = found?.trim() || undefined;
+      // Claude could not push or open it: Rigora does, so the work does not end on a branch nobody sees (decision 0104).
+      if (found?.trim() === "" && (await aheadOf(dir, base)) && (await git(dir, ["remote", "get-url", "origin"]).then(() => true, () => false)))
+        task.pr = await openPull(dir, task, base, gh).catch((e: Error & { stderr?: string }) => {
+          const why = String(e.stderr || e.message);
+          unsure = noAccess(why) ? NO_ACCESS : `opening the pull request did not work: ${lastLine(why)}`;
+          return undefined;
+        });
       if (task.pr) await updateCheck(root, id, { pr: task.pr });
     }
     // A fresh Claude that only reads, on the commit the checks just passed on.

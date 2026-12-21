@@ -1,10 +1,14 @@
 import type { CheckItem, Feature, Project, StepId, WorkflowOverview } from "@rigora/protocol";
 import { Badge, Button, Dialog, ErrorLine, Panel, PanelSkeleton, PanelState, TopBar } from "@rigora/ui";
 import { slugOf } from "@rigora/core/slug";
-import { useEffect, useState } from "react";
-import { NewDialog } from "./Memory.tsx";
+import { stepOfSkill } from "@rigora/mcp/skill-text";
+import { isFeature, promptData } from "@rigora/mcp/task-prompt";
+import { useContext, useEffect, useState } from "react";
+import { stepsOf, Strip } from "./Fix.tsx";
+import { field } from "./parts.tsx";
 import { useBusy } from "./running.ts";
 import { call } from "./sidecar.ts";
+import { labelOf, nextOf, OpenTask, useTasks } from "./Tasks.tsx";
 
 type Load = { state: "loading" } | { state: "ready"; data: WorkflowOverview } | { state: "error"; message: string };
 
@@ -32,6 +36,56 @@ const promptFor = (project: string, f: Feature) =>
     ...f.checks.filter((c) => c.state === "error").map((c) => `- ${c.label}${c.detail ? ` (${c.detail})` : ""}${c.output ? `:\n${c.output}` : ""}`),
     "Fix them following the workflow, then say what you changed.",
   ].join("\n");
+
+// The user's own words are the instruction, so they are not in quotes.
+export const featurePrompt = (project: string, title: string, what: string) =>
+  [
+    `Build something new in ${promptData(project, 80)}: ${title}`,
+    "What the user wants:",
+    what,
+    "Follow the workflow of this project (AGENTS.md and .claude/skills) when it has one. Use the components and patterns that are already there before you make new ones, and build only what is asked. Add tests when the project has tests.",
+  ].join("\n\n");
+
+// A new feature goes to Claude as a task that starts with a plan (decision 0105). Or the user starts with an empty plan and a branch.
+function FeatureDialog({ onSend, onOwn, onClose }: { onSend: (title: string, what: string) => Promise<void>; onOwn: (title: string) => Promise<void>; onClose: () => void }) {
+  const [title, setTitle] = useState("");
+  const [what, setWhat] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const go = async (work: Promise<void>) => {
+    setBusy(true);
+    setError(undefined);
+    await work.then(onClose, (e: Error) => (setError(e.message), setBusy(false)));
+  };
+  return (
+    <Dialog title="New feature" isOpen isBusy={busy} onClose={onClose}>
+      <form onSubmit={(e) => (e.preventDefault(), void go(onSend(title.trim(), what.trim())))} className="mt-4 flex flex-col gap-3">
+        <label className="block">
+          <span className="mb-1 block text-(length:--text-sm) font-medium text-fg-2">Name</span>
+          <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Newsletter sign-up" className={`${field} h-(--size-input)`} />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-(length:--text-sm) font-medium text-fg-2">What should it do?</span>
+          <textarea value={what} onChange={(e) => setWhat(e.target.value)} maxLength={4000} rows={5} placeholder="A form at the bottom of every page. The address is saved in the CMS and the visitor gets a thank-you message." className={`${field} resize-y py-1.5`} />
+        </label>
+        {error && <ErrorLine>{error}</ErrorLine>}
+        <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+          {slugOf(title) && (
+            <Button variant="ghost" className="-ml-3" isDisabled={busy} onPress={() => void go(onOwn(title.trim()))}>
+              Only make branch and plan
+            </Button>
+          )}
+          <Button className="ml-auto" isDisabled={busy} onPress={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" isDisabled={busy || !title.trim() || !what.trim()}>
+            {busy ? "Sending…" : "Ask Claude for a plan"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
 
 // Board Werkwijzen (4.3): running features, the step each is in, and the checklist of that step.
 // `requested`: Archief › Nieuwe feature in the menu bar (plan 0040). Called once the overview is there.
@@ -70,6 +124,12 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
   };
 
   const d = load.state === "ready" ? load.data : undefined;
+  const tasks = useTasks(project);
+  const openTask = useContext(OpenTask);
+  const atClaude = tasks.load.state === "ready" ? tasks.load.tasks.filter(isFeature) : [];
+  const count = (d?.features.length ?? 0) + atClaude.length;
+  // Other skills, such as one about design, are no steps to follow.
+  const hasSteps = !!d && (d.agents !== "missing" || d.skills.some((s) => Object.hasOwn(stepOfSkill, s.name.toLowerCase())));
   useEffect(() => {
     // Runs when the request or the data arrives; requested() clears it in App first, so the action runs once.
     if (!requested || !d) return;
@@ -103,36 +163,61 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
       ) : (
         <p className="m-0 mt-1.5 text-fg-2">No skills in .claude/skills yet.</p>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5">
-        <span className="whitespace-nowrap">AGENTS.md for Codex</span>
-        {d.agents === "synced" ? (
-          <Badge tone="live">{agentsLabel.synced}</Badge>
-        ) : (
-          <span className="flex items-center gap-2">
-            <Badge tone="warning">{agentsLabel[d.agents]}</Badge>
-            {d.skills.length > 0 && (
-              <Button isDisabled={busy !== undefined} onPress={() => act("sync", "workflow.syncAgents")}>
-                {busy === "sync" ? "Updating…" : "Update"}
-              </Button>
+      {!hasSteps ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5">
+          <span>Design, Build, Check, Test, Ship</span>
+          <Button onPress={onEdit}>Set up steps</Button>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5">
+            <span className="whitespace-nowrap">AGENTS.md for Codex</span>
+            {d.agents === "synced" ? (
+              <Badge tone="live">{agentsLabel.synced}</Badge>
+            ) : (
+              <span className="flex items-center gap-2">
+                <Badge tone="warning">{agentsLabel[d.agents]}</Badge>
+                {d.skills.length > 0 && (
+                  <Button isDisabled={busy !== undefined} onPress={() => act("sync", "workflow.syncAgents")}>
+                    {busy === "sync" ? "Updating…" : "Update"}
+                  </Button>
+                )}
+              </span>
             )}
-          </span>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5">
-        <span>
-          CI file
-          {!d.ci.yaml && <span className="block text-(length:--text-sm) text-fg-2">{d.skills.length ? "Check and Test have no script from package.json" : "Save the steps first"}</span>}
-        </span>
-        <span className="flex items-center gap-2">
-          <Badge tone={d.ci.state === "synced" ? "live" : d.ci.state === "foreign" ? "neutral" : "warning"}>{ciLabel[d.ci.state]}</Badge>
-          {d.ci.yaml && d.ci.state !== "synced" && (
-            <Button isDisabled={busy !== undefined} onPress={() => (setCiError(undefined), setCiOpen(true))}>
-              {d.ci.state === "missing" ? "Create CI file" : d.ci.state === "differs" ? "Update CI file" : "View"}
-            </Button>
-          )}
-        </span>
-      </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5">
+            <span>
+              CI file
+              {!d.ci.yaml && <span className="block text-(length:--text-sm) text-fg-2">{d.skills.length ? "Check and Test have no script from package.json" : "Save the steps first"}</span>}
+            </span>
+            <span className="flex items-center gap-2">
+              <Badge tone={d.ci.state === "synced" ? "live" : d.ci.state === "foreign" ? "neutral" : "warning"}>{ciLabel[d.ci.state]}</Badge>
+              {d.ci.yaml && d.ci.state !== "synced" && (
+                <Button isDisabled={busy !== undefined} onPress={() => (setCiError(undefined), setCiOpen(true))}>
+                  {d.ci.state === "missing" ? "Create CI file" : d.ci.state === "differs" ? "Update CI file" : "View"}
+                </Button>
+              )}
+            </span>
+          </div>
+        </>
+      )}
     </section>
+  );
+  const claudeList = atClaude.length > 0 && (
+    <div className="flex min-w-0 basis-full flex-col gap-4 pb-1">
+      {atClaude.map((t) => (
+        <section key={t.id} aria-label={t.title} className="flex flex-col gap-2">
+          <div className="flex items-center gap-2.5 pl-1">
+            <h2 className="m-0 min-w-0 truncate text-(length:--text-ui) font-semibold">{t.title}</h2>
+            <span className="shrink-0 text-(length:--text-sm) text-fg-2">{labelOf(t)}</span>
+            <Button variant={nextOf(t) ? "primary" : "secondary"} className="ml-auto" aria-label={`${nextOf(t) ?? "Open"}: ${t.title}`} onPress={() => openTask(t.id)}>
+              {nextOf(t) ?? "Open"}
+            </Button>
+          </div>
+          <Strip steps={stepsOf(t)} />
+        </section>
+      ))}
+    </div>
   );
   const saveCi = async (yaml: string) => {
     setCiBusy(true);
@@ -150,24 +235,18 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
 
   return (
     <>
-      <TopBar crumbs={[project.name, "Workflows"]} detail={d && `${d.features.length === 1 ? "1 running feature" : `${d.features.length} running features`}`}>
+      <TopBar crumbs={[project.name, "Workflows"]} detail={d && (count === 1 ? "1 running feature" : `${count} running features`)}>
         {d && <Button onPress={onEdit}>Edit workflow</Button>}
         {d && (
-          <Button variant="primary" onPress={() => setAdding(true)}>
+          <Button variant={count ? "primary" : "secondary"} onPress={() => setAdding(true)}>
             New feature
           </Button>
         )}
       </TopBar>
       {adding && (
-        <NewDialog
-          title="New feature"
-          submit="Create and switch"
-          detail={(name) => (
-            <>
-              Branch <span className={mono}>feature/{slugOf(name)}</span> and a plan in <span className={mono}>.rigora/plans</span>
-            </>
-          )}
-          onSubmit={async (title) => {
+        <FeatureDialog
+          onSend={async (title, what) => openTask(await tasks.send(title, featurePrompt(project.name, title, what), [`feature:${slugOf(title) || "new"}`], true))}
+          onOwn={async (title) => {
             setSelected(await call<string>("workflow.feature", { title }));
             onChange(); // another branch and a new plan: Git and Geheugen read again
             await fetch();
@@ -212,12 +291,19 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
                   {failed}
                 </div>
               )}
-              <Panel title="Workflows">
-                <PanelState title="No running feature" text="A feature starts with a plan in .rigora/plans/. Ask your AI tool to start with the design step; then it shows up here with its steps." />
-              </Panel>
+              {claudeList || (
+                <Panel title="Features">
+                  <PanelState title="Nothing is being built" text="Describe what you want. Claude reads your project and writes a plan, you approve it, and Claude builds it on a branch of its own.">
+                    <Button variant="primary" onPress={() => setAdding(true)}>
+                      New feature
+                    </Button>
+                  </PanelState>
+                </Panel>
+              )}
             </div>
           ) : (
             <>
+              {claudeList}
               <nav aria-label="Running features" className="flex max-w-[260px] min-w-0 flex-[1_1_220px] flex-col gap-1.5">
                 <div className="px-1 text-(length:--text-sm) text-fg-2">Running features</div>
                 {d.features.map((f) => {

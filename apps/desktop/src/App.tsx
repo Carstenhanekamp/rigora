@@ -272,7 +272,7 @@ export function App() {
   const [workflowDrafts, setWorkflowDrafts] = useState<Record<string, WorkflowDraft>>({});
   const [focus, setFocus] = useState<{ route: string; component: string }>();
   const [memoryFocus, setMemoryFocus] = useState<string>(); // Aanvullen on Overzicht opens that decision
-  const [at, setAt] = useState<{ issue?: string; task?: string }>({}); // the issue or task a click opened, from any screen (plan 0068)
+  const [at, setAt] = useState<{ issue?: string; task?: string; from?: "workflows" }>({}); // the issue or task a click opened, from any screen (plan 0068)
   const [palette, setPalette] = useState<"all" | "projects">(); // ⌘K, or ⌘P for projects only (plan 0035)
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<"scan" | "deploy" | "feature">(); // a menu-bar action the page runs once it has loaded
@@ -406,7 +406,7 @@ export function App() {
   const nav = groupNav(navItems.map((item) => ({ ...item, ...counts[item.id] })));
   const navigate = (id: string) => (setAt({}), setFocus(undefined), setMemoryFocus(undefined), setPending(undefined), setSettingsAt((s) => ({ n: s.n })), setPage(id));
   const openIssue = (key: string) => (navigate("issues"), setAt({ issue: key }));
-  const openTask = (id: string) => (navigate("fix"), setAt({ task: id }));
+  const openTask = (id: string) => (navigate("fix"), setAt({ task: id, ...(page === "workflows" ? { from: page } : {}) }));
   const projects = [...(project ? [{ path: project.path, name: project.name, current: true }] : []), ...recent.filter((r) => r.path !== project?.path)];
 
   // Bezig (plan 0051): what the sidecar runs, and the task at Claude.
@@ -543,7 +543,7 @@ export function App() {
         onOpenProject={() => setOnboarding(2)}
         onSwitchProject={openProject}
         nav={nav}
-        active={page === "workflow-edit" ? "workflows" : page === "fix" ? "issues" : page}
+        active={page === "workflow-edit" ? "workflows" : page === "fix" ? (at.from ?? "issues") : page}
         onNavigate={navigate}
         user={user}
         onSettings={() => navigate("settings")}
@@ -593,7 +593,7 @@ export function App() {
             onOpenArea={navigate}
           />
         ) : project && page === "fix" && at.task ? (
-          <FixPage key={`${project.path}|${at.task}`} project={project} id={at.task} git={git} issues={issues.state === "ready" ? issues.issues : []} onBack={() => navigate("issues")} onChange={() => (fetchGit(true), fetchIssues(), refreshIndex())} />
+          <FixPage key={`${project.path}|${at.task}`} project={project} id={at.task} from={at.from ? "Workflows" : "Issues"} git={git} issues={issues.state === "ready" ? issues.issues : []} onBack={() => navigate(at.from ?? "issues")} onChange={() => (fetchGit(true), fetchIssues(), refreshIndex())} />
         ) : project && page === "memory" ? (
           <MemoryPage key={project.path} project={project} load={memory} git={git} drafts={drafts} setDrafts={setDrafts} focus={memoryFocus} onRetry={fetchMemory} onChange={(m) => (setMemory({ state: "ready", memory: m }), fetchIssues())} />
         ) : project && page === "database" ? (

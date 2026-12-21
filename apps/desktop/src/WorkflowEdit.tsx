@@ -82,8 +82,9 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
     }
   };
   const catalog = data?.catalog ?? [];
-  const template = () => (setDraft({ base: d?.base ?? [], steps: templateSteps(catalog, kindOf(project)) }), setSel(0));
+  const template = () => (setDraft({ base: d?.base ?? [], steps: [...templateSteps(catalog, kindOf(project)), ...(d?.steps ?? [])] }), setSel(0)); // skills that are no steps stay, after them
   // Sjabloon (plan 0045): only the editor state changes; Opslaan writes, Herstellen undoes.
+  const hasSteps = !!d?.steps.some((s) => Object.hasOwn(stepOfSkill, s.folder.toLowerCase()));
   const active = d && templateOf(d.steps, catalog, kindOf(project));
   const apply = (kind: TemplateKind) => d && (edit(applyTemplate(d.steps, templateSteps(catalog, kind))), setAsk(undefined));
   const addStep = () => {
@@ -147,6 +148,11 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
                   <IconButton label={`Move ${s.name} down`} path={DOWN} disabled={i === d.steps.length - 1} onPress={() => (edit(move(d.steps, i, 1)), setSel(i === at ? i + 1 : i + 1 === at ? i : at))} />
                 </div>
               ))}
+              {!hasSteps && (
+                <Button className="mt-1.5 self-start" onPress={template}>
+                  Add the default steps
+                </Button>
+              )}
               <Button variant="ghost" className="mt-1.5 self-start" onPress={addStep}>
                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
                   <path d={PLUS} />
@@ -155,7 +161,7 @@ export function WorkflowEditPage({ project, draft, setDraft, onDone }: { project
               </Button>
               <label className="mt-4 px-2.5">
                 <span className={label}>Template</span>
-                <select value={active ?? ""} disabled={!d.steps.some((s) => Object.hasOwn(stepOfSkill, s.folder.toLowerCase()))} onChange={(e) => (active ? apply(e.target.value as TemplateKind) : setAsk(e.target.value as TemplateKind))} className={field}>
+                <select value={active ?? ""} disabled={!hasSteps} onChange={(e) => (active ? apply(e.target.value as TemplateKind) : setAsk(e.target.value as TemplateKind))} className={field}>
                   {!active && <option value="">Custom checks</option>}
                   {TEMPLATES.map((t) => (
                     <option key={t.id} value={t.id}>

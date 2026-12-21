@@ -179,7 +179,7 @@ export function IssuesPage({
       ) : tab === "merged" ? (
         <MergedTab project={project} load={merged.load} onRefresh={() => void merged.refresh()} issues={all} checks={rows ?? []} onAgain={(t, list) => tasks.send(t.title, issuesPrompt(project.name, list), list.flatMap(keysOf)).then(() => setTab("open"))} />
       ) : groups.every(([, list]) => list.length === 0) ? (
-        <div className="flex max-w-260 flex-col gap-5">
+        <div className="flex flex-col gap-5">
           {taskList}
           <Panel title="Issues">
             {tab === "ignored" ? (
@@ -202,7 +202,7 @@ export function IssuesPage({
           </Panel>
         </div>
       ) : (
-        <div className="flex min-h-0 max-w-260 flex-1 flex-col gap-5 overflow-y-auto">
+        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto">
           {taskList}
           {groups
             .filter(([, list]) => list.length)

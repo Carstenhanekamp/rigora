@@ -67,6 +67,17 @@ const liveRun: RunScript = (pm, script, cwd, signal) => runPackage(pm, ["run", s
 export const installOf = (pm: string, berry: boolean, npmLock: boolean): string =>
   ({ pnpm: "pnpm install --frozen-lockfile", bun: "bun install --frozen-lockfile", yarn: berry ? "yarn install --immutable" : "yarn install --frozen-lockfile" })[pm] ?? (npmLock ? "npm ci" : "npm install");
 
+// Why a package manager stopped, in one line. Its last line is often only where the log is.
+export function failReason(output: string): string {
+  const lines = output
+    .replace(/\u001b\[[0-9;]*m/g, "")
+    .split("\n")
+    .map((l) => ({ npm: /^npm (error|ERR!)/.test(l), text: l.replace(/^npm (error|ERR!) ?/, "").trim() }))
+    .filter(({ text }) => text && !/^(A complete log of this run|code |path |command |errno |syscall |Node\.js v)/.test(text));
+  const found = lines.find(({ text }) => /^\w*Error: |\bERR_[A-Z_]+/.test(text)) ?? lines.find((l) => l.npm) ?? lines.at(-1);
+  return found?.text.slice(0, 200) ?? "";
+}
+
 // The first file:line in the output, as TypeScript, ESLint and test runners print it.
 export function placeOf(output: string): string | undefined {
   const m = /(?:^|[\s(])((?:\.{0,2}\/)?[\w@.-]+(?:\/[\w@.[\]()-]+)*\.(?:tsx?|jsx?|mjs|cjs|vue|svelte|astro))[(:](\d+)/m.exec(output);

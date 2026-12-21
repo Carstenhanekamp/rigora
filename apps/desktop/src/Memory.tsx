@@ -289,9 +289,9 @@ export function MemoryPage({
 const field = "h-(--size-input) w-full rounded-(--radius-sm) border border-line bg-bg px-2.5 text-(length:--text-ui) outline-none focus:ring-2 focus:ring-accent-4";
 
 // Title of a new decision or plan; Werkwijzen uses it for Nieuwe feature (no kind, a detail line instead).
-export function NewDialog({ title, kind: start, detail, submit, onSubmit, onClose }: { title: string; kind?: "decision" | "plan"; detail?: (name: string) => ReactNode; submit: string; onSubmit: (name: string, kind: "decision" | "plan") => Promise<void>; onClose: () => void }) {
+export function NewDialog({ title, kind: start, submit, onSubmit, onClose }: { title: string; kind: "decision" | "plan"; submit: string; onSubmit: (name: string, kind: "decision" | "plan") => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState("");
-  const [kind, setKind] = useState(start ?? "plan");
+  const [kind, setKind] = useState(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const send = async () => {
@@ -308,16 +308,13 @@ export function NewDialog({ title, kind: start, detail, submit, onSubmit, onClos
   return (
     <Dialog title={title} isOpen isBusy={busy} onClose={onClose}>
       <form onSubmit={(e) => (e.preventDefault(), void send())} className="mt-4">
-        {start && (
-          <div className="mb-3">
-            <Segmented label="Type" value={kind} onChange={setKind} options={[{ id: "decision", label: "Decision" }, { id: "plan", label: "Plan" }]} />
-          </div>
-        )}
+        <div className="mb-3">
+          <Segmented label="Type" value={kind} onChange={setKind} options={[{ id: "decision", label: "Decision" }, { id: "plan", label: "Plan" }]} />
+        </div>
         <label className="block">
-          <span className="mb-1 block text-(length:--text-sm) font-medium text-fg-2">{start ? "Title" : "Name"}</span>
+          <span className="mb-1 block text-(length:--text-sm) font-medium text-fg-2">Title</span>
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} className={field} />
         </label>
-        {detail && name.trim() && <div className="mt-2 text-(length:--text-sm) text-fg-2">{detail(name)}</div>}
         {error && (
           <div role="alert" className="mt-2.5 text-(length:--text-sm) text-error-fg">
             {error}

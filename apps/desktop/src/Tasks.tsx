@@ -53,6 +53,7 @@ export function useTasks(project?: Project) {
     try {
       await call<ClaudeTask>("tasks.add", { id, title, prompt, issues, planFirst });
       await refresh();
+      return id;
     } finally {
       setSending(false);
     }
@@ -205,15 +206,22 @@ export function PrButton({ pr, className = "h-6 px-2.5" }: { pr: string; classNa
 
 // Verder in Claude Code (plan 0049): the prompt on the clipboard first, still inside the click (WebKit), then a session in the
 // task's folder. Claude Code only fills the prompt in; the user sends it.
-export function ResumeButton({ task, onFail, className = "h-6 px-2.5" }: { task: ClaudeTask; onFail: (message?: string) => void; className?: string }) {
+export function ResumeButton({ task, className = "h-6 px-2.5", variant = task.state === "draft" ? "primary" : "secondary", onFail }: { task: ClaudeTask; onFail: (message?: string) => void; className?: string; variant?: "primary" | "secondary" }) {
+  return (
+    <ClaudeCodeButton label={`Continue in Claude Code: ${task.title}`} variant={variant} className={className} onFail={onFail} prompt={() => continuePrompt(task)} folder={() => call<string>("tasks.folder", { id: task.id })}>
+      Continue in Claude Code
+    </ClaudeCodeButton>
+  );
+}
+export function ClaudeCodeButton({ label, prompt: write, folder, onFail, children, ...button }: { label: string; prompt: () => string; folder: () => Promise<string>; onFail: (message?: string) => void; children: string; className?: string; variant?: "primary" | "secondary" }) {
   const [done, setDone] = useState<string>();
   const go = async () => {
     onFail(undefined);
-    const prompt = continuePrompt(task);
+    const prompt = write();
     const { resume } = loadSettings();
     const copied = await navigator.clipboard.writeText(prompt).then(() => true, () => false);
     try {
-      if (resume !== "copy") await openClaude(claudeLink(resume, await call<string>("tasks.folder", { id: task.id }), prompt));
+      if (resume !== "copy") await openClaude(claudeLink(resume, await folder(), prompt));
       else if (!copied) throw new Error("Copy failed");
       setDone(resume === "copy" ? "Copied" : "Opened");
       setTimeout(() => setDone(undefined), 1500);
@@ -222,8 +230,8 @@ export function ResumeButton({ task, onFail, className = "h-6 px-2.5" }: { task:
     }
   };
   return (
-    <Button variant={task.state === "draft" ? "primary" : "secondary"} className={className} aria-label={`Continue in Claude Code: ${task.title}`} onPress={() => void go()}>
-      {done ?? "Continue in Claude Code"}
+    <Button {...button} aria-label={label} onPress={() => void go()}>
+      {done ?? children}
     </Button>
   );
 }

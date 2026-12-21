@@ -8,14 +8,11 @@ import { checkMerged, checkMerges } from "./checkMerged.ts";
 import { detectProblems } from "./detect.ts";
 import { mergeTask, readPull } from "./mergeTask.ts";
 import { syncPulls } from "./mergedTasks.ts";
-import { parsePlan, planArgs } from "./planTask.ts";
 import { formatUnchecked, projectChecks } from "./projectChecks.ts";
-import { DENIED, onTaskEnd, setRunOptions, startTask, sweepWorktrees, worktreeOf, type Spawn } from "./runTask.ts";
-import { addTask, answerPlan, askChange, formatTasks, readTasks, reportTask, retryTask, setPlan, settleTask, shownTasks, stopTask, tasksFile, updateCheck } from "./tasks.ts";
+import { addTask, formatTasks, readTasks, reportTask, settleTask, shownTasks, stopTask, tasksFile } from "./tasks.ts";
 
 // The loop from scan to live (plan 0068).
 process.env.RIGORA_CACHE_DIR = mkdtempSync(join(tmpdir(), "rigora-loop-"));
-setRunOptions({ review: false });
 
 const repo = () => {
   const root = mkdtempSync(join(tmpdir(), "rigora-loop-root-"));
@@ -28,12 +25,14 @@ const repo = () => {
 };
 const get = async (root: string, id: string) => (await readTasks(root)).find((t) => t.id === id)!;
 const COMMIT = "c".repeat(40);
+// What Rigora's check left on a task, written as the check would.
+const patch = async (root: string, id: string, change: object) => writeFileSync(tasksFile(root), JSON.stringify((await readTasks(root)).map((t) => (t.id === id ? { ...t, ...change } : t))));
 // A task of Rigora whose pull request is checked and waits for the user.
 async function ready(root: string, issues: string[] = []) {
   const t = await addTask(root, "Fix", "Fix it.", issues);
   await reportTask(root, t.id, { start: true, own: true, branch: `rigora/${t.id}` });
   await reportTask(root, t.id, { done: true, pr: "https://github.com/x/y/pull/7" });
-  await updateCheck(root, t.id, { state: "pr", commit: COMMIT, checks: [{ name: "test", ok: true }] });
+  await patch(root, t.id, { state: "pr", commit: COMMIT, checks: [{ name: "test", ok: true }] });
   return t.id;
 }
 const github = (view: object, seen: string[][] = []) => {
@@ -78,7 +77,7 @@ it("merges only the commit it checked, with green checks, without a conflict", a
 it("does not merge work that is not checked, or that is not Rigora's", async () => {
   const { root } = repo();
   const id = await ready(root);
-  await askChange(root, id, "A customer may cancel");
+  await patch(root, id, { commit: undefined });
   const { gh, merges } = github({});
   await expect(mergeTask(root, id, gh)).rejects.toThrow(/not checked this work/);
   const other = await addTask(root, "x", "x");
@@ -88,55 +87,13 @@ it("does not merge work that is not checked, or that is not Rigora's", async () 
   expect(merges()).toEqual([]);
 });
 
-it("asks for a change in the same work, and a stop leaves the pull request waiting", async () => {
-  const { root } = repo();
-  const id = await ready(root);
-  await askChange(root, id, "  A customer may cancel  ");
-  let t = await get(root, id);
-  expect(t).toMatchObject({ state: "queue", ask: "A customer may cancel", pr: "https://github.com/x/y/pull/7" });
-  expect([t.commit, t.checks]).toEqual([undefined, undefined]); // the old proof does not count for new work
-  expect(t.prompt).toContain("Later the user asked for this change: A customer may cancel");
-  await stopTask(root, id);
-  t = await get(root, id);
-  expect([t.state, t.ask]).toEqual(["draft", undefined]);
-  await expect(askChange(root, id, " ")).rejects.toThrow(/one sentence/);
-  expect(shownTasks([t])).toHaveLength(1);
-
-  // Also when Claude is done and Rigora checks the change.
-  await askChange(root, id, "And refund");
-  await reportTask(root, id, { start: true, own: true });
-  await reportTask(root, id, { done: true });
-  expect((await get(root, id)).state).toBe("check");
-  await stopTask(root, id);
-  expect((await get(root, id)).state).toBe("draft");
-  await stopTask(root, id); // Remove
-  expect((await get(root, id)).state).toBe("stopped");
-});
-
-it("lets another client finish a task that waits after a plan or a change", async () => {
-  const { root } = repo();
-  const t = await addTask(root, "x", "x", [], undefined, true);
-  await reportTask(root, t.id, { start: true, own: true, branch: `rigora/${t.id}` }, "claude-code");
-  await setPlan(root, t.id, { change: ["a"], same: [], files: [], you: [], choices: [] });
-  await answerPlan(root, t.id, { build: [] });
-  const changed = await ready(root);
-  await askChange(root, changed, "More");
-  expect(formatTasks(await readTasks(root))).toContain(`next: ${t.id}`);
-  for (const id of [t.id, changed]) {
-    await reportTask(root, id, { start: true }, "cursor");
-    await reportTask(root, id, { done: true, branch: "cursor/fix", pr: "https://github.com/x/y/pull/9" }, "cursor");
-    expect(await get(root, id)).toMatchObject({ state: "pr", branch: "cursor/fix", pr: "https://github.com/x/y/pull/9" }); // no check of Rigora that never comes
-  }
-});
-
 it("keeps a pull request that waits, however old, and the reason of a failed run", async () => {
   const { root } = repo();
   const id = await ready(root);
   const failed = await addTask(root, "y", "y");
   await reportTask(root, failed.id, { start: true });
   await reportTask(root, failed.id, { failed: "tests do not start" });
-  await retryTask(root, failed.id);
-  expect(await get(root, failed.id)).toMatchObject({ state: "queue", before: "tests do not start" });
+  expect(await get(root, failed.id)).toMatchObject({ state: "failed", note: "tests do not start" });
   const done = await addTask(root, "z", "z");
   await reportTask(root, done.id, { start: true });
   await reportTask(root, done.id, { done: true });
@@ -145,29 +102,6 @@ it("keeps a pull request that waits, however old, and the reason of a failed run
   const left = (await readTasks(root)).map((t) => t.id);
   expect(left).toContain(id);
   expect(left).not.toContain(done.id);
-});
-
-it("plans first: Claude only reads, and builds what the user approved", async () => {
-  const { root, git } = repo();
-  const task = await addTask(root, "Orders", "Protect the orders.", [], undefined, true);
-  const plan = { change: ["Only staff can change orders"], same: ["Customers can still order"], files: ["collections/Orders.ts"], you: [], choices: [{ question: "Who may delete?", options: ["Nobody, it is safest", "Admins"] }] };
-  let args: string[] = [];
-  const spawn: Spawn = (_bin, a) => ((args = a), { done: Promise.resolve({ code: 0, output: "", result: plan }), kill: () => {} });
-  await startTask(root, task.id, { bin: "claude", spawn, signedIn: async () => true, pkg: async () => ({ code: 0, output: "" }), gh: async () => "" });
-  for (let i = 0; i < 4000 && (await get(root, task.id)).state !== "plan"; i++) await new Promise((r) => setTimeout(r, 25));
-  expect(await get(root, task.id)).toMatchObject({ state: "plan", plan });
-  expect(git("log", "--oneline", "--all").split("\n")).toHaveLength(1); // nothing was changed
-  expect(args.join(" ")).not.toContain("acceptEdits");
-  expect(args[args.indexOf("--tools") + 1]).toBe("Read,Grep,Glob"); // a command could write in the task's own folder
-  expect(planArgs({ model: "opus", effort: "high", review: true } as never, DENIED).join(" ")).not.toMatch(/acceptEdits|Bash\(git push -u/);
-
-  await answerPlan(root, task.id, { build: [1] });
-  const t = await get(root, task.id);
-  expect(t.state).toBe("queue");
-  expect(t.planFirst).toBeUndefined();
-  expect(t.prompt).toMatch(/approved this plan[\s\S]*Only staff can change orders[\s\S]*Who may delete\? Admins/);
-  await expect(answerPlan(root, task.id, { build: [] })).rejects.toThrow(/no plan/);
-  expect([parsePlan({ change: [] }), parsePlan("text"), parsePlan(null)]).toEqual([undefined, undefined, undefined]);
 });
 
 it("looks for the problem again the way it was found", async () => {
@@ -258,94 +192,6 @@ it("counts Semgrep hits against the commit the work started from, never against 
   expect(await at(2, 1, [1, 2])).toEqual(["gone", "open"]);
   expect(await at(0, 0, [1])).toEqual(["later"]);
   expect(await at(1, 1, [2])).toEqual(["later"]); // the second one was only in the user's own folder
-});
-
-const run = (over: Partial<Parameters<typeof startTask>[2] & object> = {}) => ({ bin: "claude", signedIn: async () => true, pkg: async () => ({ code: 0, output: "" }), detect: async () => [], gh: async () => "", ...over });
-const until = async (root: string, id: string, state: string) => {
-  for (let i = 0; i < 4000 && (await get(root, id)).state !== state; i++) await new Promise((r) => setTimeout(r, 25));
-  return get(root, id);
-};
-
-it("keeps a client from starting a task that waits for a plan, also after Change the plan", async () => {
-  const { root } = repo();
-  const t = await addTask(root, "x", "x", [], undefined, true);
-  await reportTask(root, t.id, { start: true, own: true }, "claude-code");
-  await expect(reportTask(root, t.id, { done: true }, "cursor")).rejects.toThrow(/plan first/); // during the plan run
-  await setPlan(root, t.id, { change: ["a"], same: [], files: [], you: [], choices: [] });
-  await answerPlan(root, t.id, { change: "Differently" });
-  await expect(reportTask(root, t.id, { start: true }, "cursor")).rejects.toThrow(/plan first/);
-  expect((await get(root, t.id)).state).toBe("queue");
-  expect((await reportTask(root, t.id, { failed: "no plan" })).task.state).toBe("failed"); // Rigora itself
-});
-
-it("keeps a change that came too late for the merge, on the screen and on the branch", async () => {
-  const { root, git } = repo();
-  const id = await ready(root);
-  const old = git("rev-parse", "HEAD");
-  await askChange(root, id, "A customer may cancel");
-  let state = "OPEN";
-  const gh = async (args: string[]) => (args.includes(".state") ? state : args.includes(".headRefOid") ? old : args.includes(".url") ? "https://github.com/x/y/pull/7" : args.includes("--jq") || args[1] === "ready" ? "" : JSON.stringify({ state: "MERGED", mergeCommit: { oid: old }, baseRefName: "main", url: "https://github.com/x/y/pull/7", headRefOid: old }));
-  const spawn: Spawn = (_bin, _args, dir) => {
-    writeFileSync(join(dir, "more.txt"), "more");
-    execFileSync("git", ["add", "."], { cwd: dir });
-    execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "more"], { cwd: dir });
-    state = "MERGED"; // someone merges on GitHub during the run
-    return { done: Promise.resolve({ code: 0, output: "" }), kill: () => {} };
-  };
-  await startTask(root, id, run({ spawn, gh }));
-  expect(await until(root, id, "draft")).toMatchObject({ state: "draft", note: expect.stringMatching(/merged without the newest work/) });
-  await syncPulls(root, undefined, gh, async () => {});
-  expect(await get(root, id)).toMatchObject({ state: "draft", note: expect.stringMatching(/still on the task's branch/) });
-
-  // Merged before the run started: Claude does not start on a branch that is over.
-  const late = await ready(root);
-  await askChange(root, late, "Something else");
-  await startTask(root, late, run({ gh, spawn: () => expect.unreachable() }));
-  const waiting = await until(root, late, "draft");
-  expect([waiting.note, waiting.ask]).toEqual([expect.stringMatching(/merged before your change started/), undefined]);
-  await syncPulls(root, undefined, gh, async () => {});
-  expect(await get(root, late)).toMatchObject({ state: "done", merged: old, note: waiting.note }); // on the Merged tab, and the user still knows why
-});
-
-it("takes the address of the pull request from GitHub, and starts a change right after a run", async () => {
-  const { root } = repo();
-  const t = await addTask(root, "x", "x");
-  let runs = 0;
-  const spawn: Spawn = (_bin, _args, dir) => {
-    writeFileSync(join(dir, `${++runs}.txt`), "x");
-    writeFileSync(join(dir, ".gitignore"), "node_modules");
-    mkdirSync(join(dir, "node_modules"), { recursive: true });
-    for (let i = 0; i < (process.platform === "win32" ? 1000 : 12_000); i++) writeFileSync(join(dir, "node_modules", `${i}`), ""); // removing it takes a moment, as in a real project
-    execFileSync("git", ["add", "."], { cwd: dir });
-    execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"], { cwd: dir });
-    return { done: reportTask(root, t.id, { done: true, ...(runs > 1 ? { pr: "https://other.example/pull/12" } : {}) }).then(() => ({ code: 0, output: "" })), kill: () => {} };
-  };
-  const gh = async (args: string[]) => (args.includes(".url") ? "https://github.com/x/y/pull/12\n" : "");
-  let asked = false;
-  onTaskEnd((_root, task) => {
-    if (task.id !== t.id || asked) return;
-    asked = true; // before the folder of the run is removed
-    void askChange(root, t.id, "Also this").then(() => startTask(root, t.id, run({ spawn, gh })));
-  });
-  await startTask(root, t.id, run({ spawn, gh }));
-  for (let i = 0; i < 4000 && runs < 2; i++) await new Promise((r) => setTimeout(r, 25));
-  expect(runs).toBe(2);
-  expect((await until(root, t.id, "draft")).pr).toBe("https://github.com/x/y/pull/12");
-  onTaskEnd(() => {});
-});
-
-it("removes the folder of a merged task, and keeps it while it is checked", async () => {
-  const { root } = repo();
-  const id = await ready(root);
-  const dir = worktreeOf(root, id);
-  execFileSync("git", ["worktree", "add", "-q", "--detach", dir], { cwd: root });
-  await settleTask(root, id, "pr", { state: "done", merged: COMMIT });
-  await sweepWorktrees(root);
-  expect(existsSync(dir)).toBe(true);
-  writeFileSync(tasksFile(root), JSON.stringify((await readTasks(root)).map((t) => ({ ...t, updated: Date.now() - 2 * 3600_000 }))));
-  await sweepWorktrees(root);
-  expect(existsSync(dir)).toBe(false);
-  expect(await get(root, id)).toBeDefined();
 });
 
 it("never calls a check done that failed or did not run", () => {

@@ -66,7 +66,7 @@ export function PackagesButton({ project, issues, tasks, onFail }: { project: st
   if (!leaky.length || tasks.load.state !== "ready") return null;
   const packages = batchOf(leaky.filter((i) => (taskOf(tasks.load, keysOf(i))?.state ?? "failed") === "failed"));
   const running = packageTaskOf(tasks.load);
-  const why = running ? (running.pr ? "The pull request for the packages is still open." : "Claude is already working on the packages.") : !packages.length ? whyNot(tasks.load, leaky.flatMap(keysOf)) : undefined;
+  const why = running ? (running.pr ? "The pull request for the packages is still open." : "Your agent already works on the packages.") : !packages.length ? whyNot(tasks.load, leaky.flatMap(keysOf)) : undefined;
   return (
     <SendButton tasks={tasks} title="Update packages" prompt={() => issuesPrompt(project, packages)} issues={packages.flatMap(keysOf)} why={why} onFail={onFail}>
       Update packages
@@ -96,7 +96,7 @@ export function SendIssues({ project, issues, tasks, onFail }: { project: string
   };
   return (
     <SendMany variant="primary" tasks={tasks} options={options} build={build} max={BATCH} why={why} onFail={onFail}>
-      {n > 1 ? `Send ${n} ${errors ? "errors" : "issues"} to Claude` : "Send to Claude"}
+      {n > 1 ? `Copy ${n} ${errors ? "errors" : "issues"} for your agent` : "Copy for your agent"}
     </SendMany>
   );
 }
@@ -142,7 +142,7 @@ export function IssuesPage({
   const groups = tab === "open" ? ([["Errors", errors], ["Warnings", open.filter((i) => i.severity === "warning")]] as const) : ([["Ignored", ignored]] as const);
   const rows = checks.load.state === "ready" ? checks.load.checks : undefined;
   const complete = !!rows && ranOf(rows) === rows.length;
-  const taskList = tab === "open" && <TasksSection load={tasks.load} onStop={tasks.stop} onRetry={tasks.retry} onCheck={tasks.check} />;
+  const taskList = tab === "open" && <TasksSection load={tasks.load} onStop={tasks.stop} onRetry={tasks.retry} />;
 
   return (
     <>
@@ -257,7 +257,7 @@ function IssueRow({ issue: i, project, tasks, components, isOpen, isFocus, onTog
     await onIgnore(keysOf(i), on, reason).catch((e: Error) => setFailed(e.message));
     setBusy(false);
   };
-  const send = (props: { className?: string; variant?: "primary" | "secondary" }) => <SendButton {...props} aria-label={`Send to Claude: ${i.title}`} tasks={tasks} title={i.title} prompt={() => issuesPrompt(project.name, [i])} issues={keysOf(i)} onFail={setFailed} />;
+  const send = (props: { className?: string; variant?: "primary" | "secondary" }) => <SendButton {...props} aria-label={`Copy for your agent: ${i.title}`} tasks={tasks} title={i.title} prompt={() => issuesPrompt(project.name, [i])} issues={keysOf(i)} onFail={setFailed} />;
   const meta = [i.at && ago(i.at), i.package && (i.package.fix ? `needs at least ${i.package.fix}` : "not every vulnerability has a fix"), i.ignored && `ignored${i.ignoredAt ? ` ${ago(i.ignoredAt)}` : ""}${i.reason ? `: ${i.reason}` : ""}`].filter(Boolean).join(" · ");
   return (
     <li ref={row} className="border-b border-line last:border-0">
@@ -337,7 +337,6 @@ function IssueDetail({ issue: i, project, tasks, task, components, send, onOpenA
     );
   };
   const pages = pagesOf(i, components);
-  const plan = () => tasks.send(i.title, issuesPrompt(project.name, [i]), keysOf(i), true).then(() => onFail(), (error: Error) => onFail(error.message));
   const steps = (list: string[]) => (
     <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-4.5">
       {list.map((s) => (
@@ -366,7 +365,7 @@ function IssueDetail({ issue: i, project, tasks, task, components, send, onOpenA
           </Qa>
         )}
         <Qa q="How sure is Rigora?">{e.sure}</Qa>
-        {!key && e.claude && <Qa q="What will Claude do?">{e.claude}</Qa>}
+        {!key && e.claude && <Qa q="What will your agent do?">{e.claude}</Qa>}
       </dl>
       {i.leaks && !key && (
         <ul aria-label={`Vulnerabilities in ${i.title}`} className="m-0 list-none space-y-1 p-0 text-(length:--text-sm) text-fg-2">
@@ -397,7 +396,7 @@ function IssueDetail({ issue: i, project, tasks, task, components, send, onOpenA
           </div>
           {key && e.claude && (
             <div className="rounded-(--radius-sm) bg-surface p-3.5">
-              <div className="mb-2 font-semibold">Claude does this</div>
+              <div className="mb-2 font-semibold">Your agent does this</div>
               <div>{e.claude}</div>
               {!task && !i.ignored && <div className="mt-3">{send}</div>}
             </div>
@@ -405,11 +404,6 @@ function IssueDetail({ issue: i, project, tasks, task, components, send, onOpenA
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {!task && !i.ignored && !i.package && e.claude && (
-          <Button isDisabled={tasks.sending || tasks.load.state === "loading"} onPress={plan}>
-            Show me the plan first
-          </Button>
-        )}
         {isCi(i) && (
           <Button variant="ghost" aria-expanded={!!log} onPress={showLog}>
             {log ? "Hide log" : "Show log"}

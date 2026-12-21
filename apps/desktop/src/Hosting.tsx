@@ -150,7 +150,7 @@ function MoveSteps({ project, move, tasks, onData, onProblem }: { project: Proje
                 {s.state === "open" ? (
                   <div className="flex flex-wrap gap-2">
                     {(s.id === "ready" || s.id === "parallel" || s.id === "data") &&
-                      (task ? <TaskChip task={task} /> : <Button isDisabled={tasks.sending} onPress={() => void send(s.id as "ready" | "parallel" | "data", `Move: ${s.label.toLowerCase()}`)}>Send to Claude</Button>)}
+                      (task ? <TaskChip task={task} /> : <Button onPress={() => void send(s.id as "ready" | "parallel" | "data", `Move: ${s.label.toLowerCase()}`)}>Copy for your agent</Button>)}
                     {s.id !== "ready" && (
                       <Button isDisabled={busy !== undefined} onPress={() => void act(s.id, "hosting.moveStep", { step: s.id, on: true })}>
                         Done

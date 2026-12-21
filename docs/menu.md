@@ -8,7 +8,7 @@ On macOS Rigora has the native menu bar from the board *MacMenubalk*. macOS draw
 | File | New Feature ⌘N · Open Project… ⌘O · Recent Projects › · Open in Editor ⌘E · Close Window ⌘W |
 | Edit | Undo ⌘Z · Redo ⇧⌘Z · Cut ⌘X · Copy ⌘C · Paste ⌘V · Select All ⌘A |
 | View | Overview ⌘1 · Issues ⌘2 · Git and Environments ⌘3 · Findability ⌘4 · Theme › (Light, Dark, System) · Enter Full Screen ⌃⌘F |
-| Project | Switch Project ⌘P · Search ⌘K · Send to Claude ⇧⌘C · Reindex ⇧⌘I · Start Security Scan · Deploy to Staging… |
+| Project | Switch Project ⌘P · Search ⌘K · Copy for your agent ⇧⌘C · Reindex ⇧⌘I · Start Security Scan · Deploy to Staging… |
 | Window | Minimize ⌘M · Zoom · Bring All to Front |
 | Help | Documentation · Keyboard Shortcuts ⌘/ · Report a Problem… |
 

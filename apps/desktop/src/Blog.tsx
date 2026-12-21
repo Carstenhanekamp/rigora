@@ -226,7 +226,6 @@ export function BlogPage({ project, index, onContent }: { project: Project; inde
   const on = local ? "" : ` on ${targetLabel[target].toLowerCase()}`;
   const draftTask = taskOf(tasks.load, "blog:new");
   const claudeTask = current ? taskOf(tasks.load, `blog:${current.id}`) : undefined;
-  const sendToClaude = (title: string, prompt: string, keys: string[]) => tasks.send(title, prompt, keys).then(() => setFailed(undefined), (e: Error) => setFailed(e.message));
   const status = current && (current.status === "draft" ? "Draft" : current.status === "published" ? "Published" : undefined);
 
   return (
@@ -248,9 +247,9 @@ export function BlogPage({ project, index, onContent }: { project: Project; inde
               (draftTask ? (
                 <TaskChip task={draftTask} />
               ) : (
-                <Button isDisabled={tasks.sending} onPress={() => sendToClaude("New blog draft", draftPrompt(project.name, blog.collection, blog.posts), ["blog:new"])}>
-                  Draft by Claude
-                </Button>
+                <SendButton tasks={tasks} title="New blog draft" prompt={() => draftPrompt(project.name, blog.collection, blog.posts)} issues={["blog:new"]} onFail={setFailed}>
+                  Draft with your agent
+                </SendButton>
               ))}
             {withDrafts && <Button onPress={() => setCreating(true)}>New post</Button>}
             {dirty && <Button onPress={() => (drafts.delete(key), setFailed(undefined), drop(current!.id))}>Revert</Button>}
@@ -466,13 +465,16 @@ export function BlogPage({ project, index, onContent }: { project: Project; inde
                     {claudeTask ? (
                       <TaskChip task={claudeTask} />
                     ) : (
-                      <Button
+                      <SendButton
                         className="w-full justify-center"
-                        isDisabled={tasks.sending}
-                        onPress={() => sendToClaude("Fill in blog post", fillPrompt(project.name, blog!.state === "ready" ? blog!.collection : "", current, page, image && fields.extra?.[image.name] != null ? String(fields.extra[image.name]) : undefined), [`blog:${current.id}`])}
+                        tasks={tasks}
+                        title="Fill in blog post"
+                        prompt={() => fillPrompt(project.name, blog!.state === "ready" ? blog!.collection : "", current, page, image && fields.extra?.[image.name] != null ? String(fields.extra[image.name]) : undefined)}
+                        issues={[`blog:${current.id}`]}
+                        onFail={setFailed}
                       >
-                        Let Claude fill in
-                      </Button>
+                        Fill in with your agent
+                      </SendButton>
                     )}
                   </div>
                 )}

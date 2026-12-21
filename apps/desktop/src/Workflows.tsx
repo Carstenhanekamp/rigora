@@ -79,7 +79,7 @@ function FeatureDialog({ onSend, onOwn, onClose }: { onSend: (title: string, wha
             Cancel
           </Button>
           <Button type="submit" variant="primary" isDisabled={busy || !title.trim() || !what.trim()}>
-            {busy ? "Sending…" : "Ask Claude for a plan"}
+            Copy for your agent
           </Button>
         </div>
       </form>
@@ -245,7 +245,7 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
       </TopBar>
       {adding && (
         <FeatureDialog
-          onSend={async (title, what) => openTask(await tasks.send(title, featurePrompt(project.name, title, what), [`feature:${slugOf(title) || "new"}`], true))}
+          onSend={(title, what) => tasks.send(title, featurePrompt(project.name, title, what), [`feature:${slugOf(title) || "new"}`])}
           onOwn={async (title) => {
             setSelected(await call<string>("workflow.feature", { title }));
             onChange(); // another branch and a new plan: Git and Geheugen read again
@@ -293,7 +293,7 @@ export function WorkflowsPage({ project, onEdit, onChange, requested }: { projec
               )}
               {claudeList || (
                 <Panel title="Features">
-                  <PanelState title="Nothing is being built" text="Describe what you want. Claude reads your project and writes a plan, you approve it, and Claude builds it on a branch of its own.">
+                  <PanelState title="Nothing is being built" text="Describe what you want. Rigora gives you a line for your agent, which writes a plan and builds it on a branch of its own.">
                     <Button variant="primary" onPress={() => setAdding(true)}>
                       New feature
                     </Button>

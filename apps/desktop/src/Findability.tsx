@@ -74,11 +74,11 @@ export function Card({ title, detail, children }: { title: string; detail?: Reac
 // What a Naar Claude button needs. keyOf: the key of the same problem on Issues, so its task shows on both.
 export type ToClaude = { project: string; host: string; tasks: ReturnType<typeof useTasks>; keyOf: (i: Pick<FindIssue, "rule" | "severity">) => string; onFail: (message?: string) => void };
 
-// A problem's button: its task when there is one, else Send to Claude.
+// A problem's button: its task when there is one, else Copy for your agent.
 function IssueSend({ issue, claude, small }: { issue: FindIssue; claude: ToClaude; small?: boolean }) {
   const task = taskOf(claude.tasks.load, claude.keyOf(issue));
   if (task) return <TaskChip task={task} onRetry={claude.tasks.retry} />;
-  return <SendButton aria-label={`Send to Claude: ${issue.title}`} className={small ? "h-6 px-2.5 text-(length:--text-sm)" : undefined} tasks={claude.tasks} title={issue.title} prompt={() => issuePrompt(claude.project, claude.host, issue)} issues={[claude.keyOf(issue)]} onFail={claude.onFail} />;
+  return <SendButton aria-label={`Copy for your agent: ${issue.title}`} className={small ? "h-6 px-2.5 text-(length:--text-sm)" : undefined} tasks={claude.tasks} title={issue.title} prompt={() => issuePrompt(claude.project, claude.host, issue)} issues={[claude.keyOf(issue)]} onFail={claude.onFail} />;
 }
 
 // One problem: what, how many pages, where to change it; the pages fold open.
@@ -444,7 +444,7 @@ function PageDetail({ p, site, claude, onOpen, onKeyword }: { p: FindPage; site:
     const key = `findability:page:${site}${p.path}:${x.id}`;
     const task = taskOf(tasks.load, [key, claude.keyOf({ rule: x.id, severity: x.state })]);
     if (task) return <TaskChip task={task} onRetry={tasks.retry} />;
-    return <SendButton aria-label={`Send to Claude: ${x.text}`} className="h-6 px-2.5 text-(length:--text-sm)" tasks={tasks} title={`${p.path}: ${x.text}`} prompt={() => fixPrompt(claude.project, host, p, x)} issues={[key]} onFail={setProblem} />;
+    return <SendButton aria-label={`Copy for your agent: ${x.text}`} className="h-6 px-2.5 text-(length:--text-sm)" tasks={tasks} title={`${p.path}: ${x.text}`} prompt={() => fixPrompt(claude.project, host, p, x)} issues={[key]} onFail={setProblem} />;
   };
   const section = `${card} px-4 py-3.5`;
   return (

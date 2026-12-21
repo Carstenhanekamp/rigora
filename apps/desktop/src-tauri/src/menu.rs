@@ -106,7 +106,7 @@ pub mod mac {
                     .item(&item("project", "Switch Project", "Cmd+P")?)
                     .item(&item("search", "Search", "Cmd+K")?)
                     .separator()
-                    .item(&item("claude", "Send to Claude", "Shift+Cmd+C")?)
+                    .item(&item("claude", "Copy for Your Agent", "Shift+Cmd+C")?)
                     .item(&item("reindex", "Reindex", "Shift+Cmd+I")?)
                     .item(&item("scan", "Start Security Scan", "")?)
                     .item(&item("deploy", "Deploy to Staging…", "")?)

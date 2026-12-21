@@ -9,9 +9,22 @@ const days = (d: number) => (d < 0 ? "expired" : d === 0 ? "today" : d === 1 ? "
 
 export const taskNotice = (t: ClaudeTask): Notice => ({
   kind: "claude",
-  title: t.state === "failed" ? "Claude got stuck" : t.state === "plan" ? "The plan is ready" : t.state === "draft" ? "Your turn" : "Claude is done",
+  title: t.state === "failed" ? "A task got stuck" : t.state === "plan" ? "The plan is ready" : t.state === "draft" ? "Your turn" : "A task is done",
   body: t.state === "pr" ? `${t.title} · ready for review` : t.state === "draft" && t.note ? `${t.title} · ${t.note}` : t.title,
 });
+
+// Tasks that just came to the user (plan 0070): the agent reports through rigora_task in another process, so the app's poll of the
+// list is where a change is seen. The first look per project is only the baseline.
+const ENDS = new Set<ClaudeTask["state"]>(["pr", "done", "draft", "failed"]);
+const seen = new Map<string, ClaudeTask["state"]>();
+let seenRoot: string | undefined;
+export function endedTasks(root: string, tasks: ClaudeTask[]): ClaudeTask[] {
+  const first = seenRoot !== root;
+  if (first) (seen.clear(), (seenRoot = root));
+  const ended = tasks.filter((t) => !first && ENDS.has(t.state) && seen.get(t.id) !== t.state && !t.merged);
+  for (const t of tasks) seen.set(t.id, t.state);
+  return ended;
+}
 
 // "#42 is merged": also when someone merged it on GitHub.
 export const mergedNotice = (t: ClaudeTask): Notice => {

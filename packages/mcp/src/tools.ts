@@ -23,9 +23,10 @@ export const TOOLS: ToolMeta[] = [
   { name: "rigora_list_security_issues", module: "Security", answer: "counts, then one line per finding", profiles: ["build", "ship"] },
   { name: "rigora_report_security_findings", module: "Security", answer: "confirmation", profiles: ["build"] },
   { name: "rigora_get_db_schema", module: "Database", answer: "one line per table", profiles: ["design", "build"] },
-  { name: "rigora_hosting", module: "Hosting", answer: "one line per environment", profiles: ["build", "ship"] },
+  { name: "rigora_hosting", module: "Hosting", answer: "one line per environment", profiles: ["ship"] },
   { name: "rigora_workflow", module: "Workflows", answer: "one line per feature", profiles: ["design", "build", "ship"] },
   { name: "rigora_task", module: "Tasks", answer: "one line per task", profiles: ["design", "build", "ship"] },
+  { name: "rigora_check", module: "Tasks", answer: "ready or not, then one line per check", profiles: ["build", "ship"] },
   { name: "rigora_check_domains", module: "Domains", answer: "one line per domain", profiles: ["ship"] },
   { name: "rigora_blog", module: "Blog", answer: "one line per post", profiles: ["design"] },
   { name: "rigora_blog_draft", module: "Blog", answer: "one line: what changed", profiles: [] }, // writes: off until the user switches it on

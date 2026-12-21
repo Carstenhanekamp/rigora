@@ -93,6 +93,6 @@ it("says why a button is off, and keeps a merged task on its issues until the fo
   expect(taskOf(load(task("done", [leak], merged)), [leak, "scanner:osv:b"])?.behind).toBe("main");
   expect(taskOf(load(task("done", ["code"], { merged: merged.merged })), "code")).toBeUndefined(); // the folder has it: the scan decides
   expect(whyNot(load(task("failed", ["code"])), ["code"])).toContain("Try again");
-  expect(whyNot(load(task("run", ["code"])), ["code"])).toContain("already sent to Claude");
+  expect(whyNot(load(task("run", ["code"])), ["code"])).toContain("Your agent already works on this");
   expect([packageTaskOf(load(task("pr", [leak])))?.state, packageTaskOf(load(task("pr", ["code", leak]), task("failed", [leak])))]).toEqual(["pr", undefined]);
 });

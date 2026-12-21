@@ -8,13 +8,13 @@ import { deleteMedia, readLibrary, readMediaFile, readUsage, saveMediaAlt } from
 import { aiUsed, isFindStale, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { addTask, answerPlan, askChange, checkMerges, checkTask, mergeTask, projectChecks, readLive, readPlaces, readPull, scanOne, killTask, onTaskEnd, pickUpTasks, readTaskLog, readTasks, retryTask, setRunOptions, shownTasks, startTask, syncPulls, taskFolder, stopTask } from "@rigora/mcp";
+import { checkMerges, mergeTask, projectChecks, readLive, readPlaces, readPull, scanOne, readTasks, shownTasks, syncPulls, stopTask } from "@rigora/mcp";
 import { claudeState, connectClient, isStale, leaksOutdated, loginClaude, onScan, sourceName, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, writeCi, runChecksOnce, saveSteps, scanAgain, scanLeaks, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { activityOf, begin, LONG, once, onActivity } from "./activity.ts";
 import { cancelDevServer, openPage, stopDevServers } from "./devserver.ts";
-import { mergedNotice, securityNotices, taskNotice, watchNotices } from "./notices.ts";
+import { endedTasks, mergedNotice, securityNotices, taskNotice, watchNotices } from "./notices.ts";
 import { basename, join, resolve, sep } from "node:path";
 import { buildPreview, clean, clearPreviews, record } from "./preview/index.ts";
 
@@ -219,7 +219,6 @@ const methods: Record<string, Handler> = {
       stopDevServers(project.path);
       clearPreviews();
       startIndex(project.path, notify);
-      onTaskEnd((_root, task) => (notify("notice", taskNotice(task)), notify("task.ended", { id: task.id }))); // Git shows the new branch and PR
       onActivity((dir, failed) => {
         if (dir !== root) return;
         if (failed) notify("activity.failed", failed); // first, so a page knows why its action ended
@@ -228,7 +227,6 @@ const methods: Record<string, Handler> = {
       onScan((dir, s) => begin(dir, { id: `scan:${s}`, label: `${sourceName[s]} scan`, page: "security" }));
       restartNotices(notify);
       watchPulls(project.path, notify);
-      void pickUpTasks(project.path).catch(() => {}); // tasks sent before the app was closed (plan 0033)
     } // else a newer open won the race
     return project;
   },
@@ -301,39 +299,17 @@ const methods: Record<string, Handler> = {
   },
   // The lines around an issue, for its open row: only a text file inside the project.
   "file.lines": async (params) => readLines(projectRoot(), String(params?.file ?? ""), Number(params?.line)),
-  // Taken bij Claude (plan 0029, 0033): the app adds, starts Claude Code and stops; Claude reports through rigora_task.
-  "tasks.get": async () => (root ? shownTasks(await readTasks(root)) : []),
+  // Tasks (plan 0029, plan 0070): the user's agent opens and reports them through rigora_task; the app shows, stops and merges.
+  "tasks.get": async (_params, notify) => {
+    if (!root) return [];
+    const tasks = await readTasks(root);
+    for (const t of endedTasks(root, tasks)) notify("notice", taskNotice(t)), notify("task.ended", { id: t.id }); // Git shows the new branch and PR
+    return shownTasks(tasks);
+  },
   "tasks.merged": async () => (root ? (await readTasks(root)).filter((t) => t.merged).sort((a, b) => (b.mergedAt ?? b.updated) - (a.mergedAt ?? a.updated)) : []),
-  "tasks.add": async (params) => {
-    const dir = projectRoot();
-    const issues = Array.isArray(params?.issues) ? params.issues.map(String) : [];
-    const task = await addTask(dir, params?.title, params?.prompt, issues, typeof params?.id === "string" ? params.id : undefined, params?.planFirst === true);
-    void startTask(dir, task.id).catch(() => {}); // without Claude Code or Git the task waits, as before
-    return task;
-  },
-  "tasks.retry": async (params) => {
-    const dir = projectRoot();
-    const task = await retryTask(dir, String(params?.id ?? ""));
-    void startTask(dir, task.id).catch(() => {});
-    return task;
-  },
   // One task with everything about it, also a merged one that left the list (the Fix page).
   "tasks.one": async (params) => (root ? ((await readTasks(root)).find((t) => t.id === params?.id) ?? null) : null),
   "tasks.live": async () => (root ? readLive(root, await readTasks(root), gh) : {}),
-  // Ask for a change: Claude goes on in the same pull request (plan 0068).
-  "tasks.change": async (params) => {
-    const dir = projectRoot();
-    const task = await askChange(dir, String(params?.id ?? ""), params?.text);
-    void startTask(dir, task.id).catch(() => {});
-    return task;
-  },
-  // Build this, or Change the plan (decision 0103).
-  "tasks.plan": async (params) => {
-    const dir = projectRoot();
-    const task = await answerPlan(dir, String(params?.id ?? ""), { build: params?.build, change: params?.change });
-    void startTask(dir, task.id).catch(() => {});
-    return task;
-  },
   "tasks.diff": async (params) => {
     const dir = projectRoot();
     const task = (await readTasks(dir)).find((t) => t.id === params?.id);
@@ -353,15 +329,9 @@ const methods: Record<string, Handler> = {
     void checkPulls(dir, notify).catch(() => {});
     return result;
   },
-  // Opnieuw controleren: Rigora's own checks again, without Claude (plan 0048).
-  "tasks.check": async (params) => checkTask(projectRoot(), String(params?.id ?? "")),
-  "tasks.folder": async (params) => taskFolder(projectRoot(), String(params?.id ?? "")), // Verder in Claude Code (plan 0049)
-  "tasks.options": async (params) => (setRunOptions(params), true),
-  "tasks.log": async (params) => readTaskLog(projectRoot(), String(params?.id ?? "")),
   "tasks.stop": async (params) => {
     const id = String(params?.id ?? "");
     await stopTask(projectRoot(), id);
-    killTask(id);
     return true;
   },
   "issues.ignore": async (params) => {
@@ -745,7 +715,6 @@ const methods: Record<string, Handler> = {
   "mcp.login": async () => {
     if (!root) throw new Error("No project open");
     await loginClaude(root);
-    void pickUpTasks(root).catch(() => {}); // tasks that waited for the login start now
     return readMcpOverview(root);
   },
 };

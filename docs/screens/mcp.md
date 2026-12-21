@@ -4,7 +4,7 @@ Which `rigora_` tools an AI tool gets in this project, and which AI tools are co
 
 ## The screen
 
-- **Claude Code, Codex, Cursor**: *Connected* with the last tool call, *Connect* when the tool is installed but not connected, *Not found* when it is not installed. Claude Code also shows *Not signed in* with *Sign in* when its own login is missing (`claude auth status`): *Send to Claude* starts Claude Code and needs it. *Sign in* runs `claude auth login`, which opens the sign-in in your browser and waits up to 5 minutes.
+- **Claude Code, Codex, Cursor**: *Connected* with the last tool call, *Connect* when the tool is installed but not connected, *Not found* when it is not installed. Claude Code also shows *Not signed in* with *Sign in* when its own login is missing (`claude auth status`): *Copy for your agent* starts Claude Code and needs it. *Sign in* runs `claude auth login`, which opens the sign-in in your browser and waits up to 5 minutes.
 - **Tools**: every tool with its screen and the size of its answer. The profile switch (*Design*, *Build*, *Ship*) picks the default set; a switch per tool changes it for that profile.
 - **Context budget**: active tools against the advised maximum of 15. More tools make an agent worse, not better.
 - **Services**: what the MCP tools reach beyond the project's files.
@@ -19,8 +19,8 @@ Which `rigora_` tools an AI tool gets in this project, and which AI tools are co
 | Profile | On by default |
 |---|---|
 | Design | project info, structure, components, issues, memory (read and log), database schema, workflow, tasks, blog, content, visitors, packages |
-| Build | project info, structure, components, issues, git, memory (read and log), security (list and report), database schema, hosting, workflow, tasks, findability, packages |
-| Ship | project info, issues, git, memory, security, hosting, workflow, tasks, domains, findability, visitors |
+| Build | project info, structure, components, issues, git, memory (read and log), security (list and report), database schema, workflow, tasks, check, findability, packages |
+| Ship | project info, issues, git, memory, security, hosting, workflow, tasks, check, domains, findability, visitors |
 
 No profile turns on more than 15 tools (decision 0068). `rigora_blog_draft` and `rigora_content_draft` write drafts in Payload and are off in every profile until you switch them on.
 

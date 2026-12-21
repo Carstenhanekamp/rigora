@@ -4,7 +4,7 @@ Opened with the gear on the account card at the bottom of the sidebar, or with �
 
 - **General**: *Projects folder* is the folder *Open project* starts in. *Open last project at start* (on by default) reopens the last project when the app starts.
 - **Appearance**: *Theme* Light, Dark or System (follows the OS, also while the app runs). *Reduce motion* follows the OS setting until you flip it; when on, animations and transitions are turned off.
-- **AI tools**: *Send to Claude* sets the *Model* (Opus, Sonnet, Haiku or Fable, always the newest version) and *Effort* (Claude Code's effort, Low to Max) for the tasks Rigora starts; Opus and High by default. *Second review* (on) lets a second Claude read the work before the pull request is ready. *Continue in Claude Code* chooses where that button goes: Claude app, Terminal or Copy only. A change counts from the next task. See [Claude tasks](../tasks.md). *Default profile* is the MCP profile (Design, Build, Ship) for a project that has none yet. When you click *Connect* for an AI tool on *MCP and AI tools* and the project has no profile yet, Rigora writes the default to the project's `.rigora/config.json`. Opening a project writes nothing; a project with its own profile is never changed. Connecting Claude Code, Codex and Cursor happens per project on *MCP and AI tools*; the button goes there.
+- **AI tools**: Rigora starts no AI that writes code; your own agent does the work through Rigora's MCP server (plan 0070, see [Tasks](../tasks.md)). *Default profile* is the MCP profile (Design, Build, Ship) for a project that has none yet. When you click *Connect* for an AI tool on *MCP and AI tools* and the project has no profile yet, Rigora writes the default to the project's `.rigora/config.json`. Opening a project writes nothing; a project with its own profile is never changed. Connecting Claude Code, Codex and Cursor happens per project on *MCP and AI tools*; the button goes there.
 - **Connections** holds your own API keys for the services Rigora can use. Rigora has no keys of its own and runs no service in between: requests go from your computer straight to the service, on your own account. *Monthly limit* is the most AI test requests per calendar month on this computer (200 by default), with how many are used.
 - **Notifications** chooses what the computer tells you about; see [Notifications](#notifications) below.
 - **Keyboard shortcuts** lists the shortcuts below.
@@ -20,7 +20,7 @@ General, Appearance and AI tools are stored per computer in the app's own storag
 |---|---|
 | ⌘K | Search: screens, recent projects, and the open project's routes, components and open issues. Also the *Search* field in the sidebar. |
 | ⌘P | Switch project: the same search over recent projects, plus *Open project…* |
-| ⌘⇧C | Send to Claude: presses the *Send to Claude* button in the current screen's top bar, or *Copy prompt* on Components and Structure |
+| ⌘⇧C | Copy for your agent: presses the *Copy for your agent* button in the current screen's top bar, or *Copy prompt* on Components and Structure |
 | ⌘, | Settings |
 
 On macOS these keys belong to the menu bar, which has a few more (⌘N, ⌘O, ⌘E, ⌘1 to ⌘4, ⌘⇧I, ⌘/): see [the menu bar](../menu.md).
@@ -74,7 +74,7 @@ Notifications of the operating system (macOS Notification Center, Windows, the L
 | Switch | When | How Rigora notices |
 |---|---|---|
 | A build fails | the CI of a branch turns *failed* (a new failing head, or it passed before) | while a project is open, GitHub through `gh` every 5 minutes; the first look after opening is the baseline, so old failures are not repeated |
-| Claude finishes a task | a task Rigora started with *Send to Claude* ends in *Ready for review*, *Done*, *Your turn* or *Failed* | when Rigora has checked it; no polling |
+| A task is done or needs you | a task your agent works on comes to *Ready for review*, *Done*, *Your turn* or *Failed* | while the app shows the project, from the list it reads every few seconds |
 | There is a high-severity security issue | a scan finds a new finding of severity high or critical that is not ignored | compared with the findings before the scan |
 | A domain or certificate is about to expire | the Domains warning: registration within 30 days, certificate within 14 (most certificates renew themselves at 30) | the cached check, read hourly and refreshed once a day; each expiry date is told once |
 

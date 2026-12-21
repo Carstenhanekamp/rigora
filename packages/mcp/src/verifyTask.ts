@@ -36,7 +36,7 @@ export const isClean = async (dir: string) => (await leftOf(dir))?.length === 0;
 
 // The checks run on the commit in a clean folder of their own, so they never touch the task's folder and prove exactly that commit.
 // prefix: where the project is inside its repository.
-export async function verifyTask(dir: string, on: { base: string; branch: string; pr: boolean; prefix: string }, say: (line: string, now?: string) => Promise<void>, pkg: Pkg = runPackage, signal?: AbortSignal, review?: Review, detect?: Detect): Promise<Proof> {
+export async function verifyTask(dir: string, on: { base: string; branch: string; pr: boolean; prefix: string; at?: string }, say: (line: string, now?: string) => Promise<void>, pkg: Pkg = runPackage, signal?: AbortSignal, review?: Review, detect?: Detect): Promise<Proof> {
   const open: string[] = [];
   const deploy: string[] = [];
   if (on.pr && (await isClean(dir))) {
@@ -55,7 +55,7 @@ export async function verifyTask(dir: string, on: { base: string; branch: string
   const apart = on.pr ? await onGitHub() : undefined;
   if (apart) open.push(apart);
 
-  const at = `${dir}-check`;
+  const at = on.at ?? `${dir}-check`; // next to the task's folder, or where the caller says
   const clear = async () => {
     await rm(at, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
     await git(dir, ["worktree", "prune"]).catch(() => {});

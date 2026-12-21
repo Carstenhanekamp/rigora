@@ -76,6 +76,7 @@ describe("profiles", () => {
     expect(await say("rigora_read_memory", { id: "../secret" })).toContain("No memory item");
     await client.close();
     expect(await memoryInstructions(root)).not.toContain("0001"); // on request: not in the instructions
+    expect(await memoryInstructions(root)).toMatch(/rigora_task, open[\s\S]*rigora_check[\s\S]*Never merge or deploy/); // the agent's workflow, plan 0070
   });
 
   it("adds Rigora to Cursor's own config and leaves a broken one alone", async () => {

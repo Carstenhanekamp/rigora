@@ -18,7 +18,9 @@ import { formatPackages, readPackages } from "./packages.ts";
 import { kindOf, readSteps, templateOf, TEMPLATES } from "./skills.ts";
 import { formatWorkflow, readWorkflow } from "./workflow.ts";
 import { formatUnchecked, projectChecks } from "./projectChecks.ts";
-import { formatTask, formatTasks, readTasks, reportTask, taskPrompt } from "./tasks.ts";
+import { formatJudged, judge, mainFolder } from "./judge.ts";
+import { isIssueKey } from "./taskPrompt.ts";
+import { addTask, formatTask, formatTasks, readTasks, recordCheck, reportTask, taskPrompt } from "./tasks.ts";
 import { formatDomains, isStale, readDomains, refreshDomains } from "./domains.ts";
 import { bingLine, formatFindability, isFindStale, readFindability, readFindabilityReports, refreshFindability } from "./findability.ts";
 import { cacheDir, ProjectIndex, readPreviews } from "@rigora/index";
@@ -157,8 +159,20 @@ export async function memoryInstructions(root: string): Promise<string | undefin
   const m = await readMemory(root).catch(() => undefined);
   const always = m?.items.filter((i) => i.load === "always" && (i.kind === "decision" || i.kind === "plan")) ?? [];
   const base = "Rigora knows this project's structure, components, Git and memory. Read decisions and plans with rigora_read_memory; record new decisions with rigora_log_decision.";
-  return [base, ...always.map((i) => `--- ${i.id}\n${m!.texts.get(i.id)}`)].join("\n\n");
+  return [base, AGENT_WORKFLOW, ...always.map((i) => `--- ${i.id}\n${m!.texts.get(i.id)}`)].join("\n\n");
 }
+
+// How the user's own agent works with Rigora (plan 0070): Rigora shows and judges, the agent does the work. In the server's
+// instructions, not a skill, so every client gets it without installing anything.
+export const AGENT_WORKFLOW = [
+  "When the user asks you to fix or build something in this project:",
+  "1. Look at what Rigora found first: rigora_list_issues, rigora_list_security_issues or rigora_findability.",
+  '2. Open a task with rigora_task, open: a short title, issues: the keys you work on, steps: your plan. The user follows it in Rigora.',
+  "3. Work on a new branch from the base branch rigora_git names; never on the base branch itself. Report each finished step with rigora_task step.",
+  "4. Commit, then call rigora_check with the task. Solve what it says is open, commit, and call it again until it says ready. If it stops, solve the reason it gives; do not work around it.",
+  "5. Push and open a draft pull request into the branch rigora_check compared with. Then rigora_task done, with pr, branch and changed in plain words.",
+  "Never merge or deploy: the user does that in Rigora.",
+].join("\n");
 
 // Without a name: counts and one line per component, PAGE at a time. With a name: its props, use and look-alikes.
 // Plan 0018: whether the live preview in the app renders. Screens are not previewed; untried components say nothing.
@@ -626,10 +640,12 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_task",
     {
       description:
-        'Tasks the user sent from Rigora with "Send to Claude". Without task: the open tasks, one line each. With task only: its full prompt. Report progress on the task you work on: start with steps (your plan, short), step with the number of finished steps, done (with pr URL or number and branch) or failed with the reason. If the answer says the task was stopped, stop working on it.',
+        'Tasks in Rigora, where the user follows your work. open: start a task of your own for what the user asked, with issues and steps; the answer gives its id. Without task: the open tasks, one line each. With task only: its full prompt. Report progress on the task you work on: step with the number of finished steps, done (with pr URL or number, branch and changed) or failed with the reason. Call rigora_check before done. If the answer says the task was stopped, stop working on it.',
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
         task: z.string().optional().describe('Task id, for example "t3k9x"'),
+        open: z.string().max(200).optional().describe("Open a new task with this short title, for the work the user asked you to do"),
+        issues: z.array(z.string().max(300)).max(50).optional().describe("With open: the issue keys from rigora_list_issues this task solves"),
         start: z.boolean().optional().describe("You start the task"),
         steps: z.array(z.string().max(80)).max(8).optional().describe("Your steps, a few words each"),
         step: z.number().int().min(0).optional().describe("How many steps are finished"),
@@ -641,9 +657,19 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
         deploy: z.array(z.string().max(300)).max(8).optional().describe("With done: what a person must do before this goes live, such as a migration, file rights or a new environment variable. One line each"),
       },
     },
-    async ({ path, task, ...report }) => {
+    async ({ path, task, open, issues, ...report }) => {
       try {
-        const project = await readProject(resolve(cwd, path ?? "."));
+        // From a worktree too: tasks belong to the project's main folder, as for rigora_check.
+        const folder = resolve(cwd, path ?? ".");
+        const project = await readProject(await mainFolder(folder).catch(() => folder));
+        const client = server.server.getClientVersion()?.name || "MCP client";
+        if (open !== undefined) {
+          if (task) throw new Error("open makes a new task; leave out task");
+          const keys = (issues ?? []).filter(isIssueKey);
+          const made = await addTask(project.path, open, keys.length ? `${open}\n\nIssues: ${keys.join(", ")}` : open, keys);
+          const { task: t } = await reportTask(project.path, made.id, { ...report, start: true }, client);
+          return text(`${formatTask(t)}\nUse task "${t.id}" for steps, rigora_check and done.`);
+        }
         if (!task) return text(formatTasks(await readTasks(project.path)));
         const updates = Object.values(report).some((v) => v !== undefined);
         if (!updates) {
@@ -651,10 +677,37 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
           if (!found) throw new Error(`No task ${task}. Without task, rigora_task lists the open tasks.`);
           return text(`${formatTask(found)}${found.deploy?.length ? `\nBefore the deploy: ${found.deploy.join("; ")}` : ""}\n\n${taskPrompt(found)}`);
         }
-        const { task: t, closed } = await reportTask(project.path, task, report, server.server.getClientVersion()?.name || "MCP client");
+        const { task: t, closed } = await reportTask(project.path, task, report, client);
         if (closed === "stopped") return text(`${t.id} was stopped by the user. Stop working on it and say so.`);
-        if (closed === "finished") return text(`${formatTask(t)}\nThis task is finished; nothing changed. The user sends a new task for more work.`);
+        if (closed === "finished") return text(`${formatTask(t)}\nThis task is finished; nothing changed. For more work, open a new task.`);
         return text(formatTask(t));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  register(
+    "rigora_check",
+    {
+      description:
+        "Rigora checks your work before you call it done: install, lint, typecheck, tests and build on your last commit, compared with the branch your pull request goes into, and whether the issues you fixed are gone. Commit first. It stops instead of passing when the work cannot be judged, for example a branch that did not start from its base. Takes minutes. With task, the result shows on that task in Rigora.",
+      inputSchema: {
+        path: z.string().optional().describe("The folder you work in; defaults to the current folder"),
+        task: z.string().optional().describe("Task id from rigora_task, to show the result there"),
+        issues: z.array(z.string().max(300)).max(50).optional().describe("Issue keys from rigora_list_issues that this work fixes; defaults to the task's"),
+        large: z.boolean().optional().describe("The user wants a change of more than 300 files"),
+      },
+    },
+    async ({ path, task, issues, large }) => {
+      try {
+        const folder = resolve(cwd, path ?? ".");
+        const root = await mainFolder(folder);
+        const known = task ? (await readTasks(root)).find((t) => t.id === task) : undefined;
+        if (task && !known) throw new Error(`No task ${task}. Without task, rigora_task lists the open tasks.`);
+        const judged = await judge(folder, { issues: [...new Set([...(known?.issues ?? []), ...(issues ?? [])])], large });
+        if (known) await recordCheck(root, known.id, judged);
+        return text(formatJudged(judged));
       } catch (error) {
         return failure(error);
       }
@@ -848,11 +901,10 @@ export { formatDomains, isStale, readDomains, refreshDomains, setDomain } from "
 export { aiUsed } from "./aiUsage.ts";
 export { bingLine, cleanQuestions, cleanSites, currentReport, formatFindability, isFindStale, MAX_QUESTIONS, MAX_SITES, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, sitesOf, sourcesOf, testAi } from "./findability.ts";
 export { addRecipe, formatPackages, installRecipe, projectRecipes, readPackages, RECIPES, retryExec } from "./packages.ts";
-export { addTask, answerPlan, askChange, formatTasks, readTasks, reportTask, retryTask, shownTasks, stopTask, taskPrompt } from "./tasks.ts";
+export { addTask, formatTasks, readTasks, reportTask, shownTasks, stopTask, taskPrompt } from "./tasks.ts";
 export { mergeTask, readPull } from "./mergeTask.ts";
 export { checkMerges } from "./checkMerged.ts";
 export { readLive, readPlaces } from "./places.ts";
 export { projectChecks } from "./projectChecks.ts";
 export { syncPulls } from "./mergedTasks.ts";
-export { checkTask, killAllTasks, killTask, onTaskEnd, pickUpTasks, readTaskLog, setRunOptions, startTask, taskFolder } from "./runTask.ts";
 export { readMcpConfig, setDefaultProfile, setTool, updateMcpConfig, writeMcpConfig, PROFILES } from "./tools.ts";

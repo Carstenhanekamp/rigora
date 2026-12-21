@@ -1,4 +1,4 @@
-import { CHECK_SCRIPTS, createBranch, readGit, runScript, scriptsOf, TEST_SCRIPTS, type RunScript, type ScriptResult } from "@rigora/adapters";
+import { baseRef, CHECK_SCRIPTS, createBranch, readGit, runScript, scriptsOf, TEST_SCRIPTS, type RunScript, type ScriptResult } from "@rigora/adapters";
 import { frontmatter, newMemoryFile, readMemory, slugOf, writeJson, writeText } from "@rigora/core";
 import { cacheDir } from "@rigora/index";
 import type { CheckItem, Feature, GitOverview, StepId, WorkflowOverview } from "@rigora/protocol";
@@ -147,8 +147,7 @@ export async function startFeature(root: string, title: string): Promise<string>
   if (!local) throw new Error("Not a Git repository");
   const git = (args: string[]) => promisify(execFile)("git", args, { cwd: root }).then((r) => r.stdout);
   if ((await git(["status", "--porcelain"])).trim()) throw new Error("Commit or stash your changes first");
-  // GitHub's copy of the default branch when there is one: the local one is often behind after a merge there.
-  const from = await git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${local.defaultBranch}`]).then(() => `origin/${local.defaultBranch}`, () => local.defaultBranch);
+  const from = await baseRef(root, local.defaultBranch);
   const branch = `feature/${slug}`;
   await createBranch(root, branch, from);
   return newMemoryFile(root, "plan", title, branch);

@@ -1,4 +1,4 @@
-import { findBin, GhMissing, ghRun, killTree, readGit, type Run } from "@rigora/adapters";
+import { baseRef, findBin, GhMissing, ghRun, killTree, readGit, type Run } from "@rigora/adapters";
 import type { ClaudeTask } from "@rigora/protocol";
 import { cacheDir } from "@rigora/index";
 import { execFile, spawn } from "node:child_process";
@@ -262,10 +262,7 @@ export const killTask = (id: string) => running.get(id)?.();
 export const killAllTasks = () => [...running.values()].forEach((kill) => kill());
 
 // From GitHub's copy when there is one, so the PR does not start from an old local main.
-async function baseOf(root: string): Promise<string> {
-  const main = (await readGit(root))?.defaultBranch ?? "HEAD";
-  return git(root, ["rev-parse", "--verify", "--quiet", `origin/${main}`]).then(() => `origin/${main}`, () => main);
-}
+const baseOf = async (root: string): Promise<string> => baseRef(root, (await readGit(root))?.defaultBranch ?? "HEAD");
 
 // How many commits the task made; 1 when Git cannot tell, so it is checked.
 const aheadOf = (dir: string, base: string) => git(dir, ["rev-list", "--count", `${base}..HEAD`]).then((r) => Number(r.stdout), () => 1);

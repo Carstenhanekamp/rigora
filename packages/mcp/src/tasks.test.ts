@@ -62,6 +62,13 @@ it("answers rigora_task: the list, one prompt, and an update", async () => {
   expect(await ask({ task: task.id })).toContain("Zet de canonical goed op /blog.");
   expect(await ask({ task: task.id, start: true, steps: ["Zoeken", "Fixen"] })).toBe(`${task.id} · running · step 1 of 2 · Canonical repareren`);
   expect((await readTasks(project.path)).find((t) => t.id === task.id)?.client).toBe("claude-code");
+
+  // The agent opens its own task (plan 0070): running at once, with only real issue keys.
+  const opened = await ask({ open: "Fix the canonical", issues: ["findability:canonical:/blog", "rm -rf /"], steps: ["Find", "Fix"] });
+  const id = /^(t\w+) · running · step 1 of 2 · Fix the canonical\nUse task "\1"/.exec(opened)?.[1];
+  expect(id).toBeDefined();
+  expect((await readTasks(project.path)).find((t) => t.id === id)).toMatchObject({ issues: ["findability:canonical:/blog"], client: "claude-code", state: "run" });
+  expect(await ask({ open: "x", task: id })).toMatch(/leave out task/);
   await client.close();
 });
 

@@ -86,6 +86,7 @@ A failed task leaves the list when all its issues went along in a pull request t
 
 `rigora_task` (in every profile):
 
+- `open` with a short title, `issues` and `steps`: the agent opens a task of its own for what you asked (plan 0070). It runs at once and shows on Tasks; only real issue keys are kept
 - without `task`: the open tasks, one line each, and which one is next
 - with `task` only: its full prompt
 - `changed` with `done`: what changed, in plain words, for the page of the fix
@@ -104,3 +105,7 @@ It stops, and checks nothing, when:
 - the change touches more than 300 files compared with the base, unless `large` says the user wants that
 
 A running task stays running after a check, so the agent can still report steps; `done` while the check found something open makes it *Your turn*, and the page of the fix then gives a line to give the agent. Only a commit that passed is recorded as checked, so only that one can be merged. Rigora's own runs keep their own check and second review: `rigora_check` does not change them. A task opened in a worktree belongs to the project's main folder, for both tools. The scripts come from the agent's commit, so a changed `test` script passes too; the second review is what reads that.
+
+### The agent's workflow
+
+Rigora's MCP server tells every client how to work with it, in its instructions, so no skill needs installing (plan 0070): look at what Rigora found, open a task, work on a new branch from the base, `rigora_check` until it says ready, open a draft pull request into the branch it compared with, then `done`. It never merges or deploys: you do that in Rigora.

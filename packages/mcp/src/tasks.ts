@@ -276,7 +276,7 @@ export function formatTask(t: ClaudeTask): string {
 export function formatTasks(tasks: ClaudeTask[]): string {
   const open = tasks.filter((t) => OPEN.has(t.state)).sort((a, b) => (a.state === "run" ? 0 : 1) - (b.state === "run" ? 0 : 1) || a.created - b.created);
   const closed = tasks.filter((t) => !OPEN.has(t.state) && t.state !== "stopped").sort((a, b) => b.updated - a.updated).slice(0, 5);
-  if (!open.length && !closed.length) return "No tasks. The user sends one with Send to Claude in Rigora.";
+  if (!open.length && !closed.length) return "No tasks. Open one with rigora_task open when you start on what the user asked.";
   const next = open.find((t) => t.state === "queue" && !t.planFirst);
   return [
     `${open.length} open task${open.length === 1 ? "" : "s"}${next ? `; next: ${next.id} (call rigora_task with task "${next.id}" for its prompt)` : ""}.`,

@@ -1,6 +1,7 @@
 import type { CiLog, ComponentInfo, DnsRecord, Issue, IssueArea, Project } from "@rigora/protocol";
 import { Badge, Button, Dialog, ErrorLine, Panel, PanelSkeleton, PanelState, Segmented, TopBar } from "@rigora/ui";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { BranchScanCard } from "./BranchScan.tsx";
 import { ChecksTab, missingText, ranOf, ranText, useChecks } from "./Checks.tsx";
 import { openFile, openUrl } from "./editor.ts";
 import { ago } from "./Git.tsx";
@@ -142,7 +143,12 @@ export function IssuesPage({
   const groups = tab === "open" ? ([["Errors", errors], ["Warnings", open.filter((i) => i.severity === "warning")]] as const) : ([["Ignored", ignored]] as const);
   const rows = checks.load.state === "ready" ? checks.load.checks : undefined;
   const complete = !!rows && ranOf(rows) === rows.length;
-  const taskList = tab === "open" && <TasksSection load={tasks.load} onStop={tasks.stop} onRetry={tasks.retry} />;
+  const taskList = tab === "open" && (
+    <>
+      <TasksSection load={tasks.load} onStop={tasks.stop} onRetry={tasks.retry} />
+      <BranchScanCard />
+    </>
+  );
 
   return (
     <>

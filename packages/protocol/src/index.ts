@@ -598,6 +598,18 @@ export interface Finding {
   fix?: string; // what to change, for example "update to 0.33.5"
 }
 
+// A branch compared with its base (plan 0070, step 6): what the scanners find only on it, and what it no longer has.
+export interface BranchScan {
+  branch: string;
+  base: string;
+  commit: string;
+  ranAt: number;
+  added: Finding[];
+  fixed: Finding[];
+  same: number;
+  errors: { source: SecuritySource; error: string }[];
+}
+
 export interface SourceRun {
   source: SecuritySource;
   ranAt?: number;

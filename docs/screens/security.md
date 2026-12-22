@@ -31,6 +31,10 @@ On the Issues page critical and high count as errors, medium and low as warnings
 
 Risks in the Payload config itself (write access for everyone, a secret in the code) are not a scan: they are read from the code and listed on the Issues page under Database. See [Issues](issues.md#payload).
 
+## A branch
+
+The *Branch* card, on this page and on Issues, compares a branch with your base branch (plan 0070, step 6). Choose a branch and click *Scan branch*: Rigora makes clean copies of the branch and of the base in its cache folder, runs the installed scanners (Semgrep, Gitleaks, OSV-Scanner) on both, and removes the copies. Rows say *New on this branch* or *Fixed on this branch*; what both have is only counted. It uses what was fetched last when GitHub cannot be reached, and says *newer commits* when the branch moved after the scan. A scanner that fails on either copy is named and left out, so it never calls everything new. Your own folder is never touched. Code issues from the index are not compared yet: they follow your folder's branch.
+
 ## Where it is stored
 
 - The last run per source: Rigora's cache folder, on this computer only.
@@ -42,5 +46,5 @@ Ticket fields and GitHub Issues sync, a scan after every commit, and Gitleaks on
 
 ## MCP
 
-- `rigora_list_security_issues`: counts per severity, then one line per open finding; `scan: true` runs the scanners first.
+- `rigora_list_security_issues`: counts per severity, then one line per open finding; `scan: true` runs the scanners first. `branch` gives what is new and what is fixed on that branch compared with the base branch; it scans when the branch has a newer commit than the last scan, or with `scan`.
 - `rigora_report_security_findings`: for AI audits and Aikido.

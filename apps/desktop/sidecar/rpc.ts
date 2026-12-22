@@ -8,7 +8,7 @@ import { deleteMedia, readLibrary, readMediaFile, readUsage, saveMediaAlt } from
 import { aiUsed, isFindStale, readBing, readFindability, readFindabilityReports, refreshFindability, setKeyword, setQuestions, setSites, testAi } from "@rigora/mcp";
 import { connectVisitors, disconnectVisitors, readVisitors } from "@rigora/mcp";
 import { addRecipe, installRecipe, readPackages, retryExec } from "@rigora/mcp";
-import { checkMerges, mergeTask, startPackageFix, projectChecks, readLive, readPlaces, readPull, scanOne, readTasks, shownTasks, syncPulls, stopTask } from "@rigora/mcp";
+import { checkMerges, mergeTask, readBranchScan, scanBranch, startPackageFix, projectChecks, readLive, readPlaces, readPull, scanOne, readTasks, shownTasks, syncPulls, stopTask } from "@rigora/mcp";
 import { claudeState, connectClient, isStale, leaksOutdated, loginClaude, onScan, sourceName, mcpTools, PROFILES, readDataModel, readDomains, readMcpOverview, readMcpTools, readSecurity, readSteps, readWorkflow, refreshDomains, writeCi, runChecksOnce, saveSteps, scanAgain, scanLeaks, scanSecurity, setDefaultProfile, setDomain, setTool, startFeature, syncAgents, updateMcpConfig } from "@rigora/mcp";
 import type { ContentTarget, IndexStatus, WorkflowStep } from "@rigora/protocol";
 import { readFile, realpath, stat } from "node:fs/promises";
@@ -329,6 +329,9 @@ const methods: Record<string, Handler> = {
     void checkPulls(dir, notify).catch(() => {});
     return result;
   },
+  // Scans on any branch (plan 0070, step 6): clean copies of the branch and its base, compared.
+  "branch.scanned": async (params) => (root ? ((await readBranchScan(projectRoot(), String(params?.branch ?? ""))) ?? null) : null),
+  "branch.scan": async (params) => scanBranch(projectRoot(), String(params?.branch ?? "")),
   // Apply fix (plan 0070, step 5): the row is looked up here, so only a package Rigora found can be updated.
   "packages.fix": async (params) => {
     if (!root || !index) throw new Error("No project");

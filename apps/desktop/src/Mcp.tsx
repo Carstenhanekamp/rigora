@@ -82,6 +82,12 @@ export function McpPage({ project, onNavigate }: { project: Project; onNavigate:
                     ) : null}
                   </div>
                   <div className="mt-1.5 text-fg-2">{clientLine(c)}</div>
+                  {/* Connected alone does not say how to call it (plan 0071). */}
+                  {c.id === "claude" && c.state === "connected" && (
+                    <div className="mt-1 text-fg-2">
+                      Type <code className={`${mono} text-fg select-text`}>/rigora</code> for all commands
+                    </div>
+                  )}
                   {c.signedIn === false && (
                     // Naar Claude starts Claude Code itself, which needs its own login (plan 0033); separate from the MCP connection.
                     <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-line pt-2.5">

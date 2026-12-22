@@ -21,23 +21,31 @@ it.each(["", "site"])("reads Prisma from disk, compares with a branch through gi
   writeFileSync(join(root, "collections", "Orders.ts"), orders());
   writeFileSync(join(root, "collections", "Pages.ts"), `export const Pages = { slug: "pages", fields: [] } satisfies CollectionConfig;`);
   writeFileSync(join(root, "prisma", "schema.prisma"), "model Log {\n  id Int @id\n}\n");
+  const migrations = join(root, "supabase", "migrations");
+  mkdirSync(migrations, { recursive: true });
+  writeFileSync(join(migrations, "0001_start.sql"), "create table public.notes (id uuid primary key);\nalter table public.notes enable row level security;\ncreate policy read on public.notes for select using (true);\n");
+  writeFileSync(join(migrations, "README.sql"), "create table not_a_migration (id int);\n");
   git("add", "-A");
   git("commit", "-qm", "staging state");
   git("branch", "staging");
   // Here: a new field on orders, no pages collection.
   writeFileSync(join(root, "collections", "Orders.ts"), orders(`, { name: "vat", type: "number" }`));
+  writeFileSync(join(migrations, "0002_more.sql"), `alter table notes add column body text;\ndrop policy read on notes;\ncreate policy read on notes for select to authenticated using (${"x".repeat(300)});\ncreate table tags (id int);\n`);
 
   const collections = [{ slug: "orders", file: "collections/Orders.ts", fields: [{ name: "customer", type: "relationship", relationTo: ["customers"] }, { name: "total", type: "number" }, { name: "vat", type: "number" }] }];
   const model = await readDataModel(root, collections, "staging");
-  expect(model.tables.map((t) => `${t.source}:${t.name}`)).toEqual(["payload:orders", "prisma:Log"]);
-  expect(model.compare).toMatchObject({ ref: "staging", changes: { orders: [{ field: "vat", change: "only-here" }] }, onlyHere: [] });
+  expect(model.tables.map((t) => `${t.source}:${t.name}`)).toEqual(["payload:orders", "prisma:Log", "supabase:notes", "supabase:tags"]);
+  expect(model.compare).toMatchObject({ ref: "staging", changes: { orders: [{ field: "vat", change: "only-here" }] }, onlyHere: ["tags"] });
   expect(model.compare!.onlyThere.map((t) => t.name)).toEqual(["pages"]);
 
   const text = formatDataModel(model);
-  expect(text.split("\n")[0]).toBe("2 tables (Payload 1, Prisma 1). Read only.");
+  expect(text.split("\n")[0]).toBe("4 tables (Payload 1, Prisma 1, Supabase 2). Read only.");
   expect(text).toContain("orders.vat  only here (number)");
   expect(formatDataModel({ tables: Array.from({ length: 70 }, (_, i) => ({ name: `t${i}`, kind: "model" as const, source: "prisma" as const, file: "schema.prisma", fields: [] })) }).split("\n")).toHaveLength(62);
   expect(text).toContain("pages  table only on staging (collections/Pages.ts)");
+  expect(text).toMatch(/^tags +table +1 fields {2}RLS off {2}supabase\/migrations\/0002_more\.sql$/m);
+  expect(text).toContain("notes.read  select for authenticated here, select for public on staging");
+  expect(formatDataModel(model, "notes")).toContain(`Row level security: on\nread  select for authenticated  using (${"x".repeat(200)}…)  supabase/migrations/0002_more.sql\nDifferences with staging:\nnotes.body  only here (text)`);
   expect(formatDataModel(model, "orders")).toContain("customer  relationship  → customers");
   await expect(readDataModel(root, collections, "--output=x")).rejects.toThrow("Unknown branch");
   await expect(readDataModel(root, collections, "nope")).rejects.toThrow("Unknown branch");

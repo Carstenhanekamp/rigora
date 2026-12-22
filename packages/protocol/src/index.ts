@@ -478,18 +478,32 @@ export interface Memory {
 }
 
 // Database (3.2): the data model from Payload and Prisma, read only.
+// A row level security policy of a Supabase table, as the migrations leave it (plan 0072).
+export interface Policy {
+  name: string;
+  command: "all" | "select" | "insert" | "update" | "delete";
+  roles: string[]; // "public" is everyone
+  restrictive?: boolean;
+  using?: string; // the conditions as written, on one line
+  check?: string;
+  file: string; // the migration that made or last changed it
+}
+
 export interface DataTable {
   name: string;
-  kind: "collection" | "global" | "model";
-  source: "payload" | "prisma";
+  kind: "collection" | "global" | "model" | "table";
+  source: "payload" | "prisma" | "supabase";
   file: string;
   fields: Field[];
   auth?: boolean; // a Payload auth collection: its rows are accounts, so no sample rows
+  policies?: Policy[]; // Supabase only
+  rls?: boolean; // Supabase only: row level security on or off; absent when a `do` block sets it, which Rigora cannot read
 }
 
 export interface FieldChange {
   field: string;
   change: "only-here" | "only-there" | "type";
+  access?: true; // `field` is a policy, or row level security itself; the same text here and there means only its condition differs
   here?: string; // type here
   there?: string; // type on the other branch
 }

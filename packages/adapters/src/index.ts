@@ -6,7 +6,7 @@ export { envNamesIn, exampleNames, HEALTH, kindOf, liveProbe, projectFacts, read
 export { candidatePorts, devScript, frameBlocked, pagePath, projectProbe, stopMessage, urlInOutput } from "./devserver.ts";
 export { CHECK_SCRIPTS, failReason, installOf, killTree, packageManager, placeOf, runPackage, runScript, scriptsOf, TEST_SCRIPTS, type RunScript, type ScriptResult } from "./scripts.ts";
 export { assetFor, installScanner, parseGitleaks, parseOsv, parseSemgrep, runScanner, scannerPath, SCANNERS, toolsDir, type Asset, type Exec, type Scanner } from "./scanners.ts";
-export { baseRef, changedFiles, cloneError, cloneRepo, createBranch, cutDiff, fetchedAt, fetchRemote, GIT_PERIODS, prismaPath, readBranchDiff, readCommitDiff, readCommitFiles, readFolder, readGit, remoteName, repoName, repoUrl, schemaFilesAt, updateFolder, whoOf } from "./git.ts";
+export { baseRef, changedFiles, cloneError, cloneRepo, createBranch, cutDiff, fetchedAt, fetchRemote, GIT_PERIODS, prismaPath, readBranchDiff, readCommitDiff, readCommitFiles, readFolder, readGit, remoteName, repoName, repoUrl, schemaFilesAt, supabasePath, updateFolder, whoOf } from "./git.ts";
 export { apexOf, checkDomain, checkDomains, domainOf, liveNet, NO_RECORD, providerOf, targetOf, type Net } from "./domains.ts";
 export { API_KEYS, testKey, type KeyService } from "./keys.ts";
 export { crawlSite, liveWeb, MAX_PAGES, speedOf, type Web } from "./crawl.ts";

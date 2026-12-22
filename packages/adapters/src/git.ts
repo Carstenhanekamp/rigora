@@ -326,12 +326,15 @@ export async function cloneRepo(input: string, parent: string): Promise<string> 
 // Where Prisma schemas live: schema.prisma in the root, or prisma/ (also prisma/schema/ for multi-file schemas).
 export const prismaPath = /^(schema\.prisma|prisma\/([^/]+|schema\/[^/]+)\.prisma)$/;
 
-// The files the data model comes from, as they are on another branch: Payload configs found with git grep, and Prisma schemas.
+// The migrations the Supabase CLI runs: a version, then a name (plan 0072).
+export const supabasePath = /^supabase\/migrations\/\d+_[^/]*\.sql$/;
+
+// The files the data model comes from, as they are on another branch: Payload configs found with git grep, Prisma schemas and Supabase migrations.
 export async function schemaFilesAt(root: string, ref: string): Promise<{ path: string; text: string }[]> {
   if (ref.startsWith("-") || !(await git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).catch(() => ""))) throw new Error(`Unknown branch: ${ref}`);
   const found = await git(root, ["-c", "core.quotePath=false", "grep", "-l", "-I", "-E", "CollectionConfig|GlobalConfig", ref, "--", "*.ts", "*.tsx", "*.js", "*.mjs"]).catch((e) => (e.code === 1 ? "" : Promise.reject(e)));
   const payload = found.split("\n").filter(Boolean).map((l) => l.slice(ref.length + 1));
-  const prisma = (await git(root, ["-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", ref])).split("\n").filter((p) => prismaPath.test(p));
-  const paths = [...payload, ...prisma].filter((p) => !p.split("/").some((part) => part === "node_modules" || part.startsWith(".")));
+  const schemas = (await git(root, ["-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", ref])).split("\n").filter((p) => prismaPath.test(p) || supabasePath.test(p));
+  const paths = [...payload, ...schemas].filter((p) => !p.split("/").some((part) => part === "node_modules" || part.startsWith(".")));
   return Promise.all(paths.map(async (path) => ({ path, text: await git(root, ["show", `${ref}:./${path}`]) }))); // ./: from root, which can be a subfolder of the repository
 }

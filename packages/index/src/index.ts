@@ -17,7 +17,7 @@ export { dataGraph, sectionOf, type DataGraph } from "./paths.ts";
 export { buildStructure, matchesRoute, resolveImport } from "./structure.ts";
 export { buildComponents } from "./components.ts";
 export { payloadIssues } from "./payloadChecks.ts";
-export { diffTables, parsePrisma, payloadTables, payloadTablesOf } from "./datamodel.ts";
+export { accessOf, diffTables, parsePrisma, parseSupabase, payloadTables, payloadTablesOf } from "./datamodel.ts";
 
 // Bump when parseFile's output changes, so old cache rows are thrown away.
 const SCHEMA = 16;

@@ -453,10 +453,10 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
     "rigora_get_db_schema",
     {
       description:
-        "The app's data model, read only, from Payload collections and Prisma schemas: without a table, one line per table with its field count and relations; with a table, its fields with type and rules (relation, options, unique, required). With compare, the differences with that branch (fields or tables only on one side, changed types), for checking a migration.",
+        "The app's data model, read only, from Payload collections, Prisma schemas and Supabase migrations: without a table, one line per table with its field count and relations; with a table, its fields with type and rules (relation, options, unique, required) and, for Supabase, its row level security policies. With compare, the differences with that branch (fields, tables or policies only on one side, changed types or conditions), for checking a migration.",
       inputSchema: {
         path: z.string().optional().describe("Project folder; defaults to the current folder"),
-        table: z.string().optional().describe('Collection slug or Prisma model, for example "orders"'),
+        table: z.string().optional().describe('Collection slug, Prisma model or Supabase table, for example "orders"'),
         compare: z.string().optional().describe('Branch to compare with, for example "staging" or "main"'),
       },
     },

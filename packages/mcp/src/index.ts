@@ -9,6 +9,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { activeTools, readMcpConfig } from "./tools.ts";
+import { AGENT_WORKFLOW, registerCommands } from "./commands.ts";
 import { formatSecurity, readSecurity, reportFindings, scanSecurity } from "./security.ts";
 import { formatDataModel, readDataModel } from "./datamodel.ts";
 import { contentDraftAnswer, formatContent, formatDoc, formatRecords, readContent, readRecord, readRecords } from "./content.ts";
@@ -164,18 +165,6 @@ export async function memoryInstructions(root: string): Promise<string | undefin
   return [base, AGENT_WORKFLOW, ...always.map((i) => `--- ${i.id}\n${m!.texts.get(i.id)}`)].join("\n\n");
 }
 
-// How the user's own agent works with Rigora (plan 0070): Rigora shows and judges, the agent does the work. In the server's
-// instructions, not a skill, so every client gets it without installing anything.
-export const AGENT_WORKFLOW = [
-  "When the user asks you to fix or build something in this project:",
-  "1. Look at what Rigora found first: rigora_list_issues, rigora_list_security_issues or rigora_findability.",
-  '2. Open a task with rigora_task, open: a short title, issues: the keys you work on, steps: your plan. The user follows it in Rigora.',
-  "3. Work on a new branch from the base branch rigora_git names; never on the base branch itself. Report each finished step with rigora_task step.",
-  "4. Commit, then call rigora_check with the task. Solve what it says is open, commit, and call it again until it says ready. If it stops, solve the reason it gives; do not work around it.",
-  "5. Push and open a draft pull request into the branch rigora_check compared with. Then rigora_task done, with pr, branch and changed in plain words.",
-  "Never merge or deploy: the user does that in Rigora.",
-].join("\n");
-
 // Without a name: counts and one line per component, PAGE at a time. With a name: its props, use and look-alikes.
 // Plan 0018: whether the live preview in the app renders. Screens are not previewed; untried components say nothing.
 const previewReasons = { screen: "screen", async: "async server component", private: "not exported", build: "build failed", render: "render failed", timeout: "render timed out", pending: "last render did not finish (it may have frozen the app)" } as const;
@@ -290,6 +279,8 @@ export function createMcpServer(cwd = process.env.INIT_CWD ?? process.cwd(), rea
       return handler(...args);
     });
   }) as unknown as McpServer["registerTool"];
+
+  registerCommands(server, cwd, active);
 
   register(
     "rigora_project_info",

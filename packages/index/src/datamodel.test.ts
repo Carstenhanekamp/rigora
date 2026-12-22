@@ -274,6 +274,40 @@ describe("Supabase migrations", () => {
     expect(rls("do $$ begin create policy x on storage.objects using (true); end $$;")).toEqual([false, true]);
   });
 
+  it("does not say RLS is off when an event trigger turns it on, and keeps what is known", () => {
+    const [a, b] = supabase(
+      "create table a (id int); create table b (id int); alter table b enable row level security;",
+      "create function auto_rls() returns event_trigger language plpgsql as $$ begin execute format('alter table %s enable row level security', 'x'); end $$;",
+    );
+    expect([a.rls, b.rls]).toEqual([undefined, true]);
+  });
+
+  it("reads arrays with commas, comments in comments and every form of a unique index", () => {
+    const [a, b] = supabase(
+      `create table a (id int, roles text[] default array['a', 'b'] not null, t text[] default array['x','y'] references b, e text, f text, g text);
+      /* old /* note */ don't; alter table a drop column id; */ create table b (id int);
+      alter table a add column n text[] default array['q', 'r'] not null;
+      create unique index on a (e); create unique index f_idx on a using btree (f text_ops desc nulls last); create unique index g_idx on a (g);
+      drop index if exists nothing, g_idx; /* never ends; drop table b;`,
+    );
+    expect(b.name).toBe("b");
+    expect(a.fields).toEqual([
+      { name: "id", type: "int" },
+      { name: "roles", type: "text", required: true, list: true },
+      { name: "t", type: "text", relationTo: ["b"], list: true },
+      { name: "e", type: "text", unique: true },
+      { name: "f", type: "text", unique: true },
+      { name: "g", type: "text" },
+      { name: "n", type: "text", required: true, list: true },
+    ]);
+  });
+
+  it("stays quick on text made to slow it down", () => {
+    const start = performance.now();
+    supabase(`create table a (id int${" ".repeat(60_000)}x)`, "/* ".repeat(100_000));
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
   it("names columns and access that differ from another branch", () => {
     const base = "create table a (id int); alter table a enable row level security; create policy read on a for select using (true); create policy old on a;";
     const diff = diffTables(supabase(base, "alter table a add column n int; drop policy read on a; create policy read on a for select using (false); drop policy old on a; alter table a disable row level security;"), supabase(base), "main");

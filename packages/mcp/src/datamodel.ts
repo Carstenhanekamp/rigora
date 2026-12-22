@@ -30,7 +30,7 @@ const CONDITION = 200; // characters of a policy's condition; the whole one is i
 const conditionOf = (name: string, text?: string) => (text ? `  ${name} (${text.length > CONDITION ? `${text.slice(0, CONDITION)}…` : text})` : "");
 function accessLines(t: DataTable): string[] {
   if (!t.policies) return [];
-  const state = t.rls === undefined ? "not known, a do block in the migrations sets it" : !t.rls ? "off" : t.policies.length ? "on" : "on, without policies: no access through the API, only for the server";
+  const state = t.rls === undefined ? "not known, a do block or event trigger in the migrations sets it" : !t.rls ? "off" : t.policies.length ? "on" : "on, without policies: no access through the API, only for the server";
   return [`Row level security: ${state}`, ...t.policies.map((p: Policy) => `${p.name}  ${accessOf(p)}${conditionOf("using", p.using)}${conditionOf("with check", p.check)}  ${p.file}`)];
 }
 

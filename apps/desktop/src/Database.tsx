@@ -237,13 +237,13 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
 
   const model = load.state === "ready" ? load.model : undefined;
   const diff = model?.compare;
-  const changes = diff?.changes ?? {};
+  const changes: Record<string, FieldChange[]> = Object.assign(Object.create(null), diff?.changes); // a table can be called "constructor"
   const branches = git.state === "ready" ? (git.git?.branches.filter((b) => !b.remote).map((b) => b.name) ?? []) : [];
   const all: Item[] = [...(model?.tables ?? []).map((t) => ({ t, there: false })), ...(diff?.onlyThere ?? []).map((t) => ({ t, there: true }))];
   const tables = all.map((x) => x.t);
   const large = all.length > ALL_LINES;
   const hits = matchTables(tables, query);
-  const wanted = query.trim() || large ? (focus ?? hits[0]) : undefined;
+  const wanted = query.trim() || large ? (tables.some((t) => t.name === focus) ? focus : hits[0]) : undefined;
   const focused = all.find((x) => x.t.name === wanted);
   const { boxes, lines, width, height } = focused ? focusLayout(focused, all, changes) : layout(all, changes);
   const current = focused ? boxes[0] : (boxes.find((b) => b.t.name === selected) ?? boxes[0]);
@@ -251,7 +251,7 @@ export function DatabasePage({ project, index, git, onLogin }: { project: Projec
   const near = large && !focused && hover ? relationsOf(tables, hover) : undefined;
   const hot = hover ?? (large || focused ? undefined : current?.t.name);
   const isHot = (l: Line) => l.from === hot || l.to === hot; // drawn last, on top of the others
-  const pick = (name: string) => (setSelected(name), setFocus(name), setHover(undefined));
+  const pick = (name: string) => (setSelected(name), setFocus(large || query.trim() ? name : undefined), setHover(undefined));
   const search = (text: string) => (setQuery(text), setFocus(undefined), setHover(undefined));
   const showAll = () => (setSelected(current?.t.name), search(""));
   // Another table in the middle starts at the top; back in the overview the same table is in view. Keyboard focus follows when its button is gone.
@@ -566,7 +566,7 @@ const TableLink = ({ name, current, onPick }: { name: string; current?: boolean;
 function AccessRules({ table, policies, changes, compareWith }: { table: DataTable; policies: Policy[]; changes: FieldChange[]; compareWith?: string }) {
   const state =
     table.rls === undefined
-      ? "Set by a do block in the migrations, which Rigora cannot read."
+      ? "Set by a do block or event trigger in the migrations, which Rigora cannot read."
       : !table.rls
         ? "Row level security is off."
         : policies.length

@@ -43,19 +43,34 @@ export function parsePrisma(files: { path: string; text: string }[]): DataTable[
     }));
 }
 
-// One piece of SQL: a comment, a $$ body, a string, a quoted name, or other text.
-const SQL = /--[^\n]*|\/\*[\s\S]*?\*\/|\$([a-z_]\w*)?\$[\s\S]*?\$\1\$|e'[^'\\]*(?:(?:\\[\s\S]|'')[^'\\]*)*'|'[^']*(?:''[^']*)*'|"[^"]*(?:""[^"]*)*"|[^-/$'"(),;e]+|[\s\S]/gi;
+// One piece of SQL: a comment (of a block comment only its start), a $$ body, a string, a quoted name, or other text.
+const SQL = /--[^\n]*|\/\*|\$([a-z_]\w*)?\$[\s\S]*?\$\1\$|e'[^'\\]*(?:(?:\\[\s\S]|'')[^'\\]*)*'|'[^']*(?:''[^']*)*'|"[^"]*(?:""[^"]*)*"|[^-/$'"(),;e[\]]+|[\s\S]/gi;
+function* tokens(sql: string) {
+  const next = new RegExp(SQL);
+  for (let m; (m = next.exec(sql)); ) {
+    if (m[0] === "/*") {
+      // Postgres nests block comments; one that never ends takes the rest.
+      const marks = /\/\*|\*\//g;
+      marks.lastIndex = m.index;
+      let depth = 0;
+      let mark: RegExpExecArray | null;
+      while ((mark = marks.exec(sql)) && (depth += mark[0] === "/*" ? 1 : -1));
+      next.lastIndex = mark ? marks.lastIndex : sql.length;
+    }
+    yield m[0];
+  }
+}
 
-// Statements (;) or the parts of a list (,), without comments. A comma inside parentheses does not split.
+// Statements (;) or the parts of a list (,), without comments. A comma inside (…) or […] does not split.
 function splitSql(sql: string, sep: ";" | ","): string[] {
   const out = [""];
   let depth = 0;
-  for (const [t] of sql.matchAll(SQL)) {
+  for (const t of tokens(sql)) {
     if (t.startsWith("--") || t.startsWith("/*")) out[out.length - 1] += " ";
     else if (t === sep && (sep === ";" || !depth)) out.push("");
     else {
-      if (t === "(") depth++;
-      else if (t === ")") depth--;
+      if (t === "(" || t === "[") depth++;
+      else if (t === ")" || t === "]") depth--;
       out[out.length - 1] += t;
     }
   }
@@ -67,11 +82,11 @@ function outline(sql: string): { flat: string; groups: string[] } {
   const groups: string[] = [];
   let flat = "";
   let depth = 0;
-  for (const [t] of sql.matchAll(SQL)) {
+  for (const t of tokens(sql)) {
     if (t === "(" && !depth++) flat += `(${groups.push("") - 1})`;
     else if (t === ")" && depth && !--depth) continue;
     else if (depth) groups[groups.length - 1] += t;
-    else flat += t.length > 1 && /^(e?'|\$)/i.test(t) ? "''" : t;
+    else flat += t.length > 1 && /^(e?'|\$)/i.test(t) ? "''" : t.startsWith('"') ? t : t.replace(/\s+/g, " ");
   }
   return { flat, groups };
 }
@@ -95,8 +110,8 @@ const DROP_SCHEMA = sql`^drop schema (?:if exists )?(${ID})`;
 const ALTER_TABLE = sql`^alter table (?:if exists )?(?:only )?(${NAME}) ([^]*)$`;
 const CREATE_ENUM = sql`^create type (${NAME}) as enum\s*\((\d+)\)`;
 const ALTER_TYPE = sql`^alter type (${NAME}) ([^]*)$`;
-const UNIQUE_INDEX = sql`^create unique index (?:concurrently )?(?:if not exists )?(${ID}) on (?:only )?(${NAME})(?: using ${ID})?\s*\((\d+)\)([^]*)$`;
-const DROP_INDEX = sql`^drop index (?:concurrently )?(?:if exists )?(${NAME})`;
+const UNIQUE_INDEX = sql`^create unique index (?:concurrently )?(?:if not exists )?(?:(${ID}) )?on (?:only )?(${NAME})(?: using ${ID})?\s*\((\d+)\)([^]*)$`;
+const DROP_INDEX = sql`^drop index (?:concurrently )?(?:if exists )?(${NAME}(?:\s*,\s*${NAME})*)`;
 const POLICY = sql`^(create|alter|drop) policy (?:if exists )?(${ID}) on (${NAME})([^]*)$`;
 const IS_CONSTRAINT = sql`^(?:constraint|primary key|unique|check|foreign key|exclude|like)\b`;
 const CONSTRAINT = sql`^(?:constraint (${ID}) )?(primary key|unique|foreign key)(?: nulls (?:not )?distinct)?\s*(?:\((\d+)\)|using index (${ID}))(?:\s*references (${NAME}))?`;
@@ -116,7 +131,7 @@ export function parseSupabase(files: { path: string; text: string }[]): DataTabl
   let tables = new Map<string, SqlTable>();
   let enums = new Map<string, string[]>();
   const indexes = new Map<string, string[]>();
-  const blocks: string[] = []; // `do` blocks that set access
+  const blocks: string[] = []; // `do` blocks and event triggers that set access
 
   const setType = (c: Column, text: string, groups: string[]) => {
     const full = oneLine(text.split(TYPE_END)[0].replace(/\((\d+)\)/g, (_, i) => `(${groups[Number(i)]})`));
@@ -233,11 +248,12 @@ export function parseSupabase(files: { path: string; text: string }[]): DataTabl
       else if ((m = flat.match(DROP_TABLE))) namesOf(m[1]).forEach(dropTable);
       else if ((m = flat.match(DROP_SCHEMA))) [...tables.keys()].filter((n) => (n.includes(".") ? n.split(".")[0] : "public") === nameOf(m![1])).forEach(dropTable);
       else if ((m = flat.match(UNIQUE_INDEX))) {
-        const names = namesOf(groups[Number(m[3])]);
+        const names = splitSql(groups[Number(m[3])], ",").map((p) => nameOf(p.match(sql`^(${ID}) `)?.[1] ?? p)); // without asc, desc or an operator class
         if (/\bwhere\b/i.test(m[4])) continue; // unique for some rows only
-        indexes.set(nameOf(m[1]), names);
-        if (names.length === 1) tables.get(nameOf(m[2]))?.columns.get(names[0])?.unique.add(nameOf(m[1]));
-      } else if ((m = flat.match(DROP_INDEX))) for (const c of everyColumn()) c.unique.delete(nameOf(m[1]));
+        const id = m[1] ? nameOf(m[1]) : `${nameOf(m[2]).split(".").pop()}_${names.join("_")}_idx`;
+        indexes.set(id, names);
+        if (names.length === 1) tables.get(nameOf(m[2]))?.columns.get(names[0])?.unique.add(id);
+      } else if ((m = flat.match(DROP_INDEX))) for (const c of everyColumn()) for (const id of namesOf(m[1])) c.unique.delete(id);
       else if ((m = flat.match(CREATE_ENUM))) enums.set(nameOf(m[1]), splitSql(groups[Number(m[2])], ",").map(unquote));
       else if ((m = statement.match(ALTER_TYPE))) {
         const name = nameOf(m[1]);
@@ -254,13 +270,15 @@ export function parseSupabase(files: { path: string; text: string }[]): DataTabl
           const at = strings[1] === undefined ? values.length : values.indexOf(strings[1]) + (/'\s*before\s/i.test(m[2]) ? 0 : 1);
           enums.set(name, values.toSpliced(at, 0, strings[0]));
         }
-      } else if (/^do\b/i.test(statement) && /\bpolicy\b|row\s+level\s+security/i.test(statement)) blocks.push(statement);
+      } else if (/^do\b|\breturns\s+event_trigger\b/i.test(statement) && /\bpolicy\b|row\s+level\s+security/i.test(statement)) blocks.push(statement);
     }
   }
 
   return [...tables].map(([name, t]) => {
     // A block that names this table, or builds its names while it runs, may have set what looks missing here.
-    const unsure = !(t.rls && t.policies.size) && blocks.some((b) => /%[Is]|\|\|/.test(b) || b.split(/[^\p{L}\w$]+/u).includes(name.split(".").pop()!));
+    const unsure = blocks.some(
+      (b) => (!t.rls || (!t.policies.size && /\bpolicy\b/i.test(b))) && (/%[Is]|\|\|/.test(b) || b.split(/[^\p{L}\w$]+/u).includes(name.split(".").pop()!)),
+    );
     return {
       name,
       kind: "table",
@@ -314,6 +332,7 @@ function accessChanges(here: DataTable, there: DataTable): FieldChange[] {
 }
 
 // What differs between this checkout (here) and another branch (there), per table.
+// shortcut: changes go by table name, so two tables with one name from two sources (Prisma and Supabase) share them; key them by source when that turns up.
 export function diffTables(here: DataTable[], there: DataTable[], ref: string): NonNullable<DataModel["compare"]> {
   const key = (t: DataTable) => `${t.source}:${t.name}`;
   const other = new Map(there.map((t) => [key(t), t]));

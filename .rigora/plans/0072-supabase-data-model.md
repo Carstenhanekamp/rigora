@@ -1,5 +1,5 @@
 ---
-status: approved
+status: done
 step: ship
 branch: claude/supabase-database-display-5ca287
 ---

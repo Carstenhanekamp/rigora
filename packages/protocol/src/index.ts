@@ -497,7 +497,7 @@ export interface DataTable {
   fields: Field[];
   auth?: boolean; // a Payload auth collection: its rows are accounts, so no sample rows
   policies?: Policy[]; // Supabase only
-  rls?: boolean; // Supabase only: row level security on or off; absent when a `do` block sets it, which Rigora cannot read
+  rls?: boolean; // Supabase only: row level security on or off; absent when a `do` block or an event trigger sets it, which Rigora cannot read
 }
 
 export interface FieldChange {

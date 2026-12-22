@@ -21,7 +21,7 @@ The app's data model as a diagram: tables with their fields, types and relations
 | Prisma | `schema.prisma` in the root, `prisma/*.prisma`, `prisma/schema/*.prisma` | models and their fields; enums as options; `@id` and `@unique` as unique; a field without `?` or `[]` as required |
 | Supabase | `supabase/migrations/<version>_<name>.sql` | tables, columns, enums, foreign keys, unique, `not null`, and row level security, added up in the order of the versions |
 
-Supabase tables come from the migrations only (decision 0110): Rigora does not sign in to Supabase, so a table or policy made in the Supabase dashboard without a migration does not show. `public.` is left off a name; another schema stays (`private.log`). What a `do` block or a function does is not read; when a `do` block sets access and Rigora cannot tell what, the table says so. The policies on Supabase's own tables, such as `storage.objects`, are not shown.
+Supabase tables come from the migrations only (decision 0110): Rigora does not sign in to Supabase, so a table or policy made in the Supabase dashboard without a migration does not show. `public.` is left off a name; another schema stays (`private.log`). What a `do` block or a function does is not read; when a `do` block or an event trigger sets access and Rigora cannot tell what, the table says so. The policies on Supabase's own tables, such as `storage.objects`, are not shown.
 
 The other branch is read with Git (`git grep` and `git show`), without switching branches.
 

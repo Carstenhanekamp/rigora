@@ -304,7 +304,7 @@ export function TasksSection({ load, onStop, onRetry }: { load: TasksLoad; onSto
               <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
                 <span className="text-(length:--text-sm) whitespace-nowrap text-fg-2">{labelOf(t)}</span>
                 {(t.state === "run" || t.state === "queue" || t.state === "check") && act(t, "Stop", onStop)}
-                {["failed", "plan", "draft", "pr", "done"].includes(t.state) && act(t, "Remove", onStop)}
+                {["failed", "plan", "draft", "pr", "done"].includes(t.state) && act(t, "Dismiss", onStop)}
                 {t.state === "failed" && act(t, "Try again", onRetry)}
                 {t.pr && <PrButton pr={t.pr} />}
                 {t.behind && <UpdateFolderButton className="h-6 px-2.5" onFail={(message) => setFailed(message ? { id: t.id, message } : undefined)} />}

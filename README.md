@@ -9,7 +9,7 @@
 
 <p align="center">
 Rigora reads your project and shows its structure, components, Git, content and issues in one place.
-It gives Claude Code, Codex and Cursor the same view through a local MCP server, and sends any issue to Claude as a task with one click.
+It gives Claude Code, Codex and Cursor the same view through a local MCP server: your own agent does the work, Rigora follows it and checks the result.
 Everything runs on your own machine, and nothing merges, deploys or publishes without your click.
 </p>
 
@@ -26,25 +26,32 @@ Everything runs on your own machine, and nothing merges, deploys or publishes wi
 
 ## The app
 
-**Overview** opens with what changed in the last two weeks, split between you and Claude Code, what needs attention, and where each environment stands.
+**Overview** opens with what changed in the last two weeks, split between you and Claude Code, the task your agent is working on, what needs attention, and where each environment stands.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
-  <img alt="The overview: routes, components, branches and decisions, a chart of commits by you and by Claude Code over 14 days, the open issues, and the production and staging environments" src="docs/screenshots/overview-light.png">
+  <img alt="The overview: routes, components, branches and decisions, a chart of commits by you and by Claude Code over 14 days, a running task of Claude Code at step 3 of 4, the issues that need attention, and the production and staging environments" src="docs/screenshots/overview-light.png">
 </picture>
 
-**Issues** gathers every problem in one list: from the code, the build, security scans, domains and findability. Each one has a fix that **Copy for your agent** hands to Claude Code, Codex or Cursor as a task; Rigora checks the work with `rigora_check` before the pull request is ready for you.
+**Issues** gathers every problem in one list: from the code, the build, security scans, domains and findability. **Copy for your agent** gives you a line to paste into Claude Code, Codex or Cursor. The agent opens a task, you follow its steps here, and `rigora_check` tests its last commit before the pull request is ready for you.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/issues-dark.png">
-  <img alt="The Issues page: four errors and two warnings from the crawl and the Payload config (a page returns an error code, anyone can update posts, the Payload secret falls back to a fixed text), each with Send to Claude and Ignore" src="docs/screenshots/issues-light.png">
+  <img alt="The Issues page: a running task of Claude Code at the top, then three errors and two warnings (an API key in the Git history, anyone can update posts, the Payload secret falls back to a fixed text), with Copy for your agent and Ignore" src="docs/screenshots/issues-light.png">
 </picture>
 
-**Structure** shows every route with the components and data it uses, read from the code with the TypeScript compiler.
+**Structure** shows every route with the components and data it uses, read from the code with the TypeScript compiler. Select an API route or collection to see the path to it, file by file, and where it crosses from the browser to the server. **Map** shows the whole app at once.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/structure-dark.png">
-  <img alt="The structure graph: the home page uses CtaButton, ProjectCard and Nav, and ProjectCard reads the Payload projects collection" src="docs/screenshots/structure-light.png">
+  <img alt="The structure graph of the journal page, with the path from the page through NewsletterForm to the newsletter API route lit, and each step with its file and line beside it" src="docs/screenshots/structure-light.png">
+</picture>
+
+**Database** draws your data model from the code: Payload collections, a Prisma schema or Supabase migrations with their access rules. For Payload it adds row counts and a few sample rows.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/database-dark.png">
+  <img alt="The Database page: eight Payload collections and globals with their fields and relations, and the projects collection open beside them with its rules, relations and sample rows" src="docs/screenshots/database-light.png">
 </picture>
 
 **Content** edits your Payload CMS, locally or on production: collections, globals, blocks, media, drafts and versions, with Payload's own field labels.
@@ -60,10 +67,10 @@ Everything runs on your own machine, and nothing merges, deploys or publishes wi
 
 | | What you get |
 |---|---|
-| **Understand** | Routes, components and their near-duplicates, the database schema, Payload collections, and the decisions in `.rigora/memory/` |
-| **Ship safely** | Git and environments, a staging wizard, workflows, hosting, domain checks and a security dashboard |
+| **Understand** | Routes, data paths, components and their near-duplicates, the data model (Payload, Prisma or Supabase), and the decisions in `.rigora/memory/` |
+| **Ship safely** | Git and environments, a staging wizard, workflows, hosting, domain checks, a security dashboard, and scans of any branch before you merge it |
 | **Grow** | Findability (SEO and answers in AI search), visitor stats, a blog editor, content and media for Payload, and package updates |
-| **Work with AI** | A local MCP server with `rigora_` tools in three profiles (Design, Build, Ship), and **Copy for your agent** on every issue, with `rigora_check` to judge the work |
+| **Work with AI** | A local MCP server with `rigora_` tools in three profiles (Design, Build, Ship), slash commands in Claude Code, tasks you can follow step by step, and `rigora_check` to judge the work |
 
 First target stack: Next.js and React, with Payload as an optional CMS.
 
@@ -73,7 +80,7 @@ First target stack: Next.js and React, with Payload as an optional CMS.
 - Rigora never changes DNS or registrar settings.
 - Your code stays on your computer. Telemetry is off.
 - Tokens and passwords go in the OS keychain, never in a file.
-- Fixes run through Claude Code or Codex on your own plan.
+- Rigora starts no AI that writes code. Your own agent does that, in your own session and on your own plan.
 
 ## Build from source
 
@@ -96,14 +103,14 @@ Open your project in Rigora, go to **MCP and AI tools** and press **Connect** fo
 claude mcp add rigora -- pnpm -s --dir /path/to/rigora rigora mcp
 ```
 
-Then ask Claude about your project; it can call `rigora_project_info`, `rigora_list_issues` and the rest.
+Start a new session in your project and ask about it in your own words, or type `/rigora` in Claude Code for the [slash commands](docs/screens/mcp.md#slash-commands), such as `/rigora:issues` to see what Rigora found and `/rigora:fix` to solve the worst of it.
 
 ## Documentation
 
 | Guide | What's in it |
 |---|---|
 | [Screens](docs/screens/) | One page per screen: what it shows and the MCP tool behind it |
-| [MCP and AI tools](docs/screens/mcp.md) | The tools, the profiles and how connecting works |
+| [MCP and AI tools](docs/screens/mcp.md) | The tools, the profiles, the slash commands and how connecting works |
 | [Tasks](docs/tasks.md) | How your agent works on a task, and how Rigora checks it |
 | [Windows](docs/windows.md) | Building and testing on Windows |
 | [Roadmap](docs/roadmap.md) | What is built and what comes next |

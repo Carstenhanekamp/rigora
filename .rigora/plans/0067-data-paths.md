@@ -1,6 +1,6 @@
 ---
-status: approved
-step: build
+status: done
+step: ship
 branch: claude/lucid-noether-n56seg
 ---
 
@@ -203,8 +203,8 @@ below it). Each gap has file and line.
 - The Sections and Collections columns scroll with a thin bar on their outer side, so it never covers a line; the
   headless screenshots use overlay scrollbars, so the bars still need a look by hand on Windows and Linux.
 - No fixture has an API → API line; it is covered by unit tests only. Its drawing is plain: all API → API lines share
-  one vertical right of the API column, so two of them can look joined. Improve when a real project has them.
-- The map canvas has a fixed width, as the graph; a narrow window cuts off the Collections column.
+  one vertical right of the API column, so two of them can look joined. Improve when a real project has them (plan 0073).
+- The map canvas has a fixed width, as the graph; a narrow window cuts off the Collections column (plan 0073).
 - Reviews: code reviewed three times, all MUST findings fixed (merged lines lit paths that did not exist, an ambiguous MCP
   line, free lines merged across handlers). The two points above were left as known limits.
 

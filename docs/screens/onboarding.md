@@ -4,7 +4,7 @@ The first start of Rigora, when there is no recent project yet. Four steps; *Ski
 
 ## Steps
 
-1. **Start**: *Local*, everything stays on this computer. *Self-hosted* is shown as *Soon*: the server in `apps/server` exists, but the app cannot sync with it yet (decision 0061).
+1. **Start**: *Local*, everything stays on this computer. *Self-hosted* and *Cloud* are shown as *Soon*: the server in `apps/server` exists, but the app cannot sync with it yet (decision 0061); *Cloud* only names the coming hosted option and has no link or sign-in (decision 0098).
 2. **Project**:
    - *Open folder*: pick the folder of your web app. It opens right away; a box shows what was found (name and number of files, Next.js, Payload). When the folder itself is no app but has one in a subfolder (`site`, `apps/web`, at most two folders deep), Rigora opens that subfolder; with more than one it asks which. This goes for every way to open a project. A monorepo (`workspaces` or `pnpm-workspace.yaml`) opens at its root.
    - *Clone repository*: a URL (`https://…`, `git@host:owner/repo.git`, `ssh://…`, or short `github.com/owner/repo`) and the folder to clone into. Rigora makes a subfolder named after the repository and opens it. *Next* works once the project is open.
